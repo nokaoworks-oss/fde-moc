@@ -86,7 +86,8 @@ export async function applyDiff(
     const added: string[] = [];
     for (const { attribute } of adds) {
       if (existing.has(attribute.name)) continue;
-      def.attributes.push({ ...attribute, origin: "ai" });
+      // origin は呼び出し元が指定（AI="ai" / ノーコード="manual"）。ここで上書きしない。
+      def.attributes.push(attribute);
       existing.add(attribute.name);
       added.push(attribute.name);
     }

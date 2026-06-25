@@ -1,16 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ReactFlow,
   Background,
   Controls,
+  useNodesState,
+  useEdgesState,
   type Node,
   type Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { OntologyRegistry } from "@/lib/ontology/schema";
+
+const POS_KEY = "ontology-graph-pos";
+
+function loadPos(): Record<string, { x: number; y: number }> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(POS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function savePos(nodes: Node[]) {
+  const map = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+  localStorage.setItem(POS_KEY, JSON.stringify(map));
+}
 
 const nodeStyle = (active: boolean): React.CSSProperties => ({
   background: "var(--card)",
@@ -24,17 +41,22 @@ const nodeStyle = (active: boolean): React.CSSProperties => ({
 
 export function OntologyGraph({ selectedType }: { selectedType?: string }) {
   const router = useRouter();
-  const [nodes, setNodes] = useState<Node[]>([]);
-  const [edges, setEdges] = useState<Edge[]>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   useEffect(() => {
     fetch("/api/registry")
       .then((r) => r.json())
       .then((reg: OntologyRegistry) => {
+        const saved = loadPos();
         setNodes(
           reg.objects.map((o, i) => ({
             id: o.type,
-            position: { x: (i % 4) * 210 + 30, y: Math.floor(i / 4) * 130 + 20 },
+            position:
+              saved[o.type] ?? {
+                x: (i % 4) * 210 + 30,
+                y: Math.floor(i / 4) * 130 + 20,
+              },
             data: { label: o.label },
             style: nodeStyle(o.type === selectedType),
           })),
@@ -52,13 +74,16 @@ export function OntologyGraph({ selectedType }: { selectedType?: string }) {
           ),
         );
       });
-  }, [selectedType]);
+  }, [selectedType, setNodes, setEdges]);
 
   return (
     <div className="h-[360px] rounded-lg border overflow-hidden">
       <ReactFlow
         nodes={nodes}
         edges={edges}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onNodeDragStop={() => setNodes((nds) => (savePos(nds), nds))}
         fitView
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_, n) => router.push(`/ontology?type=${n.id}`)}

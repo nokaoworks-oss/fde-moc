@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   ReactFlow,
   Background,
   Controls,
   MarkerType,
+  useNodesState,
+  useEdgesState,
   type Node,
   type Edge,
 } from "@xyflow/react";
@@ -14,14 +16,30 @@ import "@xyflow/react/dist/style.css";
 type LNode = { id: string; label: string; kind: "source" | "object" };
 type LEdge = { id: string; from: string; to: string; label?: string };
 
+const POS_KEY = "lineage-graph-pos";
+
+function loadPos(): Record<string, { x: number; y: number }> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(POS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function savePos(nodes: Node[]) {
+  const map = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+  localStorage.setItem(POS_KEY, JSON.stringify(map));
+}
+
 export function LineageGraph() {
-  const [nodes, setNodes] = useState<Node[]>([]);
-  const [edges, setEdges] = useState<Edge[]>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   useEffect(() => {
     fetch("/api/lineage")
       .then((r) => r.json())
       .then((d: { nodes: LNode[]; edges: LEdge[] }) => {
+        const saved = loadPos();
         const sources = d.nodes.filter((n) => n.kind === "source");
         const objects = d.nodes.filter((n) => n.kind === "object");
         const pos: Record<string, { x: number; y: number }> = {};
@@ -33,7 +51,7 @@ export function LineageGraph() {
         setNodes(
           d.nodes.map((n) => ({
             id: n.id,
-            position: pos[n.id] ?? { x: 0, y: 0 },
+            position: saved[n.id] ?? pos[n.id] ?? { x: 0, y: 0 },
             data: { label: n.label },
             style: {
               background: n.kind === "source" ? "var(--secondary)" : "var(--card)",
@@ -59,11 +77,19 @@ export function LineageGraph() {
           })),
         );
       });
-  }, []);
+  }, [setNodes, setEdges]);
 
   return (
     <div className="h-[560px] rounded-lg border overflow-hidden">
-      <ReactFlow nodes={nodes} edges={edges} fitView proOptions={{ hideAttribution: true }}>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onNodeDragStop={() => setNodes((nds) => (savePos(nds), nds))}
+        fitView
+        proOptions={{ hideAttribution: true }}
+      >
         <Background color="var(--border)" gap={16} />
         <Controls showInteractive={false} />
       </ReactFlow>

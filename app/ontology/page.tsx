@@ -4,6 +4,7 @@ import { getObjects } from "@/lib/ontology/store";
 import { cn } from "@/lib/utils";
 import { OntologyGraph } from "@/components/ontology-graph";
 import { SchemaTable } from "@/components/schema-table";
+import { AddAttribute } from "@/components/add-attribute";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,17 @@ export default async function OntologyPage({
         ))}
       </div>
 
-      {selected && <SchemaTable objDef={selected} rows={rows} />}
+      {selected && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium text-muted-foreground">
+              {selected.label} の一覧
+            </h2>
+            <AddAttribute objectType={selected.type} />
+          </div>
+          <SchemaTable objDef={selected} rows={rows} />
+        </div>
+      )}
     </div>
   );
 }

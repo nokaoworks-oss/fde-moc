@@ -44,9 +44,9 @@ export function SchemaTable({
               <TableHead key={a.name}>
                 <span className="inline-flex items-center gap-1.5">
                   {a.label}
-                  {a.origin === "ai" && (
+                  {a.origin !== "seed" && (
                     <Badge variant="secondary" className="text-[10px] px-1 py-0">
-                      AI追加
+                      {a.origin === "ai" ? "AI追加" : "追加"}
                     </Badge>
                   )}
                   {a.pii && <span className="text-[10px] text-muted-foreground">●</span>}

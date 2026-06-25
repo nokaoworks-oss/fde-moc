@@ -59,9 +59,9 @@ export default async function ObjectDetailPage({
               <div key={a.name} className="grid grid-cols-3 gap-4 py-2.5 text-sm">
                 <dt className="text-muted-foreground flex items-center gap-1.5">
                   {a.label}
-                  {a.origin === "ai" && (
+                  {a.origin !== "seed" && (
                     <Badge variant="secondary" className="text-[10px] px-1 py-0">
-                      AI追加
+                      {a.origin === "ai" ? "AI追加" : "追加"}
                     </Badge>
                   )}
                 </dt>
