@@ -1,0 +1,53 @@
+import Link from "next/link";
+import { loadRegistry } from "@/lib/defs/loader";
+import { getObjects } from "@/lib/ontology/store";
+import { cn } from "@/lib/utils";
+import { OntologyGraph } from "@/components/ontology-graph";
+import { SchemaTable } from "@/components/schema-table";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export default async function OntologyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string }>;
+}) {
+  const { type } = await searchParams;
+  const reg = await loadRegistry();
+  const selected =
+    reg.objects.find((o) => o.type === type) ?? reg.objects[0];
+  const rows = selected ? await getObjects(selected.type) : [];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">オントロジー</h1>
+        <p className="text-muted-foreground text-sm mt-1">
+          オブジェクトと関係。表の列は定義から自動生成され、属性追加に自動で追従します。
+        </p>
+      </div>
+
+      <OntologyGraph selectedType={selected?.type} />
+
+      <div className="flex flex-wrap gap-2">
+        {reg.objects.map((o) => (
+          <Link
+            key={o.type}
+            href={`/ontology?type=${o.type}`}
+            className={cn(
+              "rounded-full border px-3 py-1 text-sm transition-colors",
+              o.type === selected?.type
+                ? "bg-primary text-primary-foreground border-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </Link>
+        ))}
+      </div>
+
+      {selected && <SchemaTable objDef={selected} rows={rows} />}
+    </div>
+  );
+}

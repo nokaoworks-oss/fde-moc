@@ -1,0 +1,13 @@
+{
+  "id": "pl_support_payment",
+  "label": "生活再建支援金申請の取込",
+  "source": { "kind": "csv", "file": "support_payment.csv" },
+  "target": "support_payment",
+  "idColumn": "支援金ID",
+  "map": [
+    { "attribute": "payment_category", "column": "支給区分" },
+    { "attribute": "amount", "column": "支給額" },
+    { "attribute": "status", "column": "状態" }
+  ],
+  "linkMap": [{ "link": "cert", "column": "罹災ID" }]
+}

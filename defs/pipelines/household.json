@@ -1,0 +1,13 @@
+{
+  "id": "pl_household",
+  "label": "世帯台帳の取込",
+  "source": { "kind": "csv", "file": "households.csv" },
+  "target": "household",
+  "idColumn": "世帯ID",
+  "map": [
+    { "attribute": "head_name", "column": "世帯主" },
+    { "attribute": "address", "column": "住所" },
+    { "attribute": "members", "column": "世帯人数" }
+  ],
+  "linkMap": [{ "link": "building", "column": "家屋ID" }]
+}

@@ -1,0 +1,15 @@
+{
+  "type": "damage_cert",
+  "label": "罹災証明申請",
+  "icon": "FileCheck",
+  "titleAttribute": "received_date",
+  "attributes": [
+    { "name": "received_date", "label": "受付日", "type": "date" },
+    { "name": "status", "label": "状態", "type": "enum", "options": ["受付", "調査中", "交付済"] }
+  ],
+  "links": [
+    { "name": "household", "label": "世帯", "to": "household", "cardinality": "one" },
+    { "name": "building", "label": "家屋", "to": "building", "cardinality": "one" },
+    { "name": "survey", "label": "被害調査", "to": "damage_survey", "cardinality": "one" }
+  ]
+}

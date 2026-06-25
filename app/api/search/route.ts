@@ -1,0 +1,23 @@
+import { NextResponse } from "next/server";
+import { search } from "@/lib/ontology/store";
+import { loadRegistry } from "@/lib/defs/loader";
+import { indexObjects } from "@/lib/ontology/schema";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** GET /api/search?q= → 全オブジェクト横断検索（属性JSONの部分一致） */
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams.get("q")?.trim();
+  if (!q) return NextResponse.json({ results: [] });
+  const hits = await search(q);
+  const idx = indexObjects((await loadRegistry()).objects);
+  const results = hits.map((h) => {
+    const def = idx[h.type];
+    const title = def?.titleAttribute && h.attrs[def.titleAttribute]
+      ? String(h.attrs[def.titleAttribute])
+      : h.id;
+    return { type: h.type, typeLabel: def?.label ?? h.type, id: h.id, title };
+  });
+  return NextResponse.json({ results });
+}

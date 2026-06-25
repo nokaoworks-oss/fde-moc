@@ -1,0 +1,15 @@
+{
+  "type": "resident",
+  "label": "住民",
+  "icon": "User",
+  "titleAttribute": "name",
+  "attributes": [
+    { "name": "name", "label": "氏名", "type": "string", "required": true, "pii": true },
+    { "name": "birthdate", "label": "生年月日", "type": "date", "pii": true },
+    { "name": "address", "label": "住所", "type": "string", "pii": true },
+    { "name": "care_reason", "label": "要配慮事由", "type": "enum", "options": ["高齢", "障害", "独居", "妊産婦", "なし"] }
+  ],
+  "links": [
+    { "name": "household", "label": "世帯", "to": "household", "cardinality": "one" }
+  ]
+}

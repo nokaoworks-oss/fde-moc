@@ -1,0 +1,16 @@
+{
+  "id": "pl_support_registry",
+  "label": "要支援者名簿の取込",
+  "source": { "kind": "xlsx", "file": "support_registry.xlsx", "sheet": "名簿" },
+  "target": "support_registry",
+  "idColumn": "名簿ID",
+  "map": [
+    { "attribute": "consent", "column": "同意区分" },
+    { "attribute": "supporter", "column": "避難支援者" },
+    { "attribute": "plan_status", "column": "個別避難計画" }
+  ],
+  "linkMap": [
+    { "link": "resident", "column": "住民ID" },
+    { "link": "shelter", "column": "避難所ID" }
+  ]
+}

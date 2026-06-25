@@ -1,0 +1,12 @@
+{
+  "id": "pl_damage_survey",
+  "label": "家屋被害調査の取込",
+  "source": { "kind": "xlsx", "file": "damage_survey.xlsx", "sheet": "調査" },
+  "target": "damage_survey",
+  "idColumn": "調査ID",
+  "map": [
+    { "attribute": "damage_level", "column": "被害程度" },
+    { "attribute": "survey_date", "column": "調査日" }
+  ],
+  "linkMap": [{ "link": "building", "column": "家屋ID" }]
+}

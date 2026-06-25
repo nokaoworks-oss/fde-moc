@@ -1,0 +1,12 @@
+{
+  "id": "main",
+  "title": "防災業務ダッシュボード",
+  "tiles": [
+    { "id": "cnt_registry", "title": "要支援者 登録数", "viz": "stat", "object": "support_registry" },
+    { "id": "cnt_payment", "title": "支援金 申請数", "viz": "stat", "object": "support_payment" },
+    { "id": "damage_dist", "title": "被害程度の分布", "viz": "bar", "object": "damage_survey", "groupBy": "damage_level" },
+    { "id": "payment_category", "title": "支援金 支給区分", "viz": "bar", "object": "support_payment", "groupBy": "payment_category" },
+    { "id": "payment_status", "title": "支援金 ステータス", "viz": "pie", "object": "support_payment", "groupBy": "status" },
+    { "id": "registry_medical", "title": "要支援者: 医療的ケア", "viz": "bar", "object": "support_registry", "groupBy": "medical_care" }
+  ]
+}
