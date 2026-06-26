@@ -87,11 +87,29 @@ export const dashboardDef = z.object({
 });
 export type DashboardDef = z.infer<typeof dashboardDef>;
 
+/**
+ * 派生ルール（Action）の宣言。特定業務に依存する「連鎖の中身」をここに置き、
+ * コード（汎用ルールエンジン）からは一切ハードコードしない。
+ * 例: support_payment から via=[cert,survey] を辿り、被害程度→支給区分/額を導出。
+ */
+const ruleValue = z.union([z.string(), z.number()]);
+export const ruleDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  target: z.string().min(1), // 算定対象オブジェクト type
+  via: z.array(z.string()).default([]), // target から辿るリンク名の列
+  sourceAttributes: z.array(z.string()), // 辿り着いたオブジェクトで読む属性（先頭の非空を採用）
+  map: z.record(z.string(), z.record(z.string(), ruleValue)), // 源泉値 → {属性:値}
+  default: z.record(z.string(), ruleValue), // 該当なしのとき設定する {属性:値}
+});
+export type RuleDef = z.infer<typeof ruleDef>;
+
 /** ロード済み・検証済みの全定義レジストリ（唯一の真実のメモリ表現） */
 export type OntologyRegistry = {
   objects: ObjectDef[];
   pipelines: PipelineDef[];
   dashboards: DashboardDef[];
+  rules: RuleDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

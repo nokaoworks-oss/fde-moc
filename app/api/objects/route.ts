@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getObjects, upsertObject, getObject } from "@/lib/ontology/store";
-import { recomputePayments } from "@/lib/pipeline/run";
+import { loadRegistry } from "@/lib/defs/loader";
+import { applyRules } from "@/lib/rules/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ export async function GET(req: Request) {
 
 /**
  * POST /api/objects  { type, id, key, value }
- * 単一属性を更新。被害調査(damage_survey)の更新時は支援金を自動再算定（連鎖）。
+ * 単一属性を更新し、defs のルールを再適用（依存する派生属性が自動追従する）。
+ * 特定の業務型をコードで分岐しない（汎用）。
  */
 export async function POST(req: Request) {
   const { type, id, key, value } = await req.json();
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
   obj.attrs[key] = value;
   await upsertObject(type, id, obj.attrs);
 
-  let recomputed = 0;
-  if (type === "damage_survey") recomputed = await recomputePayments();
+  const reg = await loadRegistry();
+  const recomputed = await applyRules(reg.rules);
   return NextResponse.json({ ok: true, recomputed });
 }

@@ -188,17 +188,3 @@ export async function search(
     attrs: JSON.parse(String(row.attrs)) as Record<string, unknown>,
   }));
 }
-
-/** 既存オブジェクト全件に、ある属性値を設定する（動的追加属性のバックフィル用） */
-export async function setAttributeForAll(
-  type: string,
-  key: string,
-  valueFor: (obj: StoredObject) => unknown,
-): Promise<number> {
-  const objs = await getObjects(type);
-  for (const o of objs) {
-    o.attrs[key] = valueFor(o);
-    await upsertObject(type, o.id, o.attrs);
-  }
-  return objs.length;
-}

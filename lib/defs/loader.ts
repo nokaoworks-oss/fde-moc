@@ -4,6 +4,7 @@ import {
   objectDef,
   pipelineDef,
   dashboardDef,
+  ruleDef,
   type ObjectDef,
   type OntologyRegistry,
 } from "@/lib/ontology/schema";
@@ -34,15 +35,17 @@ async function readJsonDir(sub: string): Promise<unknown[]> {
 }
 
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes] = await Promise.all([
+  const [objs, pipes, dashes, rules] = await Promise.all([
     readJsonDir("objects"),
     readJsonDir("pipelines"),
     readJsonDir("dashboards"),
+    readJsonDir("rules"),
   ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
     pipelines: pipes.map((p) => pipelineDef.parse(p)),
     dashboards: dashes.map((d) => dashboardDef.parse(d)),
+    rules: rules.map((r) => ruleDef.parse(r)),
   };
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Sparkles, Loader2, Check, User, Bot } from "lucide-react";
@@ -16,13 +16,9 @@ import type {
 
 type Turn = { role: "user" | "assistant"; content: string; rationale?: string };
 
-const EXAMPLES = [
-  "個別避難計画で、医療的ケアの有無やペット同伴も把握することになった",
-  "被害認定に不服の住民向けに、第2次調査（再調査）の希望も受け付けることになった",
-];
-
 export function AiStructuring() {
   const router = useRouter();
+  const [examples, setExamples] = useState<string[]>([]);
   const [memo, setMemo] = useState("");
   const [started, setStarted] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -34,6 +30,12 @@ export function AiStructuring() {
   const [applied, setApplied] = useState<
     { objectType: string; added: string[] }[] | null
   >(null);
+
+  useEffect(() => {
+    fetch("/api/ai/examples")
+      .then((r) => r.json())
+      .then((d) => setExamples(d.examples ?? []));
+  }, []);
 
   async function step(history: Turn[]) {
     setLoading(true);
@@ -118,7 +120,7 @@ export function AiStructuring() {
               placeholder="例: 個別避難計画で医療的ケアの有無も把握することになった"
             />
             <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((ex) => (
+              {examples.map((ex) => (
                 <button
                   key={ex}
                   onClick={() => setMemo(ex)}

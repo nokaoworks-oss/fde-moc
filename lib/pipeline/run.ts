@@ -2,14 +2,8 @@ import type { AttributeType, ObjectDef } from "@/lib/ontology/schema";
 import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
 import { readSource } from "@/lib/ingest";
-import {
-  reset,
-  upsertObject,
-  upsertLink,
-  getObjects,
-  getLinksFrom,
-} from "@/lib/ontology/store";
-import { computePayment } from "@/lib/rules/payment";
+import { reset, upsertObject, upsertLink } from "@/lib/ontology/store";
+import { applyRules } from "@/lib/rules/engine";
 
 /** 取込値を属性型に合わせて変換（最小限） */
 function coerce(value: unknown, type: AttributeType): unknown {
@@ -21,7 +15,7 @@ function coerce(value: unknown, type: AttributeType): unknown {
   return s;
 }
 
-/** 全パイプラインを実行: ストアを初期化し、defs に従って取込・正規化する */
+/** 全パイプラインを実行: ストアを初期化し、defs に従って取込・正規化し、ルールを適用する */
 export async function runAllPipelines(): Promise<
   { target: string; count: number }[]
 > {
@@ -64,38 +58,7 @@ export async function runAllPipelines(): Promise<
     summary.push({ target: pl.target, count: rows.length });
   }
 
-  await recomputePayments();
+  // 派生属性（支援金など）を defs のルールから再計算
+  await applyRules(reg.rules);
   return summary;
-}
-
-/**
- * 連鎖再計算: support_payment → cert → survey の被害程度から支給区分/額を導出。
- * 被害程度が変わったら呼び直すだけで支援金が追従する（F5）。
- */
-export async function recomputePayments(): Promise<number> {
-  const payments = await getObjects("support_payment");
-  let updated = 0;
-  for (const pay of payments) {
-    const certLink = (await getLinksFrom("support_payment", pay.id)).find(
-      (l) => l.name === "cert",
-    );
-    if (!certLink) continue;
-    const surveyLink = (
-      await getLinksFrom("damage_cert", certLink.to_id)
-    ).find((l) => l.name === "survey");
-    if (!surveyLink) continue;
-    const surveys = await getObjects("damage_survey");
-    const survey = surveys.find((s) => s.id === surveyLink.to_id);
-    // 再調査後の被害程度があればそれを優先（第2次調査の動的属性）
-    const level =
-      (survey?.attrs["damage_level_revised"] as string | undefined) ||
-      (survey?.attrs["damage_level"] as string | undefined);
-
-    const result = computePayment(level);
-    pay.attrs["payment_category"] = result.category;
-    pay.attrs["amount"] = result.amount;
-    await upsertObject("support_payment", pay.id, pay.attrs);
-    updated++;
-  }
-  return updated;
 }

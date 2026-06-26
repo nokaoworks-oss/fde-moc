@@ -33,3 +33,24 @@ export interface StructuringEngine {
   /** メモ＋これまでの問答から、次の問い or 変更提案を返す */
   next(req: StructureRequest): Promise<StructureResponse>;
 }
+
+/**
+ * モック用の「シナリオ台本」も defs（データ）側に置く。
+ * モックエンジン（コード）は汎用で、台本の中身はここに依存しない。
+ */
+export const aiScenario = z.object({
+  id: z.string(),
+  match: z.array(z.string()), // memo/履歴に含まれるとこのシナリオを選ぶキーワード
+  questions: z.array(
+    z.object({ question: z.string(), rationale: z.string().optional() }),
+  ),
+  proposal: z.object({ summary: z.string(), diff: ontologyDiff }),
+});
+export type AiScenario = z.infer<typeof aiScenario>;
+
+export const aiScenarioFile = z.object({
+  default: z.string(), // どれにも一致しないときのシナリオid
+  examples: z.array(z.string()).default([]), // 入力欄のサンプル
+  scenarios: z.array(aiScenario),
+});
+export type AiScenarioFile = z.infer<typeof aiScenarioFile>;

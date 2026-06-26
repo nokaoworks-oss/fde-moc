@@ -6,7 +6,11 @@
 import { writeFileSync, mkdirSync } from "fs";
 import path from "path";
 import * as XLSX from "xlsx";
-import { computePayment } from "../lib/rules/payment";
+import { evaluateRule } from "../lib/rules/evaluate";
+import { ruleDef } from "../lib/ontology/schema";
+import paymentJson from "../defs/rules/payment.json";
+
+const paymentRule = ruleDef.parse(paymentJson);
 
 const OUT = path.join(process.cwd(), "data", "samples");
 mkdirSync(OUT, { recursive: true });
@@ -176,11 +180,11 @@ for (const h of households) {
   });
   // 支援金申請（被害程度から算定）
   skSeq++;
-  const pay = computePayment(levelBySurvey[svId]);
+  const pay = evaluateRule(paymentRule, levelBySurvey[svId]);
   payments.push({
     支援金ID: "SK" + pad(skSeq),
     罹災ID: rcId,
-    支給区分: pay.category,
+    支給区分: pay.payment_category,
     支給額: pay.amount,
     状態: pay.amount === 0 ? "不支給" : weighted([["申請", 1], ["審査中", 2], ["支給決定", 3]]),
   });

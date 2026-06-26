@@ -1,0 +1,16 @@
+{
+  "id": "payment",
+  "label": "生活再建支援金の算定（被害程度→支給区分/額）",
+  "target": "support_payment",
+  "via": ["cert", "survey"],
+  "sourceAttributes": ["damage_level_revised", "damage_level"],
+  "map": {
+    "全壊": { "payment_category": "基礎+加算", "amount": 3000000 },
+    "大規模半壊": { "payment_category": "基礎+加算", "amount": 2500000 },
+    "中規模半壊": { "payment_category": "加算", "amount": 1000000 },
+    "半壊": { "payment_category": "対象外", "amount": 0 },
+    "準半壊": { "payment_category": "対象外", "amount": 0 },
+    "一部損壊": { "payment_category": "対象外", "amount": 0 }
+  },
+  "default": { "payment_category": "対象外", "amount": 0 }
+}
