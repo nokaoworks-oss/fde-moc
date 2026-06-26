@@ -6,6 +6,7 @@ import {
   Background,
   Controls,
   MarkerType,
+  Position,
   useNodesState,
   useEdgesState,
   type Node,
@@ -53,6 +54,8 @@ export function LineageGraph() {
             id: n.id,
             position: saved[n.id] ?? pos[n.id] ?? { x: 0, y: 0 },
             data: { label: n.label },
+            sourcePosition: Position.Right,
+            targetPosition: Position.Left,
             style: {
               background: n.kind === "source" ? "var(--secondary)" : "var(--card)",
               color: "var(--foreground)",
