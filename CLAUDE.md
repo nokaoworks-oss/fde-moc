@@ -8,6 +8,8 @@
 ## 鉄則
 - **単一の真実**: オブジェクト/属性/リンクの型は `lib/ontology/schema.ts`（Zod）のみ。UI・ストア・AI・CIは全てここを参照。複製しない。
 - **属性は物理カラムにしない**: ストア（`lib/ontology/store.ts`）は汎用 objects/links に JSON 保持。属性追加でテーブル変更や分岐コードを足さない。
+- **業務ロジック・AI台本も宣言的に**: 連鎖/算定は `defs/rules/*.json`＋汎用エンジン（`lib/rules/engine.ts`,`evaluate.ts`）、AIの問答は `defs/ai-scenarios.json`＋汎用モック。**特定の型名・属性名・金額・文言をコードに直書きしない**。型固有の `if (type === ...)` 分岐も置かない（汎用＝コード／個別業務＝defs を厳守）。
+- **値の捏造をしない**: 属性追加時に偽の値で埋めない（実データ＝取込/手入力で埋まる）。
 - **層を越えない**: `defs`(設定) → `lib`(純粋ロジック・副作用なし) → `app/api`(IO) → `components`(UI)。`lib/rules` は純関数＋テスト同梱。
 - **境界は必ず Zod 検証**: API入力・defs読込は parse する。`any` 禁止。
 - **server専用モジュール**（fs/duckdb を使う `lib/ontology/store.ts`,`lib/defs/loader.ts`,`lib/ingest`,`lib/pipeline`）は Route Handler / Server Component からのみ import。クライアントに持ち込まない。
