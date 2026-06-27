@@ -91,7 +91,7 @@ export function AddAttribute({ objectType }: { objectType: string }) {
   }
 
   return (
-    <Card>
+    <Card className="w-full">
       <CardContent className="pt-6 space-y-3">
         <div className="text-sm font-medium">
           「{objectType}」に属性を追加

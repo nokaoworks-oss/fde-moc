@@ -5,6 +5,7 @@ import {
   pipelineDef,
   dashboardDef,
   ruleDef,
+  linkDef,
   type ObjectDef,
   type PipelineDef,
   type OntologyRegistry,
@@ -123,4 +124,17 @@ export async function applyDiff(
     results.push({ objectType: type, added });
   }
   return results;
+}
+
+/** ノーコードで関係（リンク型）を追加: オブジェクト定義の links に追記（冪等）。 */
+export async function addLinkToObject(
+  objectType: string,
+  link: unknown,
+): Promise<{ added: boolean }> {
+  const parsed = linkDef.parse(link);
+  const def = await readObjectDef(objectType);
+  if (def.links.some((l) => l.name === parsed.name)) return { added: false };
+  def.links.push(parsed);
+  await writeObjectDef(def);
+  return { added: true };
 }

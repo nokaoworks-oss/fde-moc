@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { OntologyGraph } from "@/components/ontology-graph";
 import { SchemaTable } from "@/components/schema-table";
 import { AddAttribute } from "@/components/add-attribute";
+import { AddLink } from "@/components/add-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,11 +51,15 @@ export default async function OntologyPage({
 
       {selected && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-muted-foreground">
-              {selected.label} の一覧
-            </h2>
+          <h2 className="text-sm font-medium text-muted-foreground">
+            {selected.label} の一覧
+          </h2>
+          <div className="flex flex-wrap gap-2">
             <AddAttribute objectType={selected.type} />
+            <AddLink
+              objectType={selected.type}
+              objects={reg.objects.map((o) => ({ type: o.type, label: o.label }))}
+            />
           </div>
           <SchemaTable objDef={selected} rows={rows} />
         </div>
