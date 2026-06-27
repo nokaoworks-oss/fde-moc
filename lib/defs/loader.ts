@@ -6,6 +6,7 @@ import {
   dashboardDef,
   ruleDef,
   type ObjectDef,
+  type PipelineDef,
   type OntologyRegistry,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
@@ -51,6 +52,30 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
 
 function objectPath(type: string): string {
   return path.join(DEFS_DIR, "objects", `${type}.json`);
+}
+
+/** パイプライン定義を検証して保存（ノーコードのマッピング編集が書き込む）。
+ * ファイル名と id が一致しないことがあるため、同 id の既存ファイルを探して上書きする
+ * （無ければ id.json を新規作成）。これで重複定義を作らない。 */
+export async function writePipelineDef(def: unknown): Promise<PipelineDef> {
+  const validated = pipelineDef.parse(def);
+  const dir = path.join(DEFS_DIR, "pipelines");
+  await fs.mkdir(dir, { recursive: true });
+  let target = path.join(dir, `${validated.id}.json`);
+  try {
+    for (const f of await fs.readdir(dir)) {
+      if (!f.endsWith(".json")) continue;
+      const raw = JSON.parse(await fs.readFile(path.join(dir, f), "utf8"));
+      if (raw?.id === validated.id) {
+        target = path.join(dir, f);
+        break;
+      }
+    }
+  } catch {
+    /* none */
+  }
+  await fs.writeFile(target, JSON.stringify(validated, null, 2) + "\n", "utf8");
+  return validated;
 }
 
 export async function readObjectDef(type: string): Promise<ObjectDef> {

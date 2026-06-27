@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
+  Database,
   Network,
   Sparkles,
   BarChart3,
@@ -19,6 +20,7 @@ import { Input } from "@/components/ui/input";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: Home },
+  { href: "/sources", label: "取込", icon: Database },
   { href: "/ontology", label: "オントロジー", icon: Network },
   { href: "/ai", label: "AI構造化", icon: Sparkles },
   { href: "/dashboard", label: "ダッシュボード", icon: BarChart3 },

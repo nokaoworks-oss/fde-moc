@@ -1,4 +1,4 @@
-import { readFileSync } from "fs";
+import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "fs";
 import path from "path";
 import * as XLSX from "xlsx";
 import type { PipelineDef } from "@/lib/ontology/schema";
@@ -28,4 +28,49 @@ export function readSource(
     defval: "",
     raw: true,
   });
+}
+
+/** data/samples 内の取込対象ファイル一覧 */
+export function listSampleFiles(): string[] {
+  try {
+    return readdirSync(SAMPLES_DIR)
+      .filter((f) => /\.(csv|xlsx|xls)$/i.test(f))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** ファイルのシート名・列・先頭数行を検査（マッピングUI／プレビュー用） */
+export function inspectFile(
+  file: string,
+  sheet?: string,
+): {
+  sheets: string[];
+  columns: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+} {
+  const buf = readFileSync(path.join(SAMPLES_DIR, file));
+  const wb = XLSX.read(buf, { type: "buffer", raw: true, cellDates: false });
+  const sheetName =
+    sheet && wb.SheetNames.includes(sheet) ? sheet : wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+    header: 1,
+    raw: true,
+    blankrows: false,
+  });
+  const columns = (aoa[0] ?? []).map((c) => String(c));
+  const all = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, {
+    defval: "",
+    raw: true,
+  });
+  return { sheets: wb.SheetNames, columns, rows: all.slice(0, 5), rowCount: all.length };
+}
+
+/** アップロードされたファイルを data/samples に保存 */
+export function saveSampleFile(file: string, data: Buffer): void {
+  mkdirSync(SAMPLES_DIR, { recursive: true });
+  writeFileSync(path.join(SAMPLES_DIR, path.basename(file)), data);
 }
