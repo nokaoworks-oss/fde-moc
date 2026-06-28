@@ -7,6 +7,7 @@ import {
   ruleDef,
   linkDef,
   actionDef,
+  flowDef,
   type ObjectDef,
   type PipelineDef,
   type ActionDef,
@@ -39,12 +40,13 @@ async function readJsonDir(sub: string): Promise<unknown[]> {
 }
 
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes, rules, actions] = await Promise.all([
+  const [objs, pipes, dashes, rules, actions, flows] = await Promise.all([
     readJsonDir("objects"),
     readJsonDir("pipelines"),
     readJsonDir("dashboards"),
     readJsonDir("rules"),
     readJsonDir("actions"),
+    readJsonDir("flows"),
   ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
@@ -52,6 +54,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     dashboards: dashes.map((d) => dashboardDef.parse(d)),
     rules: rules.map((r) => ruleDef.parse(r)),
     actions: actions.map((a) => actionDef.parse(a)),
+    flows: flows.map((f) => flowDef.parse(f)),
   };
 }
 

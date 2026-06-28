@@ -121,6 +121,20 @@ export const actionDef = z.object({
 });
 export type ActionDef = z.infer<typeof actionDef>;
 
+/**
+ * 業務フロー（合成部品）の宣言。既存のアクション部品を順に束ねて1部品にする。
+ * 例: 罹災証明の「一括処理」= [調査を開始 → 交付する]。
+ * 汎用の合成エンジンが順に実行し、各ステップは既存のガードで守られる。
+ */
+export const flowStep = z.object({ action: z.string().min(1) });
+export const flowDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  object: z.string().min(1),
+  steps: z.array(flowStep),
+});
+export type FlowDef = z.infer<typeof flowDef>;
+
 /** ロード済み・検証済みの全定義レジストリ（唯一の真実のメモリ表現） */
 export type OntologyRegistry = {
   objects: ObjectDef[];
@@ -128,6 +142,7 @@ export type OntologyRegistry = {
   dashboards: DashboardDef[];
   rules: RuleDef[];
   actions: ActionDef[];
+  flows: FlowDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

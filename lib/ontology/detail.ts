@@ -3,9 +3,11 @@ import {
   indexObjects,
   type ObjectDef,
   type ActionDef,
+  type FlowDef,
 } from "@/lib/ontology/schema";
 import { getObject, getLinksFrom, getLinksTo } from "@/lib/ontology/store";
 import { availableActions } from "@/lib/actions/engine";
+import { startableFlows } from "@/lib/flows/engine";
 
 /** オブジェクト詳細＋前後リンク＋実行可能アクションを解決する共通ロジック（server専用） */
 export type ObjectDetail = {
@@ -16,6 +18,7 @@ export type ObjectDetail = {
   outgoing: { label: string; to_type: string; to_id: string; title: string }[];
   incoming: { label: string; from_type: string; from_id: string; title: string }[];
   actions: ActionDef[];
+  flows: FlowDef[];
 };
 
 export async function getObjectDetail(
@@ -55,5 +58,6 @@ export async function getObjectDetail(
   );
 
   const actions = availableActions(reg.actions, type, obj.attrs);
-  return { type, id, def, attrs: obj.attrs, outgoing, incoming, actions };
+  const flows = startableFlows(reg.flows, reg.actions, type, obj.attrs);
+  return { type, id, def, attrs: obj.attrs, outgoing, incoming, actions, flows };
 }

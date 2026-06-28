@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { EnumEditor } from "@/components/enum-editor";
 import { ActionBar } from "@/components/action-bar";
 import { ActionAgent } from "@/components/action-agent";
+import { FlowBar } from "@/components/flow-bar";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,6 +63,13 @@ export default async function ObjectDetailPage({
               id={id}
               actions={d.actions.map((a) => ({ id: a.id, label: a.label }))}
             />
+            {d.flows.length > 0 && (
+              <FlowBar
+                type={type}
+                id={id}
+                flows={d.flows.map((f) => ({ id: f.id, label: f.label }))}
+              />
+            )}
             <ActionAgent type={type} id={id} />
           </CardContent>
         </Card>
