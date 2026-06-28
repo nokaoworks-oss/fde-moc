@@ -9,6 +9,7 @@ import {
   actionDef,
   type ObjectDef,
   type PipelineDef,
+  type ActionDef,
   type OntologyRegistry,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
@@ -127,6 +128,18 @@ export async function applyDiff(
     results.push({ objectType: type, added });
   }
   return results;
+}
+
+/** ノーコードでアクション部品を保存: defs/actions に書く。 */
+export async function writeActionDef(def: unknown): Promise<ActionDef> {
+  const validated = actionDef.parse(def);
+  await fs.mkdir(path.join(DEFS_DIR, "actions"), { recursive: true });
+  await fs.writeFile(
+    path.join(DEFS_DIR, "actions", `${validated.id}.json`),
+    JSON.stringify(validated, null, 2) + "\n",
+    "utf8",
+  );
+  return validated;
 }
 
 /** ノーコードで関係（リンク型）を追加: オブジェクト定義の links に追記（冪等）。 */

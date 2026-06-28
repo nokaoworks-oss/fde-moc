@@ -6,6 +6,7 @@ import { OntologyGraph } from "@/components/ontology-graph";
 import { SchemaTable } from "@/components/schema-table";
 import { AddAttribute } from "@/components/add-attribute";
 import { AddLink } from "@/components/add-link";
+import { AddAction } from "@/components/add-action";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +60,15 @@ export default async function OntologyPage({
             <AddLink
               objectType={selected.type}
               objects={reg.objects.map((o) => ({ type: o.type, label: o.label }))}
+            />
+            <AddAction
+              objectType={selected.type}
+              attributes={selected.attributes.map((a) => ({
+                name: a.name,
+                label: a.label,
+                type: a.type,
+                options: a.options,
+              }))}
             />
           </div>
           <SchemaTable objDef={selected} rows={rows} />
