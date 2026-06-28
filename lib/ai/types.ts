@@ -35,6 +35,22 @@ export interface StructuringEngine {
 }
 
 /**
+ * アクション実行エージェントの契約。自然文の指示を、実行可能なアクション部品
+ * （defs 由来）から選ぶ。特定アクションを直書きしない＝任意の部品に対応。
+ */
+export type ActionDecideRequest = {
+  instruction: string;
+  actions: { id: string; label: string }[];
+};
+export type ActionDecision =
+  | { kind: "run"; actionId: string }
+  | { kind: "none"; message: string };
+
+export interface ActionAgent {
+  decide(req: ActionDecideRequest): Promise<ActionDecision>;
+}
+
+/**
  * モック用の「シナリオ台本」も defs（データ）側に置く。
  * モックエンジン（コード）は汎用で、台本の中身はここに依存しない。
  */
