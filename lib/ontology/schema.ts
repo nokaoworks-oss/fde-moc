@@ -104,12 +104,30 @@ export const ruleDef = z.object({
 });
 export type RuleDef = z.infer<typeof ruleDef>;
 
+/**
+ * アクション（機能部品）の宣言。業務の操作（受付・審査・交付・通知…）を
+ * 「対象オブジェクト・実行条件(when)・効果(set)」として部品化する。
+ * 人/AI が状態に応じて呼び出せる。汎用エンジンが解釈し、コードに直書きしない。
+ */
+const actionValue = z.union([z.string(), z.number(), z.boolean()]);
+export const actionDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1), // ボタン表示（例: 交付する）
+  object: z.string().min(1), // 対象オブジェクト type
+  when: z
+    .array(z.object({ attribute: z.string(), equals: actionValue }))
+    .default([]), // ガード: 現在の状態がこれに合うときだけ実行可
+  set: z.array(z.object({ attribute: z.string(), value: actionValue })), // 効果
+});
+export type ActionDef = z.infer<typeof actionDef>;
+
 /** ロード済み・検証済みの全定義レジストリ（唯一の真実のメモリ表現） */
 export type OntologyRegistry = {
   objects: ObjectDef[];
   pipelines: PipelineDef[];
   dashboards: DashboardDef[];
   rules: RuleDef[];
+  actions: ActionDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

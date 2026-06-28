@@ -1,0 +1,7 @@
+{
+  "id": "payment_review",
+  "label": "審査を開始",
+  "object": "support_payment",
+  "when": [{ "attribute": "status", "equals": "申請" }],
+  "set": [{ "attribute": "status", "value": "審査中" }]
+}

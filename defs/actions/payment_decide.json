@@ -1,0 +1,7 @@
+{
+  "id": "payment_decide",
+  "label": "支給を決定",
+  "object": "support_payment",
+  "when": [{ "attribute": "status", "equals": "審査中" }],
+  "set": [{ "attribute": "status", "value": "支給決定" }]
+}

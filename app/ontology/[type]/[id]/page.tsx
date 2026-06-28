@@ -5,6 +5,7 @@ import { cellText } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EnumEditor } from "@/components/enum-editor";
+import { ActionBar } from "@/components/action-bar";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,21 @@ export default async function ObjectDetailPage({
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <div className="font-mono text-xs text-muted-foreground mt-1">{d.id}</div>
       </div>
+
+      {d.actions.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">アクション</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ActionBar
+              type={type}
+              id={id}
+              actions={d.actions.map((a) => ({ id: a.id, label: a.label }))}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="pb-2">

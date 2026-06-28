@@ -1,8 +1,13 @@
 import { loadRegistry } from "@/lib/defs/loader";
-import { indexObjects, type ObjectDef } from "@/lib/ontology/schema";
+import {
+  indexObjects,
+  type ObjectDef,
+  type ActionDef,
+} from "@/lib/ontology/schema";
 import { getObject, getLinksFrom, getLinksTo } from "@/lib/ontology/store";
+import { availableActions } from "@/lib/actions/engine";
 
-/** オブジェクト詳細＋前後リンクを解決する共通ロジック（API と詳細ページで共有・server専用） */
+/** オブジェクト詳細＋前後リンク＋実行可能アクションを解決する共通ロジック（server専用） */
 export type ObjectDetail = {
   type: string;
   id: string;
@@ -10,6 +15,7 @@ export type ObjectDetail = {
   attrs: Record<string, unknown>;
   outgoing: { label: string; to_type: string; to_id: string; title: string }[];
   incoming: { label: string; from_type: string; from_id: string; title: string }[];
+  actions: ActionDef[];
 };
 
 export async function getObjectDetail(
@@ -48,5 +54,6 @@ export async function getObjectDetail(
     })),
   );
 
-  return { type, id, def, attrs: obj.attrs, outgoing, incoming };
+  const actions = availableActions(reg.actions, type, obj.attrs);
+  return { type, id, def, attrs: obj.attrs, outgoing, incoming, actions };
 }

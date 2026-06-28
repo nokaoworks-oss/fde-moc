@@ -1,0 +1,7 @@
+{
+  "id": "cert_issue",
+  "label": "交付する",
+  "object": "damage_cert",
+  "when": [{ "attribute": "status", "equals": "調査中" }],
+  "set": [{ "attribute": "status", "value": "交付済" }]
+}
