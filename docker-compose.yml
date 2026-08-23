@@ -1,0 +1,32 @@
+# Oracle Cloud の VM 上での構成。
+#
+# app はループバックにしか公開しない。外部への出口は cloudflared だけで、
+# それも VM から Cloudflare への「外向き接続」なので、VM の受信ポートは
+# SSH 以外ひとつも開けなくてよい（ポートスキャンに何も映らない）。
+# 認証は Cloudflare Access 側で掛けるため、アプリ側の改修は不要。
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    # 127.0.0.1 限定。デバッグは ssh -L でトンネルする
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - fdemoc-data:/data
+    environment:
+      # AI構造化を本物にする場合のみ設定（未設定ならモックで動く）
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # Cloudflare ダッシュボードで発行したトンネルトークン
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    depends_on:
+      - app
+
+volumes:
+  fdemoc-data:
