@@ -1,0 +1,56 @@
+name: Image
+
+# コンテナが「ビルドできる」だけでなく「実際に起動して応答する」ところまで確かめる。
+# 確認したいのは主に3点:
+#   - git バイナリが入っていること（defs のブランチ分離に必須）
+#   - DuckDB のネイティブバインディングが standalone 出力から読めること
+#   - 初回起動で defs が永続ボリューム側へ複製されること
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "Dockerfile"
+      - "docker-entrypoint.sh"
+      - "package-lock.json"
+      - "next.config.ts"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: イメージをビルド
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: fdemoc:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 起動して応答を確認
+        run: |
+          docker run -d --name fdemoc -p 3000:3000 -v fdemoc-data:/data fdemoc:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/status > /tmp/status.json; then
+              echo "起動確認 OK"; cat /tmp/status.json; break
+            fi
+            sleep 2
+          done
+          test -s /tmp/status.json || { echo "起動しませんでした"; docker logs fdemoc; exit 1; }
+
+      - name: 前提が満たされているか確認
+        run: |
+          docker exec fdemoc git --version
+          docker exec fdemoc test -d /data/defs && echo "defs を永続ボリュームへ複製済み"
+          docker exec fdemoc sh -c 'ls /data/db/*.duckdb' && echo "DuckDB が作られた"
+
+      - name: ログ
+        if: always()
+        run: docker logs fdemoc
