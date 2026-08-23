@@ -1,0 +1,191 @@
+{
+  "id": "acct_profit_loss",
+  "title": "④ 損益計算書 P/L",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "pl1",
+      "title": "収益合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "収益"
+        }
+      ]
+    },
+    {
+      "id": "pl2",
+      "title": "費用合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "費用"
+        }
+      ]
+    },
+    {
+      "id": "pl3",
+      "title": "売上原価",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "sub_category",
+          "op": "eq",
+          "value": "売上原価"
+        }
+      ]
+    },
+    {
+      "id": "pl4",
+      "title": "販売管理費",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "sub_category",
+          "op": "eq",
+          "value": "販売管理費"
+        }
+      ]
+    },
+    {
+      "id": "pl5",
+      "title": "費用の内訳",
+      "viz": "pie",
+      "object": "acct_account",
+      "groupBy": "account_name",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "費用"
+        }
+      ]
+    },
+    {
+      "id": "pl6",
+      "title": "月度別 費用発生額",
+      "viz": "bar",
+      "object": "acct_journal",
+      "groupBy": "ym",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance_amount"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "費用"
+        }
+      ]
+    },
+    {
+      "id": "pl7",
+      "title": "損益計算書 科目明細",
+      "viz": "table",
+      "object": "acct_account",
+      "columns": [
+        "account_code",
+        "account_name",
+        "category",
+        "sub_category",
+        "balance"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "bs_pl",
+          "op": "eq",
+          "value": "PL"
+        }
+      ],
+      "sort": {
+        "attribute": "display_order",
+        "order": "asc"
+      }
+    }
+  ]
+}

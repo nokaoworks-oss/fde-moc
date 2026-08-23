@@ -7,6 +7,9 @@ import { SchemaTable } from "@/components/schema-table";
 import { AddAttribute } from "@/components/add-attribute";
 import { AddLink } from "@/components/add-link";
 import { AddAction } from "@/components/add-action";
+import { AddTrigger } from "@/components/add-trigger";
+import { TriggerList } from "@/components/trigger-list";
+import { AddObject } from "@/components/add-object";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,16 +27,11 @@ export default async function OntologyPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">オントロジー</h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          オブジェクトと関係。表の列は定義から自動生成され、属性追加に自動で追従します。
-        </p>
-      </div>
+      <h1 className="text-xl font-semibold tracking-tight">オントロジー</h1>
 
       <OntologyGraph selectedType={selected?.type} />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {reg.objects.map((o) => (
           <Link
             key={o.type}
@@ -48,7 +46,14 @@ export default async function OntologyPage({
             {o.label}
           </Link>
         ))}
+        <AddObject />
       </div>
+
+      {reg.objects.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          まだオブジェクト型がありません。「オブジェクト型を追加」から最初の型を作成してください。
+        </p>
+      )}
 
       {selected && (
         <div className="space-y-3">
@@ -70,7 +75,36 @@ export default async function OntologyPage({
                 options: a.options,
               }))}
             />
+            <AddTrigger
+              objectType={selected.type}
+              attributes={selected.attributes.map((a) => ({
+                name: a.name,
+                label: a.label,
+                type: a.type,
+                options: a.options,
+              }))}
+              effects={[
+                ...reg.actions
+                  .filter((a) => a.object === selected.type)
+                  .map((a) => ({ value: `action:${a.id}`, label: `アクション: ${a.label}` })),
+                ...reg.flows
+                  .filter((f) => f.object === selected.type)
+                  .map((f) => ({ value: `flow:${f.id}`, label: `フロー: ${f.label}` })),
+              ]}
+            />
           </div>
+          <TriggerList
+            triggers={reg.triggers
+              .filter((t) => t.on.object === selected.type)
+              .map((t) => {
+                const e = t.effect;
+                const effectLabel =
+                  e.kind === "action"
+                    ? reg.actions.find((a) => a.id === e.action)?.label ?? e.action
+                    : reg.flows.find((f) => f.id === e.flow)?.label ?? e.flow;
+                return { id: t.id, label: t.label, event: t.on.on, effectLabel };
+              })}
+          />
           <SchemaTable objDef={selected} rows={rows} />
         </div>
       )}

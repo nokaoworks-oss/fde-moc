@@ -1,0 +1,508 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Plug, Play, Trash2, Eye, Loader2, Plus, Send, ArrowLeftRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+
+export type ConnectionRow = {
+  id: string;
+  label: string;
+  url: string;
+  method: string;
+  dataset: string;
+  schedule: string;
+  transaction: string;
+  outbound: { url: string; onDatasetUpdate: boolean } | null;
+};
+
+const SCHEDULE_LABELS: Record<string, string> = {
+  manual: "手動",
+  hourly: "1時間ごと",
+  daily: "1日ごと",
+};
+
+type PreviewData = { columns: { name: string; type: string }[]; rows: Record<string, unknown>[] };
+
+/**
+ * データコネクション（外部システム連携）の設定画面。
+ * 既存コネクションの一覧＋実行/削除と、ノーコードの接続追加フォーム（受信データのプレビュー付き）。
+ */
+export function ConnectionsView({
+  connections,
+  datasetNames,
+}: {
+  connections: ConnectionRow[];
+  datasetNames: string[];
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [runMsg, setRunMsg] = useState<{ id: string; ok: boolean; msg: string } | null>(null);
+
+  async function run(id: string) {
+    setBusy(id);
+    setRunMsg(null);
+    try {
+      const res = await fetch(`/api/connections/${id}/run`, { method: "POST" });
+      const data = await res.json();
+      if (data.ok) {
+        const fired = Array.isArray(data.fired) && data.fired.length ? `／トリガー${data.fired.length}件発火` : "";
+        setRunMsg({
+          id,
+          ok: true,
+          msg: `${data.rowCount}件を同期（${data.transaction === "append" ? "追記" : "洗い替え"}${data.created ? "・新規作成" : ""}）${fired}`,
+        });
+        router.refresh();
+      } else {
+        setRunMsg({ id, ok: false, msg: data.error ?? "同期に失敗しました" });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function send(id: string) {
+    setBusy(id);
+    setRunMsg(null);
+    try {
+      const res = await fetch(`/api/connections/${id}/send`, { method: "POST" });
+      const data = await res.json();
+      if (data.ok) {
+        setRunMsg({ id, ok: true, msg: `${data.sent}件を外部システムへ送信しました（HTTP ${data.status}）` });
+      } else {
+        setRunMsg({ id, ok: false, msg: data.error ?? "送信に失敗しました" });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function remove(id: string) {
+    setBusy(id);
+    try {
+      await fetch(`/api/connections/${id}`, { method: "DELETE" });
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">データコネクション</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          外部システムの API と連携し、受信データを取込先データセットへ同期します。
+        </p>
+      </div>
+
+      {connections.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          まだコネクションがありません。「接続を追加」から最初の連携を作成してください。
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {connections.map((c) => (
+            <li key={c.id}>
+              <Card>
+                <CardContent className="py-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Plug className="size-4 text-primary" />
+                    <span className="font-medium text-sm">{c.label}</span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {SCHEDULE_LABELS[c.schedule] ?? c.schedule}
+                    </span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {c.transaction === "append" ? "Append" : "Snapshot"}
+                    </span>
+                    {c.outbound && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-xs">
+                        <ArrowLeftRight className="size-3" /> 双方向
+                      </span>
+                    )}
+                    <div className="ml-auto flex gap-1">
+                      <Button size="sm" variant="outline" onClick={() => run(c.id)} disabled={busy === c.id}>
+                        {busy === c.id ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                        受信
+                      </Button>
+                      {c.outbound && (
+                        <Button size="sm" variant="outline" onClick={() => send(c.id)} disabled={busy === c.id}>
+                          <Send className="size-4" /> 送信
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => remove(c.id)} disabled={busy === c.id}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs text-muted-foreground break-all">
+                    受信: {c.method} {c.url} → データセット「{c.dataset}」
+                    {c.outbound && (
+                      <>
+                        <br />
+                        送信: データセット「{c.dataset}」→ {c.outbound.url}
+                        {c.outbound.onDatasetUpdate && "（更新時に自動送信）"}
+                      </>
+                    )}
+                  </div>
+                  {runMsg?.id === c.id && (
+                    <p className={cn("mt-2 text-xs", runMsg.ok ? "text-primary" : "text-destructive")}>
+                      {runMsg.msg}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <AddConnection datasetNames={datasetNames} />
+    </div>
+  );
+}
+
+function AddConnection({ datasetNames }: { datasetNames: string[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const [id, setId] = useState("");
+  const [url, setUrl] = useState("");
+  const [method, setMethod] = useState("GET");
+  const [rowsPath, setRowsPath] = useState("");
+  const [headerKey, setHeaderKey] = useState("");
+  const [headerVal, setHeaderVal] = useState("");
+  const [dataset, setDataset] = useState("");
+  const [schedule, setSchedule] = useState("manual");
+  const [transaction, setTransaction] = useState("snapshot");
+  // 送信設定（outbound・双方向）
+  const [outEnabled, setOutEnabled] = useState(false);
+  const [outUrl, setOutUrl] = useState("");
+  const [outMethod, setOutMethod] = useState("POST");
+  const [outOnUpdate, setOutOnUpdate] = useState(false);
+  const [preview, setPreview] = useState<PreviewData | null>(null);
+  const [busy, setBusy] = useState<"" | "preview" | "save">("");
+  const [error, setError] = useState("");
+
+  function draft() {
+    return {
+      id,
+      label,
+      source: {
+        kind: "rest" as const,
+        url,
+        method,
+        rowsPath,
+        headers: headerKey ? [{ key: headerKey, value: headerVal }] : [],
+      },
+      dataset,
+      schedule,
+      transaction,
+      ...(outEnabled
+        ? { outbound: { url: outUrl, method: outMethod, headers: [], onDatasetUpdate: outOnUpdate } }
+        : {}),
+    };
+  }
+
+  function validate(): boolean {
+    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(id) || !dataset.trim()) {
+      setError("同期名・機械キー（英小文字始まり）・取込先データセット名が必要です。");
+      return false;
+    }
+    if (!/^https?:\/\//.test(url)) {
+      setError("有効な受信 URL（http/https）を入力してください。");
+      return false;
+    }
+    if (outEnabled && !/^https?:\/\//.test(outUrl)) {
+      setError("送信を有効にする場合、有効な送信 URL（http/https）が必要です。");
+      return false;
+    }
+    return true;
+  }
+
+  async function doPreview() {
+    if (!validate()) return;
+    setBusy("preview");
+    setError("");
+    setPreview(null);
+    try {
+      const res = await fetch("/api/connections/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connection: draft() }),
+      });
+      const data = await res.json();
+      if (data.ok) setPreview({ columns: data.columns, rows: data.rows });
+      else setError(data.error ?? "プレビューに失敗しました");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function save() {
+    if (!validate()) return;
+    setBusy("save");
+    setError("");
+    try {
+      const res = await fetch("/api/defs/connection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connection: draft() }),
+      });
+      if (!res.ok) {
+        setError("保存に失敗しました（機械キー重複などをご確認ください）。");
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Plus className="size-4" /> 接続を追加（ノーコード）
+      </Button>
+    );
+  }
+
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-5">
+        <div className="text-sm font-medium">同期の編集</div>
+
+        {/* 接続元（外部システム API） */}
+        <Section title="接続元（REST API）">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="同期名">
+              <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
+            </Field>
+            <Field label="機械キー（英小文字）">
+              <Input value={id} onChange={(e) => setId(e.target.value)} placeholder="snake_case" />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+            <Field label="メソッド">
+              <Select value={method} onChange={setMethod} options={[["GET", "GET"], ["POST", "POST"]]} />
+            </Field>
+            <Field label="エンドポイント URL">
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/api/records" />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr]">
+            <Field label="行配列の場所（任意・ドット区切り）">
+              <Input value={rowsPath} onChange={(e) => setRowsPath(e.target.value)} placeholder="records" />
+            </Field>
+            <Field label="認証ヘッダ名（任意）">
+              <Input value={headerKey} onChange={(e) => setHeaderKey(e.target.value)} placeholder="Authorization" />
+            </Field>
+            <Field label="ヘッダ値（任意）">
+              <Input value={headerVal} onChange={(e) => setHeaderVal(e.target.value)} placeholder="Bearer …" />
+            </Field>
+          </div>
+        </Section>
+
+        {/* データセット */}
+        <Section title="取込先データセット">
+          <Field label="データセット名（同名があれば更新／無ければ作成）">
+            <Input value={dataset} onChange={(e) => setDataset(e.target.value)} placeholder="Kintone Comments" list="ds-names" />
+            <datalist id="ds-names">
+              {datasetNames.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          </Field>
+        </Section>
+
+        {/* スケジュール */}
+        <Section title="スケジュール">
+          <Select
+            value={schedule}
+            onChange={setSchedule}
+            options={[["manual", "手動（Manually）"], ["hourly", "1時間ごと"], ["daily", "1日ごと"]]}
+          />
+          {schedule === "manual" && (
+            <p className="text-xs text-muted-foreground">⚠ データセットは自動的に更新されません（実行ボタンで同期）。</p>
+          )}
+        </Section>
+
+        {/* Transaction タイプ */}
+        <Section title="Transaction タイプ">
+          <div className="space-y-2">
+            <Radio
+              checked={transaction === "snapshot"}
+              onChange={() => setTransaction("snapshot")}
+              title="Snapshot"
+              desc="最後の取得で得た行のみでビューを設定します（すべての中身を上書き＝洗い替え）。"
+            />
+            <Radio
+              checked={transaction === "append"}
+              onChange={() => setTransaction("append")}
+              title="Append"
+              desc="取得した行を既存のビューに追加します（既存＋新規でビューを設定）。"
+            />
+          </div>
+        </Section>
+
+        {/* 送信設定（outbound・双方向） */}
+        <Section title="送信設定（outbound・双方向にするとき）">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={outEnabled} onChange={(e) => setOutEnabled(e.target.checked)} />
+            外部システムへ送信する（データセットの全行を JSON で POST）
+          </label>
+          {outEnabled && (
+            <div className="space-y-3 pt-1">
+              <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+                <Field label="メソッド">
+                  <Select value={outMethod} onChange={setOutMethod} options={[["POST", "POST"], ["PUT", "PUT"]]} />
+                </Field>
+                <Field label="送信先 URL">
+                  <Input value={outUrl} onChange={(e) => setOutUrl(e.target.value)} placeholder="https://example.com/api/receive" />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={outOnUpdate} onChange={(e) => setOutOnUpdate(e.target.checked)} />
+                データセット更新時に自動送信（受信→加工→自動送信の連鎖）
+              </label>
+            </div>
+          )}
+        </Section>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={doPreview} disabled={busy !== ""}>
+            {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <Eye className="size-4" />}
+            プレビュー
+          </Button>
+          <Button size="sm" onClick={save} disabled={busy !== ""}>
+            {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
+            保存する
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            キャンセル
+          </Button>
+        </div>
+
+        {/* 受信データのプレビュー */}
+        {preview && (
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-muted-foreground">
+              受信データのプレビュー（{preview.rows.length} 件表示 / {preview.columns.length} 列）
+            </div>
+            {preview.rows.length === 0 ? (
+              <p className="text-xs text-muted-foreground">受信データがありません。</p>
+            ) : (
+              <div className="overflow-auto rounded-md border">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      {preview.columns.map((col) => (
+                        <th key={col.name} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+                          {col.name}
+                          <span className="ml-1 text-muted-foreground">{col.type}</span>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.rows.slice(0, 20).map((row, i) => (
+                      <tr key={i} className="border-t">
+                        {preview.columns.map((col) => (
+                          <td key={col.name} className="px-2 py-1.5 whitespace-nowrap max-w-[16rem] truncate">
+                            {String(row[col.name] ?? "")}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-3 rounded-md border p-4">
+      <div className="text-xs font-semibold text-muted-foreground">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="space-y-1 text-sm block">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Select({
+  value,
+  onChange,
+  options,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: [string, string][];
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full h-9 rounded-md border bg-background px-2 text-sm"
+    >
+      {options.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Radio({
+  checked,
+  onChange,
+  title,
+  desc,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  title: string;
+  desc: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-md border p-3 text-left transition-colors",
+        checked ? "border-primary bg-primary/5" : "hover:bg-accent/40",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 size-4 shrink-0 rounded-full border-2",
+          checked ? "border-primary bg-primary" : "border-muted-foreground",
+        )}
+      />
+      <span>
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="block text-xs text-muted-foreground">{desc}</span>
+      </span>
+    </button>
+  );
+}

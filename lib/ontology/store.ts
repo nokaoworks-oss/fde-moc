@@ -1,7 +1,8 @@
 import { promises as fs } from "fs";
 import path from "path";
-import os from "os";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
+import { currentBranch, DEFAULT_BRANCH } from "@/lib/branches/context";
+import { dbDir } from "@/lib/storage/paths";
 
 /**
  * Ontology ストア（DuckDB, server 専用）。
@@ -10,6 +11,11 @@ import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
  * テーブルに JSON で保持する。これにより属性追加は定義(defs)の追記だけで完結し、
  * ALTER TABLE もマイグレーションも分岐コードも増えない（＝改修で冗長化しない）。
  * 将来 DWH へ移す場合もこのインターフェースの裏側を差し替えるだけ（ポート&アダプタ）。
+ *
+ * もう一つの肝: DB ファイルを「コントロール」と「データ」に分ける。データ側はブランチ
+ * ごとに独立した DB ファイルを持つため、ブランチ上の取込・変換・オブジェクト化は main を
+ * 一切汚さない（検証用や誤りのデータを安心して扱える）。接続の解決はこのファイルに閉じて
+ * いるので、datasets/pipeline/rules などの下流ストアは無改修でブランチ対応になる。
  */
 
 export type StoredObject = { id: string; attrs: Record<string, unknown> };
@@ -21,17 +27,62 @@ export type StoredLink = {
   to_id: string;
 };
 
-// プロジェクト外に置く: 開発時に Turbopack のファイル監視がロック中のDBを読みに行き
-// パニックするのを避けるため（os error 32）。取込で随時再構築されるため一時領域で問題ない。
-const DB_PATH = path.join(os.tmpdir(), "fdemoc-ontology", "ontology.duckdb");
+/** 全ブランチ共通（branches/proposals/builds/issues）。 */
+const CONTROL_DB = () => path.join(dbDir(), "control.duckdb");
+
+/** ブランチのデータDB（objects/links/datasets/ds_<id>）。 */
+function dataDbPath(branch: string): string {
+  return path.join(dbDir(), `data-${encodeURIComponent(branch)}.duckdb`);
+}
+
+const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const sqlId = (s: string) => `"${s.replace(/"/g, '""')}"`;
+
+type Handle = { instance: DuckDBInstance; conn: DuckDBConnection };
 
 // Next の dev hot-reload で接続が増えないよう globalThis にキャッシュ
-const g = globalThis as unknown as { __ontologyDb?: Promise<DuckDBConnection> };
+const g = globalThis as unknown as {
+  __fdemocDbs?: Map<string, Promise<Handle>>;
+};
 
-async function connect(): Promise<DuckDBConnection> {
-  await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
-  const instance = await DuckDBInstance.create(DB_PATH);
-  const conn = await instance.connect();
+function handles(): Map<string, Promise<Handle>> {
+  if (!g.__fdemocDbs) g.__fdemocDbs = new Map();
+  return g.__fdemocDbs;
+}
+
+async function open(file: string): Promise<Handle> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const instance = await DuckDBInstance.create(file);
+  return { instance, conn: await instance.connect() };
+}
+
+/** 接続中のDB全体を新しいDBファイルへ複製する（DuckDB ネイティブの COPY FROM DATABASE）。 */
+async function copyDatabase(c: DuckDBConnection, toFile: string): Promise<void> {
+  const r = await c.run("select current_database() as d");
+  const src = String(((await r.getRowObjects())[0] as { d: string }).d);
+  await c.run(`attach ${sqlStr(toFile)} as "__fork"`);
+  try {
+    await c.run(`copy from database ${sqlId(src)} to "__fork"`);
+  } finally {
+    await c.run(`detach "__fork"`);
+  }
+}
+
+function cached(key: string, file: string, init?: (c: DuckDBConnection) => Promise<void>) {
+  const m = handles();
+  let p = m.get(key);
+  if (!p) {
+    p = (async () => {
+      const h = await open(file);
+      await init?.(h.conn);
+      return h;
+    })();
+    m.set(key, p);
+  }
+  return p;
+}
+
+async function initData(conn: DuckDBConnection): Promise<void> {
   await conn.run(
     `create table if not exists objects (
        type varchar, id varchar, attrs varchar,
@@ -44,12 +95,91 @@ async function connect(): Promise<DuckDBConnection> {
        to_type varchar, to_id varchar
      )`,
   );
-  return conn;
+}
+
+/** ブランチを明示したデータDB接続（ブランチ複製など横断操作用）。server専用。 */
+export async function getDataConnection(branch: string): Promise<DuckDBConnection> {
+  return (await cached(`data:${branch}`, dataDbPath(branch), initData)).conn;
+}
+
+/** 全ブランチ共通のコントロールDB接続（branches/proposals/builds/issues）。server専用。 */
+export async function getControlConnection(): Promise<DuckDBConnection> {
+  return (await cached("control", CONTROL_DB())).conn;
+}
+
+/** 現在ブランチのデータDB接続。datasets ストア等が同一DBを使うため共有する。server専用。 */
+export async function getConnection(): Promise<DuckDBConnection> {
+  return getDataConnection(await currentBranch());
+}
+
+/**
+ * ブランチ作成時に親のデータDBを丸ごと複製する（＝ブランチはデータごと独立する）。
+ * 同名の残骸があれば捨ててから複製する（削除済みブランチのデータを蘇らせない）。
+ */
+export async function forkBranchData(from: string, to: string): Promise<void> {
+  const target = dataDbPath(to);
+  await dropBranchData(to);
+  await copyDatabase(await getDataConnection(from), target);
+}
+
+/** ブランチ削除時にデータDBを破棄する（main は対象外）。 */
+export async function dropBranchData(branch: string): Promise<void> {
+  if (branch === DEFAULT_BRANCH) return;
+  const key = `data:${branch}`;
+  const m = handles();
+  const p = m.get(key);
+  if (p) {
+    m.delete(key);
+    const h = await p;
+    h.conn.closeSync();
+    h.instance.closeSync();
+  }
+  const file = dataDbPath(branch);
+  await fs.rm(file, { force: true });
+  await fs.rm(`${file}.wal`, { force: true });
+}
+
+/** DBファイル名 → 接続キャッシュのキー（コントロール or ブランチのデータ）。 */
+function keyForFile(file: string): { key: string; init?: (c: DuckDBConnection) => Promise<void> } {
+  if (file === "control.duckdb") return { key: "control" };
+  const branch = decodeURIComponent(file.slice("data-".length, -".duckdb".length));
+  return { key: `data:${branch}`, init: initData };
+}
+
+/**
+ * 全DBを別ディレクトリへ複製する（バックアップの実体）。
+ *
+ * OS のファイルコピーは使わない。Windows では DuckDB が掴んでいるファイルが
+ * EBUSY になるうえ、WAL 未反映分を取り逃す。DuckDB の COPY FROM DATABASE なら
+ * 稼働中のまま、WAL 込みの一貫した状態を単一ファイルとして書き出せる。
+ */
+export async function exportAllDatabases(destDir: string): Promise<string[]> {
+  await fs.mkdir(destDir, { recursive: true });
+  const dir = dbDir();
+  const files = (await fs.readdir(dir).catch(() => [])).filter((f) => f.endsWith(".duckdb"));
+  for (const f of files) {
+    const { key, init } = keyForFile(f);
+    const h = await cached(key, path.join(dir, f), init);
+    await copyDatabase(h.conn, path.join(destDir, f));
+  }
+  return files;
+}
+
+/** 全DB接続を閉じる（ファイルを差し替える復元操作の前に必要）。次のアクセスで開き直す。 */
+export async function closeAllConnections(): Promise<void> {
+  const m = handles();
+  const ps = [...m.values()];
+  m.clear();
+  for (const p of ps) {
+    const h = await p.catch(() => null);
+    if (!h) continue;
+    h.conn.closeSync();
+    h.instance.closeSync();
+  }
 }
 
 function db(): Promise<DuckDBConnection> {
-  if (!g.__ontologyDb) g.__ontologyDb = connect();
-  return g.__ontologyDb;
+  return getConnection();
 }
 
 export async function reset(): Promise<void> {
@@ -71,6 +201,47 @@ export async function upsertObject(
   p.bindVarchar(1, type);
   p.bindVarchar(2, id);
   p.bindVarchar(3, JSON.stringify(attrs));
+  await p.run();
+}
+
+/**
+ * 指定型のうち、渡した ID 群に含まれないインスタンスを削除する（洗い替え）。
+ * パイプラインが唯一の生成元である型（仕訳・伝票など）で、元データから消えた行を
+ * オントロジー側にも反映するために使う。リンクも併せて落とす。
+ */
+export async function deleteObjectsNotIn(type: string, keepIds: string[]): Promise<number> {
+  const c = await db();
+  const keep = new Set(keepIds);
+  const p = await c.prepare("select id from objects where type = $1");
+  p.bindVarchar(1, type);
+  const rows = (await (await p.run()).getRowObjects()) as { id: string }[];
+  const stale = rows.map((r) => String(r.id)).filter((id) => !keep.has(id));
+  for (const id of stale) {
+    const d = await c.prepare("delete from objects where type = $1 and id = $2");
+    d.bindVarchar(1, type);
+    d.bindVarchar(2, id);
+    await d.run();
+    const l = await c.prepare("delete from links where from_type = $1 and from_id = $2");
+    l.bindVarchar(1, type);
+    l.bindVarchar(2, id);
+    await l.run();
+  }
+  return stale.length;
+}
+
+/** 指定オブジェクトの指定リンク名の辺を削除（再実行で重複させないための洗い替え用）。 */
+export async function deleteLinksFrom(
+  from_type: string,
+  from_id: string,
+  name: string,
+): Promise<void> {
+  const c = await db();
+  const p = await c.prepare(
+    "delete from links where from_type = $1 and from_id = $2 and name = $3",
+  );
+  p.bindVarchar(1, from_type);
+  p.bindVarchar(2, from_id);
+  p.bindVarchar(3, name);
   await p.run();
 }
 
@@ -154,21 +325,6 @@ export async function countByType(): Promise<Record<string, number>> {
   );
   const rows = (await r.getRowObjects()) as { type: string; n: number }[];
   return Object.fromEntries(rows.map((x) => [x.type, Number(x.n)]));
-}
-
-/** ダッシュボード集計: ある属性キーでグルーピングして件数を返す */
-export async function aggregate(
-  type: string,
-  attrKey: string,
-): Promise<{ key: string; count: number }[]> {
-  const objs = await getObjects(type);
-  const counts = new Map<string, number>();
-  for (const o of objs) {
-    const v = o.attrs[attrKey];
-    const key = v === undefined || v === null || v === "" ? "(未設定)" : String(v);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return [...counts.entries()].map(([key, count]) => ({ key, count }));
 }
 
 /** 横断検索: 属性 JSON にクエリ語を含むオブジェクトを返す */

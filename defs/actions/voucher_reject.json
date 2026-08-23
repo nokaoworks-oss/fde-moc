@@ -1,0 +1,12 @@
+{
+  "id": "voucher_reject",
+  "label": "伝票を差し戻す",
+  "object": "acct_voucher",
+  "when": [],
+  "set": [
+    {
+      "attribute": "approval",
+      "value": "差戻し"
+    }
+  ]
+}

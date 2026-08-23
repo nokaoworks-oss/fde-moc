@@ -1,0 +1,113 @@
+{
+  "kind": "steps",
+  "id": "pl_t2wils",
+  "label": "翌期首_BS繰越",
+  "source": "ds_gkbqr4",
+  "steps": [
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "fiscal_year",
+          "op": "eq",
+          "value": "2026"
+        }
+      ]
+    },
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "bs_pl",
+          "op": "eq",
+          "value": "BS"
+        }
+      ]
+    },
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "balance",
+          "op": "ne",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "line_id",
+      "expr": "'N001-' || account_code"
+    },
+    {
+      "op": "addColumn",
+      "name": "entry_no",
+      "expr": "'N001'"
+    },
+    {
+      "op": "addColumn",
+      "name": "line_no",
+      "expr": "account_code"
+    },
+    {
+      "op": "addColumn",
+      "name": "entry_date",
+      "expr": "'2027-04-01'"
+    },
+    {
+      "op": "addColumn",
+      "name": "declare_type",
+      "expr": "'期首'"
+    },
+    {
+      "op": "addColumn",
+      "name": "debit",
+      "expr": "cast(case when normal_balance = '借方' then try_cast(balance as double) else 0 end as bigint)"
+    },
+    {
+      "op": "addColumn",
+      "name": "credit",
+      "expr": "cast(case when normal_balance = '貸方' then try_cast(balance as double) else 0 end as bigint)"
+    },
+    {
+      "op": "addColumn",
+      "name": "tax_code",
+      "expr": "'T00'"
+    },
+    {
+      "op": "addColumn",
+      "name": "department",
+      "expr": "'共通'"
+    },
+    {
+      "op": "addColumn",
+      "name": "description",
+      "expr": "'前期繰越'"
+    },
+    {
+      "op": "addColumn",
+      "name": "partner",
+      "expr": "''"
+    },
+    {
+      "op": "select",
+      "columns": [
+        "line_id",
+        "entry_no",
+        "line_no",
+        "entry_date",
+        "declare_type",
+        "account_code",
+        "debit",
+        "credit",
+        "tax_code",
+        "department",
+        "description",
+        "partner"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "bs_umu8uz"
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "id": "acct_tax_summary",
+  "title": "⑥ 消費税課税区分別集計表",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "tx1",
+      "title": "課税売上（税抜）",
+      "viz": "stat",
+      "object": "acct_tax",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "net_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "tax_group",
+          "op": "eq",
+          "value": "課税売上"
+        }
+      ]
+    },
+    {
+      "id": "tx2",
+      "title": "仮受消費税",
+      "viz": "stat",
+      "object": "acct_tax",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "tax_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "tax_group",
+          "op": "eq",
+          "value": "課税売上"
+        }
+      ]
+    },
+    {
+      "id": "tx3",
+      "title": "課税仕入（税抜）",
+      "viz": "stat",
+      "object": "acct_tax",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "net_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "tax_group",
+          "op": "eq",
+          "value": "課税仕入"
+        }
+      ]
+    },
+    {
+      "id": "tx4",
+      "title": "仮払消費税",
+      "viz": "stat",
+      "object": "acct_tax",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "tax_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "tax_group",
+          "op": "eq",
+          "value": "課税仕入"
+        }
+      ]
+    },
+    {
+      "id": "tx5",
+      "title": "区分別 消費税額",
+      "viz": "bar",
+      "object": "acct_tax",
+      "groupBy": "tax_name",
+      "columns": [],
+      "width": "full",
+      "measure": {
+        "fn": "sum",
+        "attribute": "tax_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "tx6",
+      "title": "消費税課税区分別集計表",
+      "viz": "table",
+      "object": "acct_tax",
+      "columns": [
+        "tax_code",
+        "tax_name",
+        "tax_group",
+        "tax_rate",
+        "gross_total",
+        "net_total",
+        "tax_total",
+        "line_count"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "sort": {
+        "attribute": "tax_code",
+        "order": "asc"
+      }
+    },
+    {
+      "id": "tx7",
+      "title": "課税仕入の明細",
+      "viz": "table",
+      "object": "acct_journal",
+      "columns": [
+        "entry_date",
+        "account_name",
+        "debit",
+        "net_amount",
+        "tax_amount",
+        "description"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "tax_group",
+          "op": "eq",
+          "value": "課税仕入"
+        }
+      ],
+      "sort": {
+        "attribute": "entry_date",
+        "order": "asc"
+      },
+      "limit": 100
+    }
+  ]
+}

@@ -8,9 +8,7 @@ import { z } from "zod";
 
 export const attributeType = z.enum([
   "string",
-  "text",
   "number",
-  "integer",
   "date",
   "boolean",
   "enum",
@@ -18,7 +16,7 @@ export const attributeType = z.enum([
 export type AttributeType = z.infer<typeof attributeType>;
 
 /** 属性がどこ由来かを示す出所（Lineage と「動的追加」の可視化に使う） */
-export const attributeOrigin = z.enum(["seed", "ai", "manual"]);
+export const attributeOrigin = z.enum(["seed", "ai", "manual", "pipeline"]);
 export type AttributeOrigin = z.infer<typeof attributeOrigin>;
 
 export const attributeDef = z.object({
@@ -42,8 +40,8 @@ export const linkDef = z.object({
 export type LinkDef = z.infer<typeof linkDef>;
 
 export const objectDef = z.object({
-  type: z.string().min(1), // 機械キー（例: "resident"）
-  label: z.string().min(1), // 表示名（例: "住民"）
+  type: z.string().min(1), // 機械キー（例: "customer"）
+  label: z.string().min(1), // 表示名（例: "顧客"）
   icon: z.string().optional(), // lucide アイコン名
   titleAttribute: z.string().optional(), // 一覧/詳細のタイトルに使う属性
   attributes: z.array(attributeDef),
@@ -51,38 +49,399 @@ export const objectDef = z.object({
 });
 export type ObjectDef = z.infer<typeof objectDef>;
 
-/** 取込→正規化の宣言。source の列を object の属性/リンクへマップする。 */
-export const pipelineDef = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  source: z.object({
-    kind: z.enum(["csv", "xlsx"]),
-    file: z.string().min(1), // data/samples からの相対パス
-    sheet: z.string().optional(),
+/**
+ * データセット変換のスペック（宣言的）。パイプライン定義（defs/pipelines）の中身であり、
+ * 汎用エンジン（lib/datasets/transform.ts）が DuckDB SQL に変換して実行する。
+ * source/left/right/sources はデータセットID。列名・IDは実行時にメタと突き合わせて検証する。
+ */
+export const transformSpec = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("select"),
+    source: z.string().min(1),
+    columns: z
+      .array(z.object({ source: z.string().min(1), name: z.string().min(1) }))
+      .min(1),
+    where: z
+      .array(
+        z.object({
+          column: z.string().min(1),
+          op: z.enum(["eq", "ne", "contains"]),
+          value: z.string(),
+        }),
+      )
+      .default([]),
   }),
-  target: z.string().min(1), // 生成する object type
-  idColumn: z.string().min(1), // object id に使う列
-  map: z.array(
-    z.object({ attribute: z.string(), column: z.string() }),
-  ),
-  linkMap: z
-    .array(z.object({ link: z.string(), column: z.string() }))
-    .default([]),
+  z.object({
+    op: z.literal("join"),
+    left: z.string().min(1),
+    right: z.string().min(1),
+    kind: z.enum(["inner", "left"]).default("inner"),
+    on: z
+      .array(z.object({ left: z.string().min(1), right: z.string().min(1) }))
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("union"),
+    sources: z.array(z.string().min(1)).min(2),
+  }),
+  z.object({
+    op: z.literal("aggregate"),
+    source: z.string().min(1),
+    groupBy: z.array(z.string().min(1)).default([]),
+    aggregations: z
+      .array(
+        z.object({
+          fn: z.enum(["count", "sum", "avg", "min", "max"]),
+          column: z.string().optional(), // count は省略可（= count(*)）
+          name: z.string().min(1),
+        }),
+      )
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("cast"),
+    source: z.string().min(1),
+    casts: z
+      .array(z.object({ column: z.string().min(1), type: attributeType }))
+      .min(1),
+  }),
+]);
+export type TransformSpec = z.infer<typeof transformSpec>;
+
+/**
+ * ノードグラフ・パイプライン。加工ノードをつないで出力を作る（Foundry Pipeline Builder 風）。
+ * ノードは入力(source)を持たず、接続(edges)が入力の配線を担う。汎用エンジン
+ * （lib/datasets/pipeline-graph.ts）が各ノードを SQL サブクエリとして合成する。
+ */
+export const graphNodeOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("source"), dataset: z.string().min(1) }),
+  z.object({
+    op: z.literal("select"),
+    columns: z
+      .array(z.object({ source: z.string().min(1), name: z.string().min(1) }))
+      .min(1),
+    where: z
+      .array(
+        z.object({
+          column: z.string().min(1),
+          op: z.enum(["eq", "ne", "contains"]),
+          value: z.string(),
+        }),
+      )
+      .default([]),
+  }),
+  z.object({
+    op: z.literal("cast"),
+    casts: z
+      .array(z.object({ column: z.string().min(1), type: attributeType }))
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("aggregate"),
+    groupBy: z.array(z.string().min(1)).default([]),
+    aggregations: z
+      .array(
+        z.object({
+          fn: z.enum(["count", "sum", "avg", "min", "max"]),
+          column: z.string().optional(),
+          name: z.string().min(1),
+        }),
+      )
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("join"),
+    kind: z.enum(["inner", "left"]).default("inner"),
+    on: z
+      .array(z.object({ left: z.string().min(1), right: z.string().min(1) }))
+      .min(1),
+  }),
+  z.object({ op: z.literal("union") }),
+]);
+export type GraphNodeOp = z.infer<typeof graphNodeOp>;
+
+export const graphNode = z.object({
+  id: z.string().min(1),
+  op: graphNodeOp,
+  x: z.number().default(0),
+  y: z.number().default(0),
 });
+export const graphEdge = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  handle: z.enum(["left", "right"]).optional(), // join の左/右入力の区別
+});
+export const pipelineGraph = z.object({
+  nodes: z.array(graphNode),
+  edges: z.array(graphEdge),
+  outputNode: z.string().min(1), // 出力データセットになるノード
+});
+export type PipelineGraph = z.infer<typeof pipelineGraph>;
+
+/**
+ * パイプライン定義（Gitの唯一の真実）。データの流れを宣言する。
+ * - transform: データセット→データセット（単発の変換。出力先データセットIDを持つ）
+ * - graph:     ノードグラフでの多段加工（出力先データセットIDを持つ）
+ * - objectify: データセット→オントロジー（列→属性/ID/リンクをマッピングして
+ *   オブジェクト型＋インスタンスを生成。パイプライン由来属性は再計算で洗い替え、
+ *   アプリ/手入力の属性は保持＝origin分離）
+ */
+/**
+ * 加工ステップ（線形パイプライン用）。起点データセットに絞込/型変換/集計/結合を順に適用する。
+ * ノード型グラフの代わりに「1データセット＋ステップ列」で加工を表現する（Contour のボード風）。
+ * 汎用エンジン（lib/datasets/transform.ts の composeSteps）が sql-ops を線形合成する。
+ */
+export const textFn = z.enum(["trim", "upper", "lower", "left", "right", "substring", "replace", "length", "concat"]);
+export type TextFn = z.infer<typeof textFn>;
+
+export const mathFn = z.enum(["round", "abs", "ceil", "floor"]);
+export type MathFn = z.infer<typeof mathFn>;
+
+export const datePartFn = z.enum(["year", "month", "day", "dayofweek"]);
+export type DatePartFn = z.infer<typeof datePartFn>;
+
+export const transformStep = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("filter"),
+    where: z
+      .array(
+        z.object({
+          column: z.string().min(1),
+          op: z.enum(["eq", "ne", "contains"]),
+          value: z.string(),
+        }),
+      )
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("cast"),
+    casts: z.array(z.object({ column: z.string().min(1), type: attributeType })).min(1),
+  }),
+  z.object({
+    op: z.literal("aggregate"),
+    groupBy: z.array(z.string().min(1)).default([]),
+    aggregations: z
+      .array(
+        z.object({
+          fn: z.enum(["count", "sum", "avg", "min", "max"]),
+          column: z.string().optional(),
+          name: z.string().min(1),
+        }),
+      )
+      .min(1),
+  }),
+  z.object({
+    op: z.literal("join"),
+    dataset: z.string().min(1),
+    kind: z.enum(["inner", "left"]).default("left"),
+    on: z.array(z.object({ left: z.string().min(1), right: z.string().min(1) })).min(1),
+  }),
+  z.object({
+    op: z.literal("union"),
+    dataset: z.string().min(1),
+  }),
+  z.object({
+    op: z.literal("select"),
+    columns: z.array(z.string().min(1)).min(1),
+  }),
+  z.object({
+    op: z.literal("rename"),
+    renames: z.array(z.object({ from: z.string().min(1), to: z.string().min(1) })).min(1),
+  }),
+  z.object({
+    op: z.literal("sort"),
+    by: z.array(z.object({ column: z.string().min(1), order: z.enum(["asc", "desc"]).default("asc") })).min(1),
+  }),
+  z.object({
+    op: z.literal("deduplicate"),
+    columns: z.array(z.string().min(1)).default([]),
+  }),
+  z.object({
+    op: z.literal("limit"),
+    count: z.number().int().positive(),
+  }),
+  z.object({
+    op: z.literal("fillNull"),
+    fills: z.array(z.object({ column: z.string().min(1), value: z.string() })).min(1),
+  }),
+  z.object({
+    op: z.literal("addColumn"),
+    name: z.string().min(1),
+    expr: z.string().min(1),
+  }),
+  z.object({
+    op: z.literal("text"),
+    fn: textFn,
+    column: z.string().min(1),
+    output: z.string().min(1),
+    arg1: z.string().default(""),
+    arg2: z.string().default(""),
+  }),
+  z.object({
+    op: z.literal("math"),
+    fn: mathFn,
+    column: z.string().min(1),
+    output: z.string().min(1),
+    precision: z.number().int().default(0),
+  }),
+  z.object({
+    op: z.literal("dateExtract"),
+    fn: datePartFn,
+    column: z.string().min(1),
+    output: z.string().min(1),
+  }),
+]);
+export type TransformStep = z.infer<typeof transformStep>;
+
+export const pipelineDef = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("transform"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    spec: transformSpec,
+    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+  }),
+  z.object({
+    kind: z.literal("graph"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    graph: pipelineGraph,
+    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+  }),
+  z.object({
+    kind: z.literal("objectify"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    source: z.string().min(1), // 入力データセットID
+    target: z.string().min(1), // 生成/更新するオブジェクト型
+    targetLabel: z.string().optional(), // 型を自動作成するときの表示名
+    idColumn: z.string().min(1), // インスタンスIDにする列
+    map: z
+      .array(
+        z.object({
+          attribute: z.string().min(1),
+          column: z.string().min(1),
+          // 型を自動作成するときの属性の表示名。省略すると列名がそのまま表示名になる
+          label: z.string().min(1).optional(),
+        }),
+      )
+      .min(1),
+    linkMap: z
+      .array(z.object({ link: z.string().min(1), column: z.string().min(1) }))
+      .default([]),
+    /**
+     * true にすると、元データから消えた行に対応するインスタンスも削除する（洗い替え）。
+     * パイプラインが唯一の生成元である型（仕訳・伝票など）で使う。既定の false は
+     * 「アプリ側で作ったインスタンスを消さない」従来どおりのマージ動作。
+     */
+    replace: z.boolean().default(false),
+  }),
+  z.object({
+    kind: z.literal("steps"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    source: z.string().min(1), // 起点データセットID
+    steps: z.array(transformStep).default([]), // 線形の加工ステップ
+    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+  }),
+]);
 export type PipelineDef = z.infer<typeof pipelineDef>;
+
+/**
+ * ワークショップ（業務アプリ/ダッシュボード）のウィジェット定義。
+ * オントロジー型にバインドし、集計カード/表/グラフとして描画する。
+ * stat=件数カード / table=オブジェクト表 / bar・pie=属性別件数グラフ。
+ */
+/**
+ * ウィジェットの集計方法。既定は件数。金額の合計・平均などを出すために属性を指定できる。
+ * 会計（試算表・B/S・P/L）のように「件数ではなく金額」を見る業務では必須。
+ */
+export const tileMeasure = z.object({
+  fn: z.enum(["count", "sum", "avg", "min", "max"]).default("count"),
+  attribute: z.string().optional(), // count 以外で必須（数値属性）
+});
+export type TileMeasure = z.infer<typeof tileMeasure>;
+
+/** ウィジェット単位の絞り込み（同じオントロジー型から B/S と P/L を切り出す等）。 */
+export const tileFilter = z.object({
+  attribute: z.string().min(1),
+  op: z.enum(["eq", "ne", "contains", "gt", "lt"]).default("eq"),
+  value: z.string(),
+});
+export type TileFilter = z.infer<typeof tileFilter>;
+
+/**
+ * 伝票入力（親子フォーム）の1項目。書き込み先のデータセット列に対応する。
+ * 選択肢は別データセット（マスタ）から引ける＝勘定科目・取引先などのコード選択。
+ */
+export const formField = z.object({
+  column: z.string().min(1),
+  label: z.string().min(1),
+  input: z.enum(["text", "number", "date", "select"]).default("text"),
+  optionsFrom: z
+    .object({
+      dataset: z.string().min(1),
+      valueColumn: z.string().min(1),
+      labelColumn: z.string().min(1),
+    })
+    .optional(),
+  required: z.boolean().default(false),
+});
+export type FormField = z.infer<typeof formField>;
+
+/**
+ * 伝票入力の設定。1伝票＝N明細を1画面で入力し、指定した2列の合計が一致しないと
+ * 登録できない（複式簿記の貸借一致。受発注の明細入力では balance を省略する）。
+ */
+export const tileForm = z.object({
+  dataset: z.string().min(1), // 追加先データセット（取込元のみ）
+  idColumn: z.string().min(1), // 行ID列（<伝票番号>-<行番号> を自動採番）
+  groupColumn: z.string().min(1), // 伝票番号列（自動採番）
+  groupPrefix: z.string().default("V"),
+  lineColumn: z.string().optional(), // 行番号列
+  header: z.array(formField).default([]), // 伝票共通の入力（全明細に同じ値を書く）
+  lines: z.array(formField).min(1), // 明細ごとの入力
+  balance: z.object({ left: z.string().min(1), right: z.string().min(1) }).optional(),
+});
+export type TileForm = z.infer<typeof tileForm>;
 
 export const dashboardTile = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
-  viz: z.enum(["stat", "bar", "pie"]),
-  object: z.string().min(1), // 集計対象 object type
+  viz: z.enum(["stat", "bar", "pie", "table", "form"]),
+  object: z.string().min(1), // バインドする object type
   groupBy: z.string().optional(), // 集計キー属性（bar/pie）
+  columns: z.array(z.string()).default([]), // 表示する属性（table）
+  width: z.enum(["half", "full"]).default("half"), // レイアウト幅
+  measure: tileMeasure.optional(), // 集計方法（stat/bar/pie。省略時は件数）
+  filter: z.array(tileFilter).default([]), // 表示対象の絞り込み（全viz）
+  sort: z
+    .object({ attribute: z.string().min(1), order: z.enum(["asc", "desc"]).default("asc") })
+    .optional(), // 並び順（table。省略時はID順）
+  limit: z.number().int().positive().max(500).optional(), // 表示件数（table。既定50）
+  form: tileForm.optional(), // viz=form のときの入力設定
 });
 export type DashboardTile = z.infer<typeof dashboardTile>;
+
+/**
+ * 業務アプリの実行時パラメータ（会計年度の選択など）。選択肢は実データの値から作る。
+ * タイルの絞り込み値に "$name" と書くと、選んだ値に置き換わる。
+ * これが無いと「年度ごとにアプリを複製する」しかなくなる。
+ */
+export const dashboardParam = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]*$/), // 参照名（$name）
+  label: z.string().min(1),
+  object: z.string().min(1), // 選択肢を取り出す型
+  attribute: z.string().min(1), // その属性の実在値が選択肢になる
+  order: z.enum(["asc", "desc"]).default("desc"),
+  defaultValue: z.string().optional(),
+});
+export type DashboardParam = z.infer<typeof dashboardParam>;
 
 export const dashboardDef = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
+  params: z.array(dashboardParam).default([]),
   tiles: z.array(dashboardTile),
 });
 export type DashboardDef = z.infer<typeof dashboardDef>;
@@ -90,7 +449,7 @@ export type DashboardDef = z.infer<typeof dashboardDef>;
 /**
  * 派生ルール（Action）の宣言。特定業務に依存する「連鎖の中身」をここに置き、
  * コード（汎用ルールエンジン）からは一切ハードコードしない。
- * 例: support_payment から via=[cert,survey] を辿り、被害程度→支給区分/額を導出。
+ * 例: order から via=[customer] を辿り、会員ランク→割引区分/額を導出。
  */
 const ruleValue = z.union([z.string(), z.number()]);
 export const ruleDef = z.object({
@@ -105,14 +464,14 @@ export const ruleDef = z.object({
 export type RuleDef = z.infer<typeof ruleDef>;
 
 /**
- * アクション（機能部品）の宣言。業務の操作（受付・審査・交付・通知…）を
+ * アクション（機能部品）の宣言。業務の操作（受付・審査・承認・通知…）を
  * 「対象オブジェクト・実行条件(when)・効果(set)」として部品化する。
  * 人/AI が状態に応じて呼び出せる。汎用エンジンが解釈し、コードに直書きしない。
  */
 const actionValue = z.union([z.string(), z.number(), z.boolean()]);
 export const actionDef = z.object({
   id: z.string().min(1),
-  label: z.string().min(1), // ボタン表示（例: 交付する）
+  label: z.string().min(1), // ボタン表示（例: 承認する）
   object: z.string().min(1), // 対象オブジェクト type
   when: z
     .array(z.object({ attribute: z.string(), equals: actionValue }))
@@ -123,7 +482,7 @@ export type ActionDef = z.infer<typeof actionDef>;
 
 /**
  * 業務フロー（合成部品）の宣言。既存のアクション部品を順に束ねて1部品にする。
- * 例: 罹災証明の「一括処理」= [調査を開始 → 交付する]。
+ * 例: 申請の「一括処理」= [受付する → 承認する]。
  * 汎用の合成エンジンが順に実行し、各ステップは既存のガードで守られる。
  */
 export const flowStep = z.object({ action: z.string().min(1) });
@@ -135,6 +494,168 @@ export const flowDef = z.object({
 });
 export type FlowDef = z.infer<typeof flowDef>;
 
+/**
+ * トリガー（自動化部品）の宣言。SaaS 王道の「(イベント × フィルタ) → 後続処理」パターン。
+ * 「○○になったとき、既存のアクション/フローを自動実行する」を宣言的に表す。
+ * イベント種別・効果種別はどちらも判別ユニオン＝**拡張ポイント**（種別を足すだけで増やせる）。
+ * 汎用トリガーエンジン（lib/triggers/engine.ts）が解釈し、特定業務・状態名はコードに直書きしない。
+ */
+const triggerFilter = z.object({ attribute: z.string(), equals: actionValue });
+
+/**
+ * 発火イベント（拡張ポイント）。どれも効果の適用先となる対象オブジェクト型 `object` を持つ。
+ * - object.created / object.changed: そのオブジェクトが作成/更新され、フィルタ条件を満たしたとき（インスタンス単位）
+ * - dataset.updated: 監視データセット `dataset` が更新されたとき（対象型の全件を走査）
+ * - webhook:  外部API連携で叩かれたとき（対象型の全件を走査）
+ * - schedule: 定期監視（モックでは手動「今すぐ実行」で評価。対象型の全件を走査）
+ */
+export const triggerEvent = z.discriminatedUnion("on", [
+  z.object({ on: z.literal("object.created"), object: z.string().min(1) }),
+  z.object({ on: z.literal("object.changed"), object: z.string().min(1) }),
+  z.object({
+    on: z.literal("dataset.updated"),
+    dataset: z.string().min(1),
+    object: z.string().min(1),
+  }),
+  z.object({ on: z.literal("webhook"), object: z.string().min(1) }),
+  z.object({
+    on: z.literal("schedule"),
+    object: z.string().min(1),
+    every: z.enum(["hourly", "daily"]).default("hourly"),
+  }),
+]);
+export type TriggerEvent = z.infer<typeof triggerEvent>;
+
+/** 後続処理（効果, 拡張ポイント）。既存のアクション/フロー部品を再利用する。 */
+export const triggerEffect = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("action"), action: z.string().min(1) }),
+  z.object({ kind: z.literal("flow"), flow: z.string().min(1) }),
+]);
+export type TriggerEffect = z.infer<typeof triggerEffect>;
+
+export const triggerDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  on: triggerEvent, // 発火イベント（＝いつ）
+  when: z.array(triggerFilter).default([]), // フィルタ（＝どの状態のとき絞り込む）
+  effect: triggerEffect, // 後続処理（＝何をする）
+});
+export type TriggerDef = z.infer<typeof triggerDef>;
+
+/**
+ * 帳票／通知（書類）の宣言。対象オブジェクトと「差し込み欄」の定義だけを持ち、
+ * 値はレンダラが via リンクを辿って実データから解決する（文言・金額の直書きなし）。
+ * 例: 請求書 = invoice から customer.name / order.total を差し込む。
+ */
+export const documentField = z.object({
+  label: z.string().min(1), // 欄の表示名（例: 氏名）
+  via: z.array(z.string()).default([]), // 対象から辿るリンク名の列（空=自身の属性）
+  attribute: z.string().min(1), // 到達オブジェクトで読む属性名
+});
+export type DocumentField = z.infer<typeof documentField>;
+
+export const documentDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1), // 帳票名（例: 請求書）
+  object: z.string().min(1), // 対象オブジェクト type
+  when: z
+    .array(z.object({ attribute: z.string(), equals: actionValue }))
+    .default([]), // 発行条件（例: status=承認済 のときだけ発行可）
+  fields: z.array(documentField),
+  note: z.string().optional(), // 文末の定型文言（任意）
+});
+export type DocumentDef = z.infer<typeof documentDef>;
+
+/**
+ * データコネクション（外部システム連携）の宣言。他システムの API を叩いて取得した行を
+ * 取込先データセットへ同期する設定を、宣言的に持つ（Foundry の Data Connection / Sync 相当）。
+ * コネクタ種別は判別ユニオン＝**拡張ポイント**（今回は rest を実装。将来 webhook/DB 等を追加）。
+ * 汎用同期エンジン（lib/connections/engine.ts）が解釈し、特定システム名をコードに直書きしない。
+ */
+export const connectorConfig = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("rest"),
+    url: z.string().url(),
+    method: z.enum(["GET", "POST"]).default("GET"),
+    headers: z
+      .array(z.object({ key: z.string().min(1), value: z.string() }))
+      .default([]), // 認証ヘッダ等（デモ用。本番は秘匿値を外部化すること）
+    // レスポンスJSON中で行配列がある場所（"" = ルートが配列 / "records" = data.records のドット区切り）
+    rowsPath: z.string().default(""),
+  }),
+]);
+export type ConnectorConfig = z.infer<typeof connectorConfig>;
+
+/**
+ * 送信設定（outbound）。双方向コネクションの外向き側。バインド先データセットの全行を
+ * JSON で外部システムへ POST する。契機は「手動送信ボタン／スケジュール（schedule 流用）／
+ * dataset.updated 連動（onDatasetUpdate）」。設定が無ければ受信のみの片方向。
+ */
+export const connectorOutbound = z.object({
+  url: z.string().url(),
+  method: z.enum(["POST", "PUT"]).default("POST"),
+  headers: z.array(z.object({ key: z.string().min(1), value: z.string() })).default([]),
+  onDatasetUpdate: z.boolean().default(false), // データセット更新時に自動送信
+});
+export type ConnectorOutbound = z.infer<typeof connectorOutbound>;
+
+export const connectionDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1), // 同期名（例: Sync for "Kintone"."Comments"）
+  source: connectorConfig, // 接続元（外部システム・受信）
+  dataset: z.string().min(1), // 取込先/送信元データセット名（同名があれば更新／無ければ作成）
+  schedule: z.enum(["manual", "hourly", "daily"]).default("manual"), // 実行スケジュール（定期はモック）
+  // Transaction タイプ: snapshot=洗い替え（全上書き）/ append=追記
+  transaction: z.enum(["snapshot", "append"]).default("snapshot"),
+  outbound: connectorOutbound.optional(), // 送信設定（双方向にするとき）
+});
+export type ConnectionDef = z.infer<typeof connectionDef>;
+
+/**
+ * コンター（分析パス）の宣言。特定データセットを起点にステップを線形に連ねて探索的に分析する。
+ * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、グラフ化（chart）のみコンター固有。
+ * 汎用エンジン（lib/contour/engine.ts）が sql-ops を線形合成する。
+ */
+export const chartViz = z.enum([
+  "bar", "column", "line", "area", "pie", "donut",
+  "scatter", "treemap", "funnel", "kpi", "stacked",
+]);
+export type ChartViz = z.infer<typeof chartViz>;
+
+export const contourChartStep = z.object({
+  board: z.literal("chart"),
+  viz: chartViz.default("bar"),
+  title: z.string().optional(),
+  groupBy: z.string().optional(),
+  fn: z.enum(["count", "sum", "avg", "min", "max"]).default("count"),
+  column: z.string().optional(),
+  colorBy: z.string().optional(),   // stacked: 系列分割列
+  xColumn: z.string().optional(),   // scatter: X軸列
+  yColumn: z.string().optional(),   // scatter: Y軸列
+});
+export type ContourChartStep = z.infer<typeof contourChartStep>;
+
+export const contourStep = z.union([transformStep, contourChartStep]);
+export type ContourStep = z.infer<typeof contourStep>;
+
+export const contourDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  source: z.string().min(1), // 起点データセットID
+  steps: z.array(contourStep).default([]),
+});
+export type ContourDef = z.infer<typeof contourDef>;
+
+export const lineageViewDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  nodeIds: z.array(z.string().min(1)).min(1),
+  positions: z
+    .record(z.string(), z.object({ x: z.number(), y: z.number() }))
+    .default({}),
+});
+export type LineageViewDef = z.infer<typeof lineageViewDef>;
+
 /** ロード済み・検証済みの全定義レジストリ（唯一の真実のメモリ表現） */
 export type OntologyRegistry = {
   objects: ObjectDef[];
@@ -143,6 +664,11 @@ export type OntologyRegistry = {
   rules: RuleDef[];
   actions: ActionDef[];
   flows: FlowDef[];
+  triggers: TriggerDef[];
+  connections: ConnectionDef[];
+  contours: ContourDef[];
+  documents: DocumentDef[];
+  lineageViews: LineageViewDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

@@ -4,6 +4,7 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { getObject } from "@/lib/ontology/store";
 import { availableActions, applyAction } from "@/lib/actions/engine";
 import { applyRules } from "@/lib/rules/engine";
+import { fireInstanceTriggers } from "@/lib/triggers/engine";
 import { getActionAgent } from "@/lib/ai";
 
 export const runtime = "nodejs";
@@ -45,6 +46,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, message: result.error });
   }
   await applyRules(reg.rules);
+  const after = (await getObject(type, id))?.attrs ?? {};
+  const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, obj.attrs);
   const ran = actions.find((a) => a.id === decision.actionId)?.label ?? decision.actionId;
-  return NextResponse.json({ ok: true, ran });
+  return NextResponse.json({ ok: true, ran, fired });
 }

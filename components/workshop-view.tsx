@@ -1,0 +1,862 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Table as TableIcon,
+  Database,
+  Plus,
+  Save,
+  Trash2,
+  Loader2,
+  X,
+  GripVertical,
+  Printer,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { ChartViz } from "@/lib/ontology/schema";
+import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb, KvChartView } from "@/components/chart-parts";
+import { EntryForm, type FormConfig } from "@/components/entry-form";
+
+type Attr = { name: string; label: string; type?: string };
+type ObjType = { type: string; label: string; attributes: Attr[] };
+type Viz = "table" | "form" | ChartViz;
+type MeasureFn = "count" | "sum" | "avg" | "min" | "max";
+type FilterOp = "eq" | "ne" | "contains" | "gt" | "lt";
+type TileFilter = { attribute: string; op: FilterOp; value: string };
+type Widget = {
+  id: string;
+  title: string;
+  viz: Viz;
+  object: string;
+  groupBy?: string;
+  columns: string[];
+  width: "half" | "full";
+  measure?: { fn: MeasureFn; attribute?: string };
+  filter?: TileFilter[];
+  sort?: { attribute: string; order: "asc" | "desc" };
+  form?: FormConfig;
+};
+
+const MEASURE_FNS: { fn: MeasureFn; label: string }[] = [
+  { fn: "count", label: "件数" }, { fn: "sum", label: "合計" }, { fn: "avg", label: "平均" },
+  { fn: "min", label: "最小" }, { fn: "max", label: "最大" },
+];
+const FILTER_OPS: { op: FilterOp; label: string }[] = [
+  { op: "eq", label: "＝" }, { op: "ne", label: "≠" }, { op: "contains", label: "含む" },
+  { op: "gt", label: "＞" }, { op: "lt", label: "＜" },
+];
+
+/** 絞り込み条件を1件だけ差し替える（配列を壊さずに更新）。 */
+const patchAt = (list: TileFilter[] | undefined, i: number, patch: Partial<TileFilter>): TileFilter[] =>
+  (list ?? []).map((f, j) => (j === i ? { ...f, ...patch } : f));
+type ResolvedParam = { name: string; label: string; value: string; options: string[] };
+type Computed = {
+  value?: number;
+  data?: { key: string; count: number }[];
+  cols?: { name: string; label: string; type?: string }[];
+  rows?: Record<string, unknown>[];
+  objectLabel?: string;
+  attrLabel?: string;
+  measureLabel?: string;
+  total?: number;
+  formOptions?: Record<string, { value: string; label: string }[]>;
+  nextGroupNo?: string;
+};
+
+const WIDGET_TYPES: { viz: Viz; label: string; icon?: ChartViz }[] = [
+  { viz: "table", label: "テーブル" },
+  ...VIZ_ITEMS.map((v) => ({ viz: v.viz as Viz, label: v.label, icon: v.viz })),
+];
+
+function isChartViz(v: Viz): v is ChartViz {
+  return v !== "table" && v !== "form";
+}
+
+let seq = 0;
+const newId = () => `w${Date.now().toString(36)}${seq++}`;
+
+export function WorkshopView() {
+  const [title, setTitle] = useState("ワークショップ");
+  const [appId, setAppId] = useState("");
+  const [apps, setApps] = useState<{ id: string; title: string }[]>([]);
+  const [objects, setObjects] = useState<ObjType[]>([]);
+  const [widgets, setWidgets] = useState<Widget[]>([]);
+  const [computed, setComputed] = useState<Record<string, Computed>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [savedAt, setSavedAt] = useState("");
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<number | null>(null);
+  const [params, setParams] = useState<ResolvedParam[]>([]);
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+
+  /** 取得した業務アプリをエディタに載せる。 */
+  function applyApp(dash: Record<string, unknown>) {
+    setApps((dash.apps as { id: string; title: string }[]) ?? []);
+    const ps = (dash.params as ResolvedParam[]) ?? [];
+    setParams(ps);
+    setParamValues(Object.fromEntries(ps.map((p) => [p.name, p.value])));
+    setAppId((dash.id as string) ?? "");
+    setTitle((dash.title as string) || "ワークショップ");
+    setSelected(null);
+    const tiles = (dash.tiles as Record<string, unknown>[]) ?? [];
+    setWidgets(
+      tiles.map((t) => ({
+        id: t.id as string,
+        title: t.title as string,
+        viz: (t.viz === "stat" ? "kpi" : t.viz) as Viz,
+        object: t.object as string,
+        groupBy: t.groupBy as string | undefined,
+        columns: (t.columns as string[]) ?? [],
+        width: (t.width as "half" | "full") ?? "half",
+        measure: t.measure as Widget["measure"],
+        filter: (t.filter as TileFilter[]) ?? [],
+        sort: t.sort as Widget["sort"],
+        form: t.form as FormConfig | undefined,
+      })),
+    );
+    const c: Record<string, Computed> = {};
+    for (const t of tiles) c[t.id as string] = t as Computed;
+    setComputed(c);
+  }
+
+  /** 業務アプリを1つ読み込む（タブ切替・パラメータ変更・削除後の再読込）。 */
+  function loadApp(id?: string, values?: Record<string, string>) {
+    const q = new URLSearchParams();
+    if (id) q.set("id", id);
+    for (const [k, v] of Object.entries(values ?? {})) q.set(`p_${k}`, v);
+    const qs = q.toString();
+    return fetch(`/api/dashboard${qs ? `?${qs}` : ""}`)
+      .then((r) => r.json())
+      .then(applyApp);
+  }
+
+  /** 実行時パラメータ（年度など）を変えて再計算する。 */
+  function setParam(name: string, value: string) {
+    const next = { ...paramValues, [name]: value };
+    setParamValues(next);
+    loadApp(appId, next);
+  }
+
+  useEffect(() => {
+    Promise.all([
+      fetch("/api/dashboard").then((r) => r.json()),
+      fetch("/api/registry").then((r) => r.json()),
+    ]).then(([dash, reg]) => {
+      setObjects(reg.objects ?? []);
+      applyApp(dash);
+    });
+    // 初期表示のみ。以後の切替は loadApp から行う
+  }, []);
+
+  /** 新しい業務アプリを作る（空のアプリを1つ足して切り替える）。 */
+  function newApp() {
+    const id = `app_${Date.now().toString(36)}`;
+    setApps((a) => [...a, { id, title: "新しい業務アプリ" }]);
+    setAppId(id);
+    setTitle("新しい業務アプリ");
+    setWidgets([]);
+    setComputed({});
+    setSelected(null);
+    setSavedAt("");
+  }
+
+  async function removeApp() {
+    if (!appId) return;
+    await fetch(`/api/defs/dashboard?id=${encodeURIComponent(appId)}`, { method: "DELETE" });
+    await loadApp();
+  }
+
+  async function refresh(w: Widget) {
+    try {
+      const apiViz = w.viz === "kpi" ? "stat" : w.viz;
+      const res = await fetch("/api/dashboard/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...w, viz: apiViz }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setComputed((c) => ({ ...c, [w.id]: data }));
+      }
+    } catch {
+      /* プレビュー失敗は無視（設定途中） */
+    }
+  }
+
+  function addWidget(viz: Viz, insertAt?: number) {
+    const obj = objects[0];
+    if (!obj) {
+      setError("先にオントロジー型を作成してください（左のデータソースが空です）");
+      return;
+    }
+    const needsGroup = isChartViz(viz) && viz !== "kpi";
+    const w: Widget = {
+      id: newId(),
+      title: viz === "table" ? "テーブル" : VIZ_LABEL_MAP[viz as ChartViz] ?? viz,
+      viz,
+      object: obj.type,
+      groupBy: needsGroup ? obj.attributes[0]?.name : undefined,
+      columns: viz === "table" ? obj.attributes.slice(0, 5).map((a) => a.name) : [],
+      width: viz === "table" ? "full" : "half",
+    };
+    setWidgets((ws) => {
+      if (insertAt != null && insertAt >= 0 && insertAt <= ws.length) {
+        const next = [...ws];
+        next.splice(insertAt, 0, w);
+        return next;
+      }
+      return [...ws, w];
+    });
+    setSelected(w.id);
+    setError("");
+    refresh(w);
+  }
+
+  function addTableFor(type: string) {
+    const obj = objects.find((o) => o.type === type);
+    if (!obj) return;
+    const w: Widget = {
+      id: newId(),
+      title: `${obj.label}テーブル`,
+      viz: "table",
+      object: type,
+      columns: obj.attributes.slice(0, 5).map((a) => a.name),
+      width: "full",
+    };
+    setWidgets((ws) => [...ws, w]);
+    setSelected(w.id);
+    refresh(w);
+  }
+
+  function update(id: string, patch: Partial<Widget>, recompute = true) {
+    setWidgets((ws) => {
+      const next = ws.map((w) => (w.id === id ? { ...w, ...patch } : w));
+      if (recompute) {
+        const w = next.find((x) => x.id === id);
+        if (w) refresh(w);
+      }
+      return next;
+    });
+  }
+
+  function remove(id: string) {
+    setWidgets((ws) => ws.filter((w) => w.id !== id));
+    if (selected === id) setSelected(null);
+  }
+
+  function moveWidget(fromIdx: number, toIdx: number) {
+    setWidgets((ws) => {
+      const next = [...ws];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx > fromIdx ? toIdx - 1 : toIdx, 0, moved);
+      return next;
+    });
+  }
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      const tiles = widgets.map((w) => ({
+        ...w,
+        viz: w.viz === "kpi" ? "stat" : w.viz,
+      }));
+      const id = appId || "main";
+      const res = await fetch("/api/defs/dashboard", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, title, tiles }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "保存に失敗しました");
+        return;
+      }
+      setAppId(id);
+      setApps((a) => (a.some((x) => x.id === id) ? a.map((x) => (x.id === id ? { ...x, title } : x)) : [...a, { id, title }]));
+      setSavedAt(new Date().toLocaleTimeString("ja-JP"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const sel = widgets.find((w) => w.id === selected) ?? null;
+
+  function handleDragOverPreview(e: React.DragEvent, idx: number) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDropTarget(idx);
+  }
+
+  function handleDropOnPreview(e: React.DragEvent, idx: number) {
+    e.preventDefault();
+    setDropTarget(null);
+    const newViz = e.dataTransfer.getData("application/widget-new");
+    if (newViz) {
+      addWidget(newViz as Viz, idx);
+      return;
+    }
+    if (dragId) {
+      const fromIdx = widgets.findIndex((w) => w.id === dragId);
+      if (fromIdx >= 0 && fromIdx !== idx) moveWidget(fromIdx, idx);
+      setDragId(null);
+    }
+  }
+
+  function handleDropOnEnd(e: React.DragEvent) {
+    e.preventDefault();
+    setDropTarget(null);
+    const newViz = e.dataTransfer.getData("application/widget-new");
+    if (newViz) {
+      addWidget(newViz as Viz);
+      return;
+    }
+    if (dragId) {
+      const fromIdx = widgets.findIndex((w) => w.id === dragId);
+      if (fromIdx >= 0) moveWidget(fromIdx, widgets.length);
+      setDragId(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-8rem)]">
+      {/* 業務アプリのタブ: 1アプリ＝defs/dashboards/<id>.json */}
+      <div className="flex items-center gap-1 border-b pb-1 mb-3 overflow-x-auto">
+        {apps.map((a) => (
+          <button
+            key={a.id}
+            onClick={() => loadApp(a.id)}
+            className={
+              "shrink-0 rounded-t-md px-3 py-1.5 text-sm " +
+              (a.id === appId ? "border-b-2 border-primary font-medium" : "text-muted-foreground hover:text-foreground")
+            }
+          >
+            {a.title}
+          </button>
+        ))}
+        <button
+          onClick={newApp}
+          className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 text-sm text-primary hover:bg-accent rounded-md"
+        >
+          <Plus className="size-3.5" /> 新しいアプリ
+        </button>
+      </div>
+
+      {params.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 pb-2">
+          {params.map((p) => (
+            <label key={p.name} className="inline-flex items-center gap-1.5 text-sm">
+              <span className="text-xs text-muted-foreground">{p.label}</span>
+              <select
+                value={paramValues[p.name] ?? p.value}
+                onChange={(e) => setParam(p.name, e.target.value)}
+                className="h-8 rounded-md border bg-background px-2 text-sm"
+              >
+                {p.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 pb-3">
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="h-9 max-w-xs font-medium"
+        />
+        <div className="ml-auto flex items-center gap-2">
+          {savedAt && <span className="text-xs text-muted-foreground">保存: {savedAt}</span>}
+          {error && <span className="text-xs text-destructive">{error}</span>}
+          {appId && apps.some((a) => a.id === appId) && (
+            <>
+              <a
+                href={`/dashboard/print?${new URLSearchParams({ id: appId, ...Object.fromEntries(Object.entries(paramValues).map(([k, v]) => [`p_${k}`, v])) })}`}
+                className="inline-flex items-center gap-1 rounded-md border px-2 h-8 text-sm hover:bg-accent"
+                title="帳票として印刷 / PDF 保存"
+              >
+                <Printer className="size-4" /> 帳票
+              </a>
+              <Button size="sm" variant="ghost" onClick={removeApp} title="このアプリを削除">
+                <Trash2 className="size-4" />
+              </Button>
+            </>
+          )}
+          <Button size="sm" onClick={save} disabled={saving}>
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+            保存
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex-1 grid grid-cols-[220px_1fr_260px] gap-3 min-h-0">
+        {/* 左: ウィジェット追加ドロップダウン＋データソース */}
+        <div className="rounded-lg border overflow-auto p-3 space-y-4">
+          <div>
+            <div className="text-xs font-medium text-muted-foreground mb-1.5">ウィジェット</div>
+            <WidgetAddPicker onAdd={addWidget} />
+          </div>
+          <div>
+            <div className="text-xs font-medium text-muted-foreground mb-1.5">データソース（オントロジー）</div>
+            <div className="space-y-1">
+              {objects.map((o) => (
+                <button
+                  key={o.type}
+                  onClick={() => addTableFor(o.type)}
+                  title="この型のテーブルを追加"
+                  className="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-accent"
+                >
+                  <Database className="size-4 text-muted-foreground" />
+                  <span className="truncate">{o.label}</span>
+                </button>
+              ))}
+              {objects.length === 0 && (
+                <p className="text-xs text-muted-foreground">型がありません。オントロジーで作成してください。</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 中央: プレビュー（ドラッグ&ドロップ対応） */}
+        <div
+          className="rounded-lg border bg-muted/30 overflow-auto p-4"
+          onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (widgets.length === 0) setDropTarget(0); }}
+          onDragLeave={() => setDropTarget(null)}
+          onDrop={widgets.length === 0 ? (e) => handleDropOnEnd(e) : undefined}
+        >
+          {widgets.length === 0 ? (
+            <div className={"h-full flex items-center justify-center text-center text-sm text-muted-foreground rounded-lg border-2 border-dashed transition-colors " + (dropTarget != null ? "border-primary bg-primary/5" : "border-transparent")}>
+              ウィジェットを追加、またはここにドラッグ&ドロップしてください。
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {widgets.map((w, i) => (
+                <div
+                  key={w.id}
+                  className={w.width === "full" ? "col-span-2" : ""}
+                >
+                  {dropTarget === i && (
+                    <div className="h-1 rounded bg-primary mb-2 transition-all" />
+                  )}
+                  <div
+                    draggable
+                    onDragStart={(e) => {
+                      setDragId(w.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => { setDragId(null); setDropTarget(null); }}
+                    onDragOver={(e) => handleDragOverPreview(e, i)}
+                    onDrop={(e) => handleDropOnPreview(e, i)}
+                    onClick={() => setSelected(w.id)}
+                    className={
+                      "rounded-lg border bg-card p-3 cursor-grab active:cursor-grabbing transition-colors group " +
+                      (dragId === w.id ? "opacity-40 " : "") +
+                      (selected === w.id ? "ring-1 ring-primary border-primary" : "hover:border-primary/50")
+                    }
+                  >
+                    <div className="flex items-start gap-1">
+                      <GripVertical className="size-4 mt-0.5 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground" />
+                      <div className="flex-1 min-w-0">
+                        <WidgetPreview
+                          title={w.title}
+                          viz={w.viz}
+                          c={computed[w.id]}
+                          form={w.form}
+                          onSaved={() => loadApp(appId)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {/* 末尾ドロップゾーン */}
+              <div
+                className={"col-span-2 transition-all " + (dropTarget === widgets.length ? "h-8 rounded-lg border-2 border-dashed border-primary bg-primary/5" : "h-2")}
+                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropTarget(widgets.length); }}
+                onDrop={handleDropOnEnd}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* 右: 設定 */}
+        <div className="rounded-lg border overflow-auto p-3">
+          {!sel ? (
+            <p className="text-sm text-muted-foreground">ウィジェットを選択すると設定を編集できます。</p>
+          ) : (
+            <WidgetSettings
+              key={sel.id}
+              widget={sel}
+              objects={objects}
+              onChange={(patch, recompute) => update(sel.id, patch, recompute)}
+              onRemove={() => remove(sel.id)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- ウィジェット追加ドロップダウン ---------- */
+
+function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  const reposition = useCallback(() => {
+    if (!btnRef.current) return;
+    const r = btnRef.current.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, left: r.left });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    reposition();
+    const close = (e: MouseEvent) => {
+      if (menuRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open, reposition]);
+
+  function startDrag(e: React.DragEvent, viz: Viz) {
+    e.dataTransfer.setData("application/widget-new", viz);
+    e.dataTransfer.effectAllowed = "copy";
+    setOpen(false);
+  }
+
+  return (
+    <>
+      <Button
+        ref={btnRef}
+        variant="outline"
+        size="sm"
+        className="w-full justify-start gap-2"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Plus className="size-4" />
+        ウィジェットを追加
+      </Button>
+      {open && (
+        <div
+          ref={menuRef}
+          className="fixed z-50 rounded-md border bg-popover shadow-lg p-1 w-56 max-h-80 overflow-auto"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <button
+            draggable
+            onDragStart={(e) => startDrag(e, "table")}
+            onClick={() => { onAdd("table"); setOpen(false); }}
+            className="flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-sm hover:bg-accent text-left cursor-grab"
+          >
+            <TableIcon className="size-5 shrink-0 text-muted-foreground" />
+            テーブル
+          </button>
+          {VIZ_ITEMS.map(({ viz, label }) => (
+            <button
+              key={viz}
+              draggable
+              onDragStart={(e) => startDrag(e, viz)}
+              onClick={() => { onAdd(viz); setOpen(false); }}
+              className="flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-sm hover:bg-accent text-left cursor-grab"
+            >
+              <VizThumb viz={viz} size={22} />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ---------- ウィジェットプレビュー ---------- */
+
+/** 表のセル表示。数値は桁区切り（会計の金額列がそのままでは読めないため）。 */
+function cell(value: unknown, type?: string): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (type === "number") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n.toLocaleString();
+  }
+  return String(value);
+}
+
+function WidgetPreview({
+  title,
+  viz,
+  c,
+  form,
+  onSaved,
+}: {
+  title: string;
+  viz: Viz;
+  c?: Computed;
+  form?: FormConfig;
+  onSaved?: () => void;
+}) {
+  const kvData = (c?.data ?? []).map((d) => ({ key: d.key, value: d.count }));
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-muted-foreground">{title}</div>
+      {!c ? (
+        <div className="text-xs text-muted-foreground">計算中…</div>
+      ) : viz === "form" ? (
+        form ? (
+          <EntryForm config={form} options={c.formOptions} nextGroupNo={c.nextGroupNo} onSaved={onSaved} />
+        ) : (
+          <div className="text-xs text-muted-foreground">入力設定がありません</div>
+        )
+      ) : viz === "kpi" ? (
+        <div>
+          <div className="text-3xl font-semibold tabular-nums">{(c.value ?? 0).toLocaleString()}</div>
+          {c.measureLabel && c.measureLabel !== "件数" && (
+            <div className="text-[10px] text-muted-foreground">{c.measureLabel}</div>
+          )}
+        </div>
+      ) : viz === "table" ? (
+        <div className="rounded border overflow-x-auto max-h-56">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {(c.cols ?? []).map((col) => (
+                  <TableHead key={col.name} className="text-[11px] whitespace-nowrap">{col.label}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(c.rows ?? []).slice(0, 8).map((r, i) => (
+                <TableRow key={i}>
+                  {(c.cols ?? []).map((col) => (
+                    <TableCell
+                      key={col.name}
+                      className={"text-[11px] whitespace-nowrap " + (col.type === "number" ? "text-right tabular-nums" : "")}
+                    >
+                      {cell(r[col.name], col.type)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : kvData.length === 0 ? (
+        <div className="text-xs text-muted-foreground">集計結果がありません。</div>
+      ) : (
+        <KvChartView data={kvData} viz={viz as ChartViz} />
+      )}
+    </div>
+  );
+}
+
+/* ---------- ウィジェット設定 ---------- */
+
+function WidgetSettings({
+  widget,
+  objects,
+  onChange,
+  onRemove,
+}: {
+  widget: Widget;
+  objects: ObjType[];
+  onChange: (patch: Partial<Widget>, recompute?: boolean) => void;
+  onRemove: () => void;
+}) {
+  const obj = objects.find((o) => o.type === widget.object);
+  const attrs = obj?.attributes ?? [];
+  const numericAttrs = attrs.filter((a) => a.type === "number");
+  const needsGroupBy = isChartViz(widget.viz) && widget.viz !== "kpi" && widget.viz !== "scatter";
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex items-center justify-between">
+        <span className="font-medium">ウィジェット設定</span>
+        <button onClick={onRemove} className="text-muted-foreground hover:text-destructive" title="削除">
+          <Trash2 className="size-4" />
+        </button>
+      </div>
+
+      <label className="grid gap-1">
+        <span className="text-xs text-muted-foreground">タイトル</span>
+        <Input value={widget.title} onChange={(e) => onChange({ title: e.target.value }, false)} className="h-8 text-sm" />
+      </label>
+
+      <div className="grid gap-1">
+        <span className="text-xs text-muted-foreground">種類</span>
+        {widget.viz === "table" || widget.viz === "form" ? (
+          <div className="flex items-center gap-2 h-8 rounded-md border bg-background px-2 text-sm">
+            <TableIcon className="size-4 text-muted-foreground" />
+            {widget.viz === "form" ? "伝票入力" : "テーブル"}
+          </div>
+        ) : (
+          <VizPicker
+            value={widget.viz as ChartViz}
+            onChange={(v) => {
+              const needsGroup = v !== "kpi" && v !== "scatter";
+              onChange({
+                viz: v,
+                groupBy: needsGroup ? (widget.groupBy || attrs[0]?.name) : undefined,
+              });
+            }}
+          />
+        )}
+      </div>
+
+      <label className="grid gap-1">
+        <span className="text-xs text-muted-foreground">データソース（型）</span>
+        <select
+          value={widget.object}
+          onChange={(e) => {
+            const o = objects.find((x) => x.type === e.target.value);
+            onChange({
+              object: e.target.value,
+              groupBy: needsGroupBy ? o?.attributes[0]?.name : undefined,
+              columns: widget.viz === "table" ? (o?.attributes ?? []).slice(0, 5).map((a) => a.name) : [],
+            });
+          }}
+          className="h-8 rounded-md border bg-background px-2 text-sm"
+        >
+          {objects.map((o) => <option key={o.type} value={o.type}>{o.label}</option>)}
+        </select>
+      </label>
+
+      {needsGroupBy && (
+        <label className="grid gap-1">
+          <span className="text-xs text-muted-foreground">グループ化する属性</span>
+          <select value={widget.groupBy ?? ""} onChange={(e) => onChange({ groupBy: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm">
+            {attrs.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+          </select>
+        </label>
+      )}
+
+      {/* 集計: 件数だけでなく金額の合計・平均も出せる（試算表・B/S・P/L に必須） */}
+      {widget.viz !== "table" && (
+        <div className="grid gap-1">
+          <span className="text-xs text-muted-foreground">集計</span>
+          <div className="flex gap-1">
+            <select
+              value={widget.measure?.fn ?? "count"}
+              onChange={(e) => {
+                const fn = e.target.value as MeasureFn;
+                onChange({ measure: fn === "count" ? { fn } : { fn, attribute: widget.measure?.attribute || numericAttrs[0]?.name } });
+              }}
+              className="h-8 flex-1 rounded-md border bg-background px-2 text-sm"
+            >
+              {MEASURE_FNS.map((m) => <option key={m.fn} value={m.fn}>{m.label}</option>)}
+            </select>
+            {(widget.measure?.fn ?? "count") !== "count" && (
+              <select
+                value={widget.measure?.attribute ?? ""}
+                onChange={(e) => onChange({ measure: { fn: widget.measure?.fn ?? "sum", attribute: e.target.value } })}
+                className="h-8 flex-1 rounded-md border bg-background px-2 text-sm"
+              >
+                {(numericAttrs.length ? numericAttrs : attrs).map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+              </select>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 絞り込み: 同じ型から B/S と P/L を切り出す等 */}
+      <div className="grid gap-1">
+        <span className="text-xs text-muted-foreground">絞り込み</span>
+        {(widget.filter ?? []).map((f, i) => (
+          <div key={i} className="flex gap-1">
+            <select value={f.attribute} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { attribute: e.target.value }) })} className="h-8 flex-1 min-w-0 rounded-md border bg-background px-1 text-xs">
+              {attrs.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+            </select>
+            <select value={f.op} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { op: e.target.value as FilterOp }) })} className="h-8 w-16 rounded-md border bg-background px-1 text-xs">
+              {FILTER_OPS.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
+            </select>
+            <Input value={f.value} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { value: e.target.value }) })} className="h-8 w-20 text-xs" />
+            <button onClick={() => onChange({ filter: (widget.filter ?? []).filter((_, j) => j !== i) })} className="text-muted-foreground hover:text-destructive"><X className="size-3.5" /></button>
+          </div>
+        ))}
+        <button
+          onClick={() => onChange({ filter: [...(widget.filter ?? []), { attribute: attrs[0]?.name ?? "", op: "eq" as FilterOp, value: "" }] })}
+          className="text-xs text-primary text-left hover:underline"
+          disabled={!attrs.length}
+        >
+          ＋ 条件を追加
+        </button>
+      </div>
+
+      {/* 並び替え */}
+      <div className="grid gap-1">
+        <span className="text-xs text-muted-foreground">並び替え</span>
+        <div className="flex gap-1">
+          <select
+            value={widget.sort?.attribute ?? ""}
+            onChange={(e) => onChange({ sort: e.target.value ? { attribute: e.target.value, order: widget.sort?.order ?? "asc" } : undefined })}
+            className="h-8 flex-1 min-w-0 rounded-md border bg-background px-1 text-xs"
+          >
+            <option value="">（既定）</option>
+            {widget.viz !== "table" && <option value="__value">集計値</option>}
+            {attrs.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+          </select>
+          <select
+            value={widget.sort?.order ?? "asc"}
+            onChange={(e) => onChange({ sort: widget.sort ? { ...widget.sort, order: e.target.value as "asc" | "desc" } : undefined })}
+            className="h-8 w-20 rounded-md border bg-background px-1 text-xs"
+            disabled={!widget.sort}
+          >
+            <option value="asc">昇順</option>
+            <option value="desc">降順</option>
+          </select>
+        </div>
+      </div>
+
+      {widget.viz === "table" && (
+        <div className="grid gap-1">
+          <span className="text-xs text-muted-foreground">表示する列</span>
+          <div className="rounded border divide-y max-h-48 overflow-auto">
+            {attrs.map((a) => {
+              const on = widget.columns.includes(a.name);
+              return (
+                <label key={a.name} className="flex items-center gap-2 px-2 py-1 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={(e) =>
+                      onChange({ columns: e.target.checked ? [...widget.columns, a.name] : widget.columns.filter((c) => c !== a.name) })
+                    }
+                  />
+                  {a.label}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <label className="grid gap-1">
+        <span className="text-xs text-muted-foreground">幅</span>
+        <select value={widget.width} onChange={(e) => onChange({ width: e.target.value as "half" | "full" }, false)} className="h-8 rounded-md border bg-background px-2 text-sm">
+          <option value="half">半分</option>
+          <option value="full">全幅</option>
+        </select>
+      </label>
+
+      <Badge variant="secondary" className="text-[10px] gap-1 font-normal">
+        <X className="size-2.5 opacity-0" />defs/dashboards に保存されます
+      </Badge>
+    </div>
+  );
+}

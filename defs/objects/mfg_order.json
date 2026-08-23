@@ -1,0 +1,92 @@
+{
+  "type": "mfg_order",
+  "label": "受注",
+  "attributes": [
+    {
+      "name": "order_date",
+      "label": "order_date",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "customer_name",
+      "label": "customer_name",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "product_name",
+      "label": "product_name",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "category",
+      "label": "category",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "qty",
+      "label": "qty",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "amount",
+      "label": "amount",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "status",
+      "label": "status",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "due_date",
+      "label": "due_date",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "region",
+      "label": "region",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "office",
+      "label": "担当拠点",
+      "type": "string",
+      "origin": "manual"
+    },
+    {
+      "name": "priority_flag",
+      "label": "優先フラグ",
+      "type": "string",
+      "origin": "manual"
+    },
+    {
+      "name": "progress",
+      "label": "社内進捗",
+      "type": "enum",
+      "options": [
+        "未着手",
+        "手配中",
+        "手配済",
+        "中止"
+      ],
+      "origin": "manual"
+    }
+  ],
+  "links": [
+    {
+      "name": "customer",
+      "label": "取引先",
+      "to": "mfg_customer",
+      "cardinality": "one"
+    }
+  ]
+}

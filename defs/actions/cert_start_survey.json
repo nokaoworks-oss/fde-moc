@@ -1,7 +1,0 @@
-{
-  "id": "cert_start_survey",
-  "label": "調査を開始",
-  "object": "damage_cert",
-  "when": [{ "attribute": "status", "equals": "受付" }],
-  "set": [{ "attribute": "status", "value": "調査中" }]
-}

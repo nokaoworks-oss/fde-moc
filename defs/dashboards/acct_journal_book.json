@@ -1,0 +1,123 @@
+{
+  "id": "acct_journal_book",
+  "title": "① 仕訳帳",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "j1",
+      "title": "借方合計",
+      "viz": "stat",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "debit"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "j2",
+      "title": "貸方合計",
+      "viz": "stat",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "credit"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "j3",
+      "title": "月度別 仕訳金額（借方）",
+      "viz": "bar",
+      "object": "acct_journal",
+      "groupBy": "ym",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "debit"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "j4",
+      "title": "部門別 発生額",
+      "viz": "pie",
+      "object": "acct_journal",
+      "groupBy": "department",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance_amount"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "j5",
+      "title": "仕訳一覧（日付順）",
+      "viz": "table",
+      "object": "acct_journal",
+      "columns": [
+        "entry_date",
+        "entry_no",
+        "declare_type",
+        "account_name",
+        "debit",
+        "credit",
+        "tax_name",
+        "description",
+        "partner"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "sort": {
+        "attribute": "entry_date",
+        "order": "asc"
+      },
+      "limit": 200
+    }
+  ]
+}

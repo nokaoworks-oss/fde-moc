@@ -1,0 +1,46 @@
+{
+  "kind": "objectify",
+  "id": "pl_iaqq6h",
+  "label": "問合せオブジェクト化",
+  "source": "ds_sd0ffy",
+  "target": "mfg_ticket",
+  "targetLabel": "問合せ",
+  "idColumn": "ticket_id",
+  "map": [
+    {
+      "attribute": "created_date",
+      "column": "created_date"
+    },
+    {
+      "attribute": "customer_name",
+      "column": "customer_name"
+    },
+    {
+      "attribute": "region",
+      "column": "region"
+    },
+    {
+      "attribute": "category",
+      "column": "category"
+    },
+    {
+      "attribute": "priority",
+      "column": "priority"
+    },
+    {
+      "attribute": "status",
+      "column": "status"
+    },
+    {
+      "attribute": "sales_rep",
+      "column": "sales_rep"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "customer",
+      "column": "customer_id"
+    }
+  ],
+  "replace": false
+}

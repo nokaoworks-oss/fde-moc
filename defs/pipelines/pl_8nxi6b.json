@@ -1,0 +1,54 @@
+{
+  "kind": "objectify",
+  "id": "pl_8nxi6b",
+  "label": "受注オブジェクト化",
+  "source": "ds_ld0flx",
+  "target": "mfg_order",
+  "targetLabel": "受注",
+  "idColumn": "order_id",
+  "map": [
+    {
+      "attribute": "order_date",
+      "column": "order_date"
+    },
+    {
+      "attribute": "customer_name",
+      "column": "customer_name"
+    },
+    {
+      "attribute": "product_name",
+      "column": "product_name"
+    },
+    {
+      "attribute": "category",
+      "column": "category"
+    },
+    {
+      "attribute": "qty",
+      "column": "qty"
+    },
+    {
+      "attribute": "amount",
+      "column": "amount"
+    },
+    {
+      "attribute": "status",
+      "column": "status"
+    },
+    {
+      "attribute": "due_date",
+      "column": "due_date"
+    },
+    {
+      "attribute": "region",
+      "column": "region"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "customer",
+      "column": "customer_id"
+    }
+  ],
+  "replace": false
+}

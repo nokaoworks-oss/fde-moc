@@ -1,0 +1,73 @@
+{
+  "type": "mfg_ticket",
+  "label": "問合せ",
+  "attributes": [
+    {
+      "name": "created_date",
+      "label": "created_date",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "customer_name",
+      "label": "customer_name",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "region",
+      "label": "region",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "category",
+      "label": "category",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "priority",
+      "label": "priority",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "status",
+      "label": "status",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sales_rep",
+      "label": "sales_rep",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sla_hours",
+      "label": "SLA時間",
+      "type": "number",
+      "origin": "manual"
+    },
+    {
+      "name": "handling",
+      "label": "一次対応",
+      "type": "enum",
+      "options": [
+        "未対応",
+        "対応中",
+        "対応済"
+      ],
+      "origin": "manual"
+    }
+  ],
+  "links": [
+    {
+      "name": "customer",
+      "label": "取引先",
+      "to": "mfg_customer",
+      "cardinality": "one"
+    }
+  ]
+}

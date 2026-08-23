@@ -1,0 +1,120 @@
+{
+  "id": "acct_ledger",
+  "title": "⑤ 総勘定元帳（普通預金）",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "gl1",
+      "title": "入金合計",
+      "viz": "stat",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "debit"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "account_name",
+          "op": "eq",
+          "value": "普通預金"
+        }
+      ]
+    },
+    {
+      "id": "gl2",
+      "title": "出金合計",
+      "viz": "stat",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "credit"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "account_name",
+          "op": "eq",
+          "value": "普通預金"
+        }
+      ]
+    },
+    {
+      "id": "gl3",
+      "title": "月度別 増減",
+      "viz": "bar",
+      "object": "acct_journal",
+      "groupBy": "ym",
+      "columns": [],
+      "width": "full",
+      "measure": {
+        "fn": "sum",
+        "attribute": "signed_amount"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "account_name",
+          "op": "eq",
+          "value": "普通預金"
+        }
+      ]
+    },
+    {
+      "id": "gl4",
+      "title": "普通預金 元帳",
+      "viz": "table",
+      "object": "acct_journal",
+      "columns": [
+        "entry_date",
+        "entry_no",
+        "description",
+        "partner",
+        "debit",
+        "credit"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "account_name",
+          "op": "eq",
+          "value": "普通預金"
+        }
+      ],
+      "sort": {
+        "attribute": "entry_date",
+        "order": "asc"
+      },
+      "limit": 200
+    }
+  ]
+}

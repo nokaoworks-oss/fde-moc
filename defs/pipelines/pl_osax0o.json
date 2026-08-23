@@ -1,0 +1,36 @@
+{
+  "kind": "steps",
+  "id": "pl_osax0o",
+  "label": "問合せ_顧客付き",
+  "source": "ds_6u9svy",
+  "steps": [
+    {
+      "op": "join",
+      "dataset": "ds_4m94qj",
+      "kind": "left",
+      "on": [
+        {
+          "left": "customer_id",
+          "right": "customer_id"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "ticket_id",
+        "created_date",
+        "customer_id",
+        "customer_name",
+        "region",
+        "category",
+        "priority",
+        "status",
+        "sales_rep"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_sd0ffy"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "kind": "objectify",
+  "id": "pl_453o7g",
+  "label": "消費税区分オブジェクト化",
+  "source": "ds_cfclff",
+  "target": "acct_tax",
+  "targetLabel": "消費税区分別集計",
+  "idColumn": "tax_key",
+  "map": [
+    {
+      "attribute": "fiscal_year",
+      "column": "fiscal_year",
+      "label": "会計年度"
+    },
+    {
+      "attribute": "tax_code",
+      "column": "tax_code",
+      "label": "税区分コード"
+    },
+    {
+      "attribute": "tax_name",
+      "column": "tax_name",
+      "label": "消費税区分"
+    },
+    {
+      "attribute": "tax_group",
+      "column": "tax_group",
+      "label": "課税区分"
+    },
+    {
+      "attribute": "tax_rate",
+      "column": "tax_rate",
+      "label": "税率"
+    },
+    {
+      "attribute": "gross_total",
+      "column": "gross_total",
+      "label": "税込金額"
+    },
+    {
+      "attribute": "net_total",
+      "column": "net_total",
+      "label": "税抜金額"
+    },
+    {
+      "attribute": "tax_total",
+      "column": "tax_total",
+      "label": "消費税額"
+    },
+    {
+      "attribute": "line_count",
+      "column": "line_count",
+      "label": "件数"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}

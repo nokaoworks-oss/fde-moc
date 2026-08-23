@@ -1,0 +1,52 @@
+{
+  "id": "order_management",
+  "title": "受注管理アプリ",
+  "tiles": [
+    {
+      "id": "o1",
+      "title": "受注総数",
+      "viz": "stat",
+      "object": "mfg_order",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "o2",
+      "title": "ステータス別 受注",
+      "viz": "pie",
+      "object": "mfg_order",
+      "groupBy": "status",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "o3",
+      "title": "地域別 受注件数",
+      "viz": "bar",
+      "object": "mfg_order",
+      "groupBy": "region",
+      "columns": [],
+      "width": "full",
+      "filter": []
+    },
+    {
+      "id": "o4",
+      "title": "受注一覧",
+      "viz": "table",
+      "object": "mfg_order",
+      "columns": [
+        "order_date",
+        "customer_name",
+        "product_name",
+        "qty",
+        "amount",
+        "status",
+        "due_date"
+      ],
+      "width": "full",
+      "filter": []
+    }
+  ]
+}

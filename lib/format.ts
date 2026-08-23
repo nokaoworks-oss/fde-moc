@@ -7,7 +7,7 @@ export function cellText(
 ): string {
   if (value === undefined || value === null || value === "") return "—";
   if (attr?.type === "boolean") return value ? "はい" : "いいえ";
-  if (attr?.type === "integer" || attr?.type === "number") {
+  if (attr?.type === "number") {
     const n = Number(value);
     if (!Number.isNaN(n)) {
       const isYen = attr.name.includes("amount") || attr.label.includes("額");

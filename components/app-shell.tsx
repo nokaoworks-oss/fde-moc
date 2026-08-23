@@ -2,39 +2,58 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Home,
   Database,
+  Plug,
+  Table2,
+  Workflow,
   Network,
-  Sparkles,
+  Compass,
   BarChart3,
   GitBranch,
+  GitFork,
+  Hammer,
+  ShieldCheck,
+  CircleDot,
+  FolderTree,
+  Archive,
   Search,
-  Loader2,
-  ShieldAlert,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BranchSwitcher } from "@/components/branch-switcher";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: Home },
-  { href: "/sources", label: "取込", icon: Database },
+  { href: "/sources", label: "データ取り込み", icon: Database },
+  { href: "/connections", label: "データコネクション", icon: Plug },
+  { href: "/datasets", label: "データセット", icon: Table2 },
+  { href: "/pipelines", label: "パイプライン", icon: Workflow },
   { href: "/ontology", label: "オントロジー", icon: Network },
-  { href: "/ai", label: "AI構造化", icon: Sparkles },
-  { href: "/dashboard", label: "ダッシュボード", icon: BarChart3 },
-  { href: "/lineage", label: "データ系譜", icon: GitBranch },
+  { href: "/contour", label: "コンター（分析）", icon: Compass },
+  // { href: "/ai", label: "AI構造化", icon: Sparkles },
+  // { href: "/vision", label: "非構造化取り込み", icon: ScanText },
+  { href: "/dashboard", label: "ワークショップ", icon: BarChart3 },
+  { href: "/lineage", label: "データリネージ", icon: GitBranch },
+  { href: "/branching", label: "ブランチ管理", icon: GitFork },
+  { href: "/builds", label: "ビルド", icon: Hammer },
+  { href: "/ci", label: "検証（CI/CD）", icon: ShieldCheck },
+  { href: "/issues", label: "issue管理", icon: CircleDot },
+  { href: "/repository", label: "リポジトリ", icon: FolderTree },
+  { href: "/backups", label: "バックアップ", icon: Archive },
 ];
 
 type Hit = { type: string; typeLabel: string; id: string; title: string };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
-  const [booting, setBooting] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   async function runSearch(value: string) {
     setQ(value);
@@ -44,25 +63,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setHits(data.results ?? []);
   }
 
-  async function bootstrap() {
-    setBooting(true);
-    try {
-      await fetch("/api/bootstrap", { method: "POST" });
-      router.refresh();
-    } finally {
-      setBooting(false);
-    }
-  }
-
   return (
     <div className="flex min-h-screen">
-      {/* サイドバー */}
-      <aside className="w-60 shrink-0 border-r bg-sidebar flex flex-col">
-        <div className="px-5 py-5 border-b">
-          <div className="text-sm font-semibold tracking-tight">防災 Ontology</div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">
-            平時に使い、有事に活きる
-          </div>
+      {/* サイドバー（折りたたみ可能） */}
+      <aside
+        className={cn(
+          "shrink-0 border-r bg-sidebar flex flex-col transition-[width] duration-200",
+          collapsed ? "w-14" : "w-60",
+        )}
+      >
+        <div
+          className={cn(
+            "py-5 border-b flex items-center",
+            collapsed ? "justify-center px-0" : "justify-between px-5",
+          )}
+        >
+          {!collapsed && (
+            <div className="text-sm font-semibold tracking-tight">Ontology</div>
+          )}
+          <button
+            onClick={() => setCollapsed((v) => !v)}
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={collapsed ? "サイドバーを開く" : "サイドバーを折りたたむ"}
+            title={collapsed ? "開く" : "折りたたむ"}
+          >
+            {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          </button>
         </div>
         <nav className="flex-1 p-3 space-y-1">
           {NAV.map((item) => {
@@ -74,23 +100,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                title={collapsed ? item.label : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                  "flex items-center gap-3 rounded-md py-2 text-sm transition-colors",
+                  collapsed ? "justify-center px-0" : "px-3",
                   active
                     ? "bg-sidebar-accent text-foreground font-medium"
                     : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                 )}
               >
-                <item.icon className="size-4" />
-                {item.label}
+                <item.icon className="size-4 shrink-0" />
+                {!collapsed && item.label}
               </Link>
             );
           })}
         </nav>
-        <div className="p-3 border-t text-[11px] text-muted-foreground flex items-center gap-1.5">
-          <ShieldAlert className="size-3.5" />
-          合成データ（デモ用）
-        </div>
       </aside>
 
       {/* メイン */}
@@ -126,13 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <div className="ml-auto">
-            <Button onClick={bootstrap} disabled={booting} size="sm">
-              {booting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                "取込を実行"
-              )}
-            </Button>
+            <BranchSwitcher />
           </div>
         </header>
         <main className="flex-1 p-6 overflow-auto">{children}</main>

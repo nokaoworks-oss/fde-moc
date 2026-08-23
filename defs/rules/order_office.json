@@ -1,0 +1,40 @@
+{
+  "id": "order_office",
+  "label": "取引先の地域から担当拠点を導出",
+  "target": "mfg_order",
+  "via": [
+    "customer"
+  ],
+  "sourceAttributes": [
+    "region"
+  ],
+  "map": {
+    "関東": {
+      "office": "東京支店"
+    },
+    "中部": {
+      "office": "名古屋支店"
+    },
+    "関西": {
+      "office": "大阪支店"
+    },
+    "九州": {
+      "office": "福岡支店"
+    },
+    "北海道": {
+      "office": "札幌営業所"
+    },
+    "東北": {
+      "office": "仙台営業所"
+    },
+    "中国": {
+      "office": "広島営業所"
+    },
+    "四国": {
+      "office": "高松営業所"
+    }
+  },
+  "default": {
+    "office": "本社直轄"
+  }
+}

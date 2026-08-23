@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AttributeType } from "@/lib/ontology/schema";
+import { StyledSelect } from "@/components/ui/styled-select";
 
 const TYPES: { value: AttributeType; label: string }[] = [
   { value: "string", label: "文字列" },
-  { value: "text", label: "テキスト" },
-  { value: "integer", label: "整数" },
   { value: "number", label: "数値" },
   { value: "date", label: "日付" },
   { value: "boolean", label: "真偽" },
@@ -99,25 +98,19 @@ export function AddAttribute({ objectType }: { objectType: string }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">表示名</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="例: 医療的ケアの有無" />
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="表示名" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">機械キー（英小文字）</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例: medical_care" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="snake_case" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">型</span>
-            <select
+            <StyledSelect
               value={type}
-              onChange={(e) => setType(e.target.value as AttributeType)}
-              className="w-full h-9 rounded-md border bg-background px-2 text-sm"
-            >
-              {TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setType(v as AttributeType)}
+              options={TYPES.map((t) => [t.value, t.label] as [string, string])}
+            />
           </label>
           {type === "enum" && (
             <label className="space-y-1 text-sm">

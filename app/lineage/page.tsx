@@ -1,16 +1,17 @@
 import { LineageGraph } from "@/components/lineage-graph";
+import { LineageTopbar } from "@/components/lineage-topbar";
 
-export default function LineagePage() {
+export default async function LineagePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string }>;
+}) {
+  const { view } = await searchParams;
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">データ系譜（Lineage）</h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          ソースファイル →（パイプライン）→ オブジェクトの流れと、オブジェクト間の関係。
-          新しい属性の出所もここに現れます。
-        </p>
-      </div>
-      <LineageGraph />
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold tracking-tight">データリネージ</h1>
+      <LineageTopbar />
+      <LineageGraph viewId={view} />
     </div>
   );
 }

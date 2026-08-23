@@ -1,0 +1,85 @@
+{
+  "type": "acct_account",
+  "label": "勘定科目",
+  "attributes": [
+    {
+      "name": "fiscal_year",
+      "label": "会計年度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "account_code",
+      "label": "科目コード",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "account_name",
+      "label": "勘定科目",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "category",
+      "label": "区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sub_category",
+      "label": "小区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "bs_pl",
+      "label": "BS/PL",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "normal_balance",
+      "label": "正常残高",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "display_order",
+      "label": "表示順",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "debit_total",
+      "label": "借方合計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "credit_total",
+      "label": "貸方合計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "balance",
+      "label": "残高",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_total",
+      "label": "消費税額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "line_count",
+      "label": "仕訳件数",
+      "type": "number",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

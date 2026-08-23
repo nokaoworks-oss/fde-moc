@@ -1,0 +1,13 @@
+{
+  "id": "t_order_created",
+  "label": "新規受注が入ったら社内進捗を未着手にする",
+  "on": {
+    "on": "object.created",
+    "object": "mfg_order"
+  },
+  "when": [],
+  "effect": {
+    "kind": "action",
+    "action": "order_init"
+  }
+}

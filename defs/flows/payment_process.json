@@ -1,6 +1,0 @@
-{
-  "id": "payment_process",
-  "label": "一括処理（審査→支給決定）",
-  "object": "support_payment",
-  "steps": [{ "action": "payment_review" }, { "action": "payment_decide" }]
-}

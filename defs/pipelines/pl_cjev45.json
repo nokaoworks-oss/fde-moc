@@ -1,0 +1,56 @@
+{
+  "kind": "steps",
+  "id": "pl_cjev45",
+  "label": "出荷_納期判定",
+  "source": "ds_t84hc7",
+  "steps": [
+    {
+      "op": "join",
+      "dataset": "ds_wq6gqo",
+      "kind": "left",
+      "on": [
+        {
+          "left": "order_id",
+          "right": "order_id"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "delivery_status",
+      "expr": "case when shipped_date > due_date then '遅延' else '期日内' end"
+    },
+    {
+      "op": "addColumn",
+      "name": "delay_days",
+      "expr": "date_diff('day', try_cast(due_date as date), try_cast(shipped_date as date))"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "delay_days",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "shipment_id",
+        "order_id",
+        "customer_name",
+        "product_name",
+        "shipped_date",
+        "due_date",
+        "delivery_status",
+        "delay_days",
+        "amount",
+        "sales_rep"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_gybtur"
+  }
+}

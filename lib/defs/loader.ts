@@ -8,23 +8,36 @@ import {
   linkDef,
   actionDef,
   flowDef,
+  triggerDef,
+  connectionDef,
+  contourDef,
+  documentDef,
+  lineageViewDef,
   type ObjectDef,
   type PipelineDef,
   type ActionDef,
+  type TriggerDef,
+  type ConnectionDef,
+  type ContourDef,
+  type LineageViewDef,
+  type DashboardDef,
   type OntologyRegistry,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
+import { defsDir, commitDefs } from "@/lib/branches/git";
 
 /**
  * defs/ ディレクトリ（Git で版管理する「唯一の真実」）を読み込み、
  * Zod で検証してレジストリを返す。検証エラーは即座に投げる（CI の土台）。
  * fs を使うため server 専用。Route Handler / Server Component からのみ import すること。
+ *
+ * 読み書き先は現在ブランチで決まる（main はプロジェクトの defs/、他はブランチの
+ * 作業ツリー）。ここが定義側ブランチ分離の唯一のチョークポイントなので、呼び出し側は
+ * ブランチを意識しない。書込は毎回コミットして「誰がいつ何を変えたか」を残す。
  */
 
-const DEFS_DIR = path.join(process.cwd(), "defs");
-
 async function readJsonDir(sub: string): Promise<unknown[]> {
-  const dir = path.join(DEFS_DIR, sub);
+  const dir = path.join(await defsDir(), sub);
   let files: string[];
   try {
     files = await fs.readdir(dir);
@@ -39,15 +52,44 @@ async function readJsonDir(sub: string): Promise<unknown[]> {
   );
 }
 
+/** 定義ファイルを1つ書いてコミットする（全ての書込経路はここを通す）。 */
+async function writeDef(
+  sub: string,
+  file: string,
+  data: unknown,
+  message: string,
+): Promise<void> {
+  const dir = path.join(await defsDir(), sub);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, file), JSON.stringify(data, null, 2) + "\n", "utf8");
+  await commitDefs(message);
+}
+
+/** 定義ファイルを1つ消してコミットする（無ければ何もしない）。 */
+async function removeDef(sub: string, file: string, message: string): Promise<void> {
+  try {
+    await fs.unlink(path.join(await defsDir(), sub, file));
+  } catch {
+    return; // 無ければコミットもしない
+  }
+  await commitDefs(message);
+}
+
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes, rules, actions, flows] = await Promise.all([
-    readJsonDir("objects"),
-    readJsonDir("pipelines"),
-    readJsonDir("dashboards"),
-    readJsonDir("rules"),
-    readJsonDir("actions"),
-    readJsonDir("flows"),
-  ]);
+  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages] =
+    await Promise.all([
+      readJsonDir("objects"),
+      readJsonDir("pipelines"),
+      readJsonDir("dashboards"),
+      readJsonDir("rules"),
+      readJsonDir("actions"),
+      readJsonDir("flows"),
+      readJsonDir("triggers"),
+      readJsonDir("connections"),
+      readJsonDir("contours"),
+      readJsonDir("documents"),
+      readJsonDir("lineage"),
+    ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
     pipelines: pipes.map((p) => pipelineDef.parse(p)),
@@ -55,50 +97,96 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     rules: rules.map((r) => ruleDef.parse(r)),
     actions: actions.map((a) => actionDef.parse(a)),
     flows: flows.map((f) => flowDef.parse(f)),
+    triggers: triggers.map((t) => triggerDef.parse(t)),
+    connections: connections.map((c) => connectionDef.parse(c)),
+    contours: contours.map((c) => contourDef.parse(c)),
+    documents: docs.map((d) => documentDef.parse(d)),
+    lineageViews: lineages.map((l) => lineageViewDef.parse(l)),
   };
 }
 
-function objectPath(type: string): string {
-  return path.join(DEFS_DIR, "objects", `${type}.json`);
-}
-
-/** パイプライン定義を検証して保存（ノーコードのマッピング編集が書き込む）。
- * ファイル名と id が一致しないことがあるため、同 id の既存ファイルを探して上書きする
- * （無ければ id.json を新規作成）。これで重複定義を作らない。 */
+/** パイプライン定義を検証して defs/pipelines/<id>.json に保存（Gitの真実に追記）。 */
 export async function writePipelineDef(def: unknown): Promise<PipelineDef> {
   const validated = pipelineDef.parse(def);
-  const dir = path.join(DEFS_DIR, "pipelines");
-  await fs.mkdir(dir, { recursive: true });
-  let target = path.join(dir, `${validated.id}.json`);
-  try {
-    for (const f of await fs.readdir(dir)) {
-      if (!f.endsWith(".json")) continue;
-      const raw = JSON.parse(await fs.readFile(path.join(dir, f), "utf8"));
-      if (raw?.id === validated.id) {
-        target = path.join(dir, f);
-        break;
-      }
-    }
-  } catch {
-    /* none */
-  }
-  await fs.writeFile(target, JSON.stringify(validated, null, 2) + "\n", "utf8");
+  await writeDef(
+    "pipelines",
+    `${validated.id}.json`,
+    validated,
+    `パイプライン ${validated.id} を保存`,
+  );
   return validated;
 }
 
-export async function readObjectDef(type: string): Promise<ObjectDef> {
-  const raw = JSON.parse(await fs.readFile(objectPath(type), "utf8"));
-  return objectDef.parse(raw);
+/** パイプライン定義を削除（出力データセットが消えたとき等）。 */
+export async function deletePipelineDef(id: string): Promise<void> {
+  await removeDef("pipelines", `${id}.json`, `パイプライン ${id} を削除`);
 }
 
-async function writeObjectDef(def: ObjectDef): Promise<void> {
+/** 業務アプリ（ダッシュボード）定義を1つ読む。無ければ空の器を返す。 */
+export async function readDashboard(id: string): Promise<DashboardDef> {
+  try {
+    const file = path.join(await defsDir(), "dashboards", `${id}.json`);
+    return dashboardDef.parse(JSON.parse(await fs.readFile(file, "utf8")));
+  } catch {
+    return dashboardDef.parse({ id, title: id, tiles: [] });
+  }
+}
+
+/**
+ * 業務アプリを保存する（1アプリ＝1ファイル defs/dashboards/<id>.json）。
+ * アプリごとにファイルを分けることで、別々のアプリを触った変更が衝突しない。
+ */
+export async function setDashboard(input: {
+  id: string;
+  title?: string;
+  params?: unknown[];
+  tiles: unknown[];
+}): Promise<void> {
+  const cur = await readDashboard(input.id);
+  const validated = dashboardDef.parse({
+    id: input.id,
+    title: input.title ?? cur.title,
+    params: input.params ?? cur.params,
+    tiles: input.tiles,
+  });
+  await writeDef(
+    "dashboards",
+    `${input.id}.json`,
+    validated,
+    `業務アプリ「${validated.title}」を保存`,
+  );
+}
+
+/** 業務アプリを削除する。 */
+export async function deleteDashboard(id: string): Promise<void> {
+  await removeDef("dashboards", `${id}.json`, `業務アプリ ${id} を削除`);
+}
+
+export async function readObjectDef(type: string): Promise<ObjectDef> {
+  const file = path.join(await defsDir(), "objects", `${type}.json`);
+  return objectDef.parse(JSON.parse(await fs.readFile(file, "utf8")));
+}
+
+async function writeObjectDef(def: ObjectDef, message: string): Promise<void> {
   // 検証を通してから保存（壊れた定義を書かない）
   const validated = objectDef.parse(def);
-  await fs.writeFile(
-    objectPath(validated.type),
-    JSON.stringify(validated, null, 2) + "\n",
-    "utf8",
-  );
+  await writeDef("objects", `${validated.type}.json`, validated, message);
+}
+
+/**
+ * ノーコードでオブジェクト型を新規作成する。まっさらな基盤から最初の型を作る入口。
+ * 同名の型が既にある場合は拒否（上書き＝既存定義の破壊を防ぐ）。
+ */
+export async function createObjectDef(def: unknown): Promise<ObjectDef> {
+  const validated = objectDef.parse(def);
+  const dir = path.join(await defsDir(), "objects");
+  await fs.mkdir(dir, { recursive: true });
+  const files = await fs.readdir(dir).catch(() => [] as string[]);
+  if (files.includes(`${validated.type}.json`)) {
+    throw new Error(`object type "${validated.type}" already exists`);
+  }
+  await writeObjectDef(validated, `オブジェクト型 ${validated.type} を作成`);
+  return validated;
 }
 
 /**
@@ -127,7 +215,8 @@ export async function applyDiff(
       existing.add(attribute.name);
       added.push(attribute.name);
     }
-    if (added.length) await writeObjectDef(def);
+    if (added.length)
+      await writeObjectDef(def, `${type} に属性 ${added.join("・")} を追加`);
     results.push({ objectType: type, added });
   }
   return results;
@@ -136,13 +225,56 @@ export async function applyDiff(
 /** ノーコードでアクション部品を保存: defs/actions に書く。 */
 export async function writeActionDef(def: unknown): Promise<ActionDef> {
   const validated = actionDef.parse(def);
-  await fs.mkdir(path.join(DEFS_DIR, "actions"), { recursive: true });
-  await fs.writeFile(
-    path.join(DEFS_DIR, "actions", `${validated.id}.json`),
-    JSON.stringify(validated, null, 2) + "\n",
-    "utf8",
+  await writeDef("actions", `${validated.id}.json`, validated, `アクション ${validated.id} を保存`);
+  return validated;
+}
+
+/** ノーコードのトリガー保存: 自動化部品を defs/triggers に書く。 */
+export async function writeTriggerDef(def: unknown): Promise<TriggerDef> {
+  const validated = triggerDef.parse(def);
+  await writeDef("triggers", `${validated.id}.json`, validated, `トリガー ${validated.id} を保存`);
+  return validated;
+}
+
+/** ノーコードのコネクション保存: データコネクション定義を defs/connections に書く。 */
+export async function writeConnectionDef(def: unknown): Promise<ConnectionDef> {
+  const validated = connectionDef.parse(def);
+  await writeDef(
+    "connections",
+    `${validated.id}.json`,
+    validated,
+    `コネクション ${validated.id} を保存`,
   );
   return validated;
+}
+
+/** コネクション定義を削除。 */
+export async function deleteConnectionDef(id: string): Promise<void> {
+  await removeDef("connections", `${id}.json`, `コネクション ${id} を削除`);
+}
+
+/** コンター（分析パス）を defs/contours に保存する。 */
+export async function writeContourDef(def: unknown): Promise<ContourDef> {
+  const validated = contourDef.parse(def);
+  await writeDef("contours", `${validated.id}.json`, validated, `コンター ${validated.id} を保存`);
+  return validated;
+}
+
+/** コンター定義を削除。 */
+export async function deleteContourDef(id: string): Promise<void> {
+  await removeDef("contours", `${id}.json`, `コンター ${id} を削除`);
+}
+
+/** リネージビュー定義を保存。 */
+export async function writeLineageViewDef(def: unknown): Promise<LineageViewDef> {
+  const validated = lineageViewDef.parse(def);
+  await writeDef("lineage", `${validated.id}.json`, validated, `リネージビュー ${validated.id} を保存`);
+  return validated;
+}
+
+/** リネージビュー定義を削除。 */
+export async function deleteLineageViewDef(id: string): Promise<void> {
+  await removeDef("lineage", `${id}.json`, `リネージビュー ${id} を削除`);
 }
 
 /** ノーコードで関係（リンク型）を追加: オブジェクト定義の links に追記（冪等）。 */
@@ -154,6 +286,6 @@ export async function addLinkToObject(
   const def = await readObjectDef(objectType);
   if (def.links.some((l) => l.name === parsed.name)) return { added: false };
   def.links.push(parsed);
-  await writeObjectDef(def);
+  await writeObjectDef(def, `${objectType} に関係 ${parsed.name} を追加`);
   return { added: true };
 }

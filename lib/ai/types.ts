@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { attributeDef } from "@/lib/ontology/schema";
+import { attributeDef, type AttributeDef } from "@/lib/ontology/schema";
 
 /**
  * AI 構造化レイヤーの「契約」。
@@ -49,6 +49,58 @@ export type ActionDecision =
 export interface ActionAgent {
   decide(req: ActionDecideRequest): Promise<ActionDecision>;
 }
+
+/**
+ * 非構造化取込（PDF/画像 Vision）の契約。アップロードされた書類を Vision で読み、
+ * 対象オブジェクトの属性（defs 由来・schema-driven）に対応する値を抽出する。
+ * mock も本物も同じインターフェース。抽出すべき属性はコードに直書きせず引数で渡す。
+ */
+export type VisionSource = {
+  filename: string;
+  mediaType: string; // image/png, image/jpeg, application/pdf …
+  dataBase64: string; // 改行なしの base64
+};
+
+export const extractedField = z.object({
+  attribute: z.string(),
+  value: z.union([z.string(), z.number(), z.boolean()]),
+});
+export type ExtractedField = z.infer<typeof extractedField>;
+
+export const visionExtraction = z.object({
+  fields: z.array(extractedField),
+  note: z.string().optional(),
+});
+export type VisionExtraction = z.infer<typeof visionExtraction>;
+
+export type VisionExtractRequest = {
+  source: VisionSource;
+  object: string; // 対象オブジェクト type
+  attributes: AttributeDef[]; // 抽出対象の属性定義（Vision に「何を探すか」を伝える）
+};
+
+export interface VisionExtractor {
+  extract(req: VisionExtractRequest): Promise<VisionExtraction>;
+}
+
+/** モック用の Vision 台本（defs/vision-samples.json）。値はデータ側に置きコードに持たない。 */
+export const visionSample = z.object({
+  id: z.string(),
+  label: z.string(),
+  object: z.string(), // この台本が対象とするオブジェクト type
+  match: z.array(z.string()).default([]), // ファイル名に含まれるとこの台本を選ぶ
+  extract: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean()]),
+  ), // 属性名 → 抽出値
+  note: z.string().optional(),
+});
+export type VisionSample = z.infer<typeof visionSample>;
+
+export const visionSampleFile = z.object({
+  samples: z.array(visionSample),
+});
+export type VisionSampleFile = z.infer<typeof visionSampleFile>;
 
 /**
  * モック用の「シナリオ台本」も defs（データ）側に置く。

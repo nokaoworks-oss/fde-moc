@@ -1,0 +1,73 @@
+{
+  "kind": "objectify",
+  "id": "pl_33huhm",
+  "label": "伝票オブジェクト化",
+  "source": "ds_ra3gwf",
+  "target": "acct_voucher",
+  "targetLabel": "伝票",
+  "idColumn": "entry_no",
+  "map": [
+    {
+      "attribute": "entry_no",
+      "column": "entry_no",
+      "label": "伝票番号"
+    },
+    {
+      "attribute": "entry_date",
+      "column": "entry_date",
+      "label": "日付"
+    },
+    {
+      "attribute": "declare_type",
+      "column": "declare_type",
+      "label": "区分"
+    },
+    {
+      "attribute": "fiscal_year",
+      "column": "fiscal_year",
+      "label": "会計年度"
+    },
+    {
+      "attribute": "fiscal_period",
+      "column": "fiscal_period",
+      "label": "月度"
+    },
+    {
+      "attribute": "description",
+      "column": "description",
+      "label": "摘要"
+    },
+    {
+      "attribute": "partner",
+      "column": "partner",
+      "label": "取引先"
+    },
+    {
+      "attribute": "debit_total",
+      "column": "debit_total",
+      "label": "借方計"
+    },
+    {
+      "attribute": "credit_total",
+      "column": "credit_total",
+      "label": "貸方計"
+    },
+    {
+      "attribute": "diff",
+      "column": "diff",
+      "label": "差額"
+    },
+    {
+      "attribute": "balanced",
+      "column": "balanced",
+      "label": "貸借"
+    },
+    {
+      "attribute": "line_count",
+      "column": "line_count",
+      "label": "明細数"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}

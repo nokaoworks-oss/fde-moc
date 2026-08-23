@@ -1,0 +1,52 @@
+{
+  "kind": "steps",
+  "id": "pl_0d8a0e",
+  "label": "月次推移",
+  "source": "ds_jw93xo",
+  "steps": [
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "fiscal_year",
+        "fiscal_period",
+        "ym",
+        "category"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "balance_amount",
+          "name": "amount"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "period_key",
+      "expr": "ym || '_' || category"
+    },
+    {
+      "op": "select",
+      "columns": [
+        "period_key",
+        "fiscal_year",
+        "fiscal_period",
+        "ym",
+        "category",
+        "amount"
+      ]
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "period_key",
+          "order": "asc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_axbly5"
+  }
+}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { linkDef } from "@/lib/ontology/schema";
 import { addLinkToObject, loadRegistry } from "@/lib/defs/loader";
+import { withValidation } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,13 +13,7 @@ const body = z.object({
 });
 
 /** ノーコードの関係追加: オブジェクト定義に新しいリンク型を足す。 */
-export async function POST(req: Request) {
-  const parsed = body.safeParse(await req.json());
-  if (!parsed.success) {
-    return NextResponse.json({ error: "invalid input" }, { status: 400 });
-  }
-  const { objectType, link } = parsed.data;
-
+export const POST = withValidation(body, async ({ objectType, link }) => {
   // 自身・相手オブジェクトが実在するか検証（壊れた関係を作らない）
   const reg = await loadRegistry();
   const types = new Set(reg.objects.map((o) => o.type));
@@ -28,4 +23,4 @@ export async function POST(req: Request) {
 
   const result = await addLinkToObject(objectType, link);
   return NextResponse.json({ ok: true, ...result });
-}
+});

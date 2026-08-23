@@ -1,0 +1,563 @@
+import { getConnection } from "@/lib/ontology/store";
+import type { AttributeType } from "@/lib/ontology/schema";
+import { generateId } from "@/lib/utils";
+
+/**
+ * データセット・ストア（DuckDB, server専用）。
+ * 取込データを「スキーマ確定→登録」した結果を永続化する。
+ * 各データセットは物理テーブル ds_<id>（列は堅牢性優先で VARCHAR 保持）として作られ、
+ * 確定した型は datasets メタに記録する。加工・結合(JOIN)・ユニオン・集計はこの実テーブル
+ * に対する SQL として実現する（＝土台）。派生データセットは生成元の変換スペック(spec)を
+ * メタに保持し、再計算（元データ更新→再実行）できる。
+ */
+
+export type DatasetColumn = { name: string; type: AttributeType };
+export type DatasetMeta = {
+  id: string;
+  name: string;
+  columns: DatasetColumn[];
+  rowCount: number;
+  createdAt: string;
+  /** 派生データセットの生成元パイプラインID（defs/pipelines/<id>.json が唯一の真実）。取込元は無し。 */
+  pipelineId?: string;
+  /** 主キー列（行追加・変換の重複チェックに使う）。登録時に先頭列で確定＝以後不変。 */
+  keyColumn?: string;
+  /** 整理用フォルダのパス（"/" 区切り。空＝ルート）。データ本体には影響しない。 */
+  folder?: string;
+};
+
+/** SQL 識別子を安全に引用（"→"" でエスケープ）。 */
+const qid = (s: string) => `"${s.replace(/"/g, '""')}"`;
+
+/**
+ * 主キー重複エラー。取込・変換・手入力すべての書き込み経路で一貫して投げる。
+ * ルート側はこれを捕捉して 409 等で返す（呼び出し側で instanceof 判定可）。
+ */
+export class DuplicateKeyError extends Error {
+  constructor(
+    readonly keyColumn: string,
+    readonly values: string[],
+  ) {
+    const shown = values.slice(0, 5).join(", ");
+    super(`主キー「${keyColumn}」の値が重複しています: ${shown}${values.length > 5 ? " ほか" : ""}`);
+    this.name = "DuplicateKeyError";
+  }
+}
+
+/** rows 内で keyColumn の値が重複するもの（空値は無視）。 */
+function internalDuplicates(
+  rows: Record<string, unknown>[],
+  keyColumn: string,
+): string[] {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const r of rows) {
+    const v = String(r[keyColumn] ?? "").trim();
+    if (v === "") continue;
+    if (seen.has(v)) dup.add(v);
+    else seen.add(v);
+  }
+  return [...dup];
+}
+
+/**
+ * DuckDB の行を JSON 安全化する。count(*) 等は BIGINT→JS BigInt になり
+ * JSON.stringify で落ちるため Number に変換する。
+ */
+export function jsonSafeRows(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return rows.map((r) => {
+    const o: Record<string, unknown> = {};
+    for (const k in r) o[k] = typeof r[k] === "bigint" ? Number(r[k]) : r[k];
+    return o;
+  });
+}
+
+/**
+ * 共有接続を取得し、datasets メタテーブルの存在を保証する（冪等）。
+ * 接続キャッシュや hot-reload に依存せず、いつ呼ばれてもテーブルがある状態にする。
+ * spec 列は後付けなので、既存DBには防御的に ALTER で足す。
+ */
+async function ensure() {
+  const c = await getConnection();
+  await c.run(
+    `create table if not exists datasets (
+       id varchar primary key, name varchar, columns varchar,
+       row_count integer, created_at varchar, pipeline_id varchar,
+       key_column varchar
+     )`,
+  );
+  try {
+    await c.run(`alter table datasets add column pipeline_id varchar`);
+  } catch {
+    /* 既に存在 */
+  }
+  try {
+    await c.run(`alter table datasets add column key_column varchar`);
+  } catch {
+    /* 既に存在 */
+  }
+  try {
+    await c.run(`alter table datasets add column folder varchar`);
+  } catch {
+    /* 既に存在 */
+  }
+  // 整理用フォルダ（空フォルダも保持できるよう独立テーブルにする）
+  await c.run(`create table if not exists dataset_folders (path varchar primary key)`);
+  return c;
+}
+
+/** フォルダパスの正規化（前後空白/連続スラッシュ/前後スラッシュを畳む）。 */
+function normFolder(path: string): string {
+  return path
+    .split("/")
+    .map((s) => s.trim())
+    .filter((s) => s !== "")
+    .join("/");
+}
+
+/** "a/b/c" → ["a","a/b","a/b/c"]（祖先パスを含む）。 */
+function ancestorPaths(path: string): string[] {
+  const segs = normFolder(path).split("/").filter(Boolean);
+  const out: string[] = [];
+  let cur = "";
+  for (const s of segs) {
+    cur = cur ? `${cur}/${s}` : s;
+    out.push(cur);
+  }
+  return out;
+}
+
+function newId(name: string): string {
+  const base = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24);
+  return generateId((base || "ds") + "_");
+}
+
+const tableOf = (id: string) => `ds_${id}`;
+
+type Conn = Awaited<ReturnType<typeof ensure>>;
+
+async function insertMeta(c: Conn, meta: DatasetMeta): Promise<void> {
+  const pm = await c.prepare(
+    `insert into datasets (id, name, columns, row_count, created_at, pipeline_id, key_column, folder)
+     values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+  );
+  pm.bindVarchar(1, meta.id);
+  pm.bindVarchar(2, meta.name);
+  pm.bindVarchar(3, JSON.stringify(meta.columns));
+  pm.bindInteger(4, meta.rowCount);
+  pm.bindVarchar(5, meta.createdAt);
+  if (meta.pipelineId === undefined) pm.bindNull(6);
+  else pm.bindVarchar(6, meta.pipelineId);
+  if (meta.keyColumn === undefined) pm.bindNull(7);
+  else pm.bindVarchar(7, meta.keyColumn);
+  if (meta.folder === undefined) pm.bindNull(8);
+  else pm.bindVarchar(8, meta.folder);
+  await pm.run();
+}
+
+/** SQL の出力で keyColumn が一意かを検証（重複があれば DuplicateKeyError）。派生データセット用。 */
+async function assertUniqueSql(c: Conn, sql: string, keyColumn: string): Promise<void> {
+  const r = await c.run(
+    `select ${qid(keyColumn)} as k from (${sql}) t
+     group by ${qid(keyColumn)} having count(*) > 1 limit 5`,
+  );
+  const rows = (await r.getRowObjects()) as { k: unknown }[];
+  if (rows.length)
+    throw new DuplicateKeyError(keyColumn, rows.map((x) => String(x.k ?? "")));
+}
+
+/** VARCHAR 列のテーブルを作り、行を挿入する（取込・差し替えで共用）。 */
+async function writeTable(
+  c: Conn,
+  id: string,
+  columns: DatasetColumn[],
+  rows: Record<string, unknown>[],
+): Promise<void> {
+  const tbl = tableOf(id);
+  const names = columns.map((col) => col.name);
+  await c.run(`drop table if exists ${qid(tbl)}`);
+  await c.run(`create table ${qid(tbl)} (${names.map((n) => `${qid(n)} varchar`).join(", ")})`);
+  if (rows.length > 0 && names.length > 0) {
+    const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
+    const p = await c.prepare(`insert into ${qid(tbl)} values (${placeholders})`);
+    for (const row of rows) {
+      names.forEach((n, i) => {
+        const v = row[n];
+        p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+      });
+      await p.run();
+    }
+  }
+}
+
+/** 取込データをスキーマ確定して登録（物理テーブル作成＋メタ記録）。取込元＝spec無し。 */
+export async function registerDataset(input: {
+  name: string;
+  columns: DatasetColumn[];
+  rows: Record<string, unknown>[];
+}): Promise<DatasetMeta> {
+  const c = await ensure();
+  const key = input.columns[0]?.name; // 既定の主キーは先頭列
+  if (key) {
+    const dup = internalDuplicates(input.rows, key);
+    if (dup.length) throw new DuplicateKeyError(key, dup);
+  }
+  const id = newId(input.name);
+  await writeTable(c, id, input.columns, input.rows);
+  const meta: DatasetMeta = {
+    id,
+    name: input.name,
+    columns: input.columns,
+    rowCount: input.rows.length,
+    createdAt: new Date().toISOString(),
+    keyColumn: key,
+  };
+  await insertMeta(c, meta);
+  return meta;
+}
+
+/**
+ * SQL クエリ結果を新規データセットとして物理化する（変換=加工/結合/ユニオン/集計/型変換の保存）。
+ * pipelineId（defs/pipelines の定義）を持つと「再計算できる派生データセット」になる。
+ */
+export async function createDatasetFromQuery(input: {
+  name: string;
+  columns: DatasetColumn[];
+  sql: string;
+  pipelineId?: string;
+}): Promise<DatasetMeta> {
+  const c = await ensure();
+  // パイプライン変換の出力も主キー（先頭列）の一意性を検証する
+  if (input.columns[0]) await assertUniqueSql(c, input.sql, input.columns[0].name);
+  const id = newId(input.name);
+  const tbl = tableOf(id);
+  await c.run(`create table ${qid(tbl)} as ${input.sql}`);
+  const rowCount = await countRows(c, id);
+  const meta: DatasetMeta = {
+    id,
+    name: input.name,
+    columns: input.columns,
+    rowCount,
+    createdAt: new Date().toISOString(),
+    pipelineId: input.pipelineId,
+    keyColumn: input.columns[0]?.name, // 既定の主キーは先頭列
+  };
+  await insertMeta(c, meta);
+  return meta;
+}
+
+async function countRows(c: Conn, id: string): Promise<number> {
+  const r = await c.run(`select count(*)::int as n from ${qid(tableOf(id))}`);
+  return Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n);
+}
+
+function parseMeta(row: Record<string, unknown>): DatasetMeta {
+  const columns = JSON.parse(String(row.columns)) as DatasetColumn[];
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    columns,
+    rowCount: Number(row.row_count),
+    createdAt: String(row.created_at),
+    pipelineId: row.pipeline_id == null ? undefined : String(row.pipeline_id),
+    // 既存データ（key_column 未設定）は先頭列を既定の主キーとして扱う
+    keyColumn: row.key_column == null ? columns[0]?.name : String(row.key_column),
+    folder: row.folder == null ? "" : String(row.folder),
+  };
+}
+
+/** 登録済みデータセットの一覧（新しい順）。 */
+export async function listDatasets(): Promise<DatasetMeta[]> {
+  const c = await ensure();
+  const r = await c.run("select * from datasets order by created_at desc");
+  const rows = (await r.getRowObjects()) as Record<string, unknown>[];
+  return rows.map(parseMeta);
+}
+
+async function getMeta(id: string): Promise<DatasetMeta | null> {
+  const c = await ensure();
+  const p = await c.prepare("select * from datasets where id = $1");
+  p.bindVarchar(1, id);
+  const r = await p.run();
+  const rows = (await r.getRowObjects()) as Record<string, unknown>[];
+  return rows[0] ? parseMeta(rows[0]) : null;
+}
+
+/** データセットのメタ（列名・型・spec）を取得。変換の列検証・型引き継ぎ・再計算に使う。 */
+export async function getDatasetMeta(id: string): Promise<DatasetMeta | null> {
+  return getMeta(id);
+}
+
+/** データセットのメタ＋行（既定で先頭 limit 件）。 */
+export async function getDataset(
+  id: string,
+  limit = 200,
+): Promise<{ meta: DatasetMeta; rows: Record<string, unknown>[] } | null> {
+  const meta = await getMeta(id);
+  if (!meta) return null;
+  const c = await ensure();
+  // id は datasets メタに実在するもののみ（外部入力を直接テーブル名にしない）
+  // __rowid は行の手入力編集（削除）用。列メタには含まれないためテーブル表示には出ない。
+  const r = await c.run(
+    `select rowid as __rowid, * from ${qid(tableOf(id))} limit ${Number(limit)}`,
+  );
+  const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+  return { meta, rows };
+}
+
+/** 派生データセットを SQL から再構築（再計算）。列・行数メタも更新する。 */
+export async function rebuildDataset(
+  id: string,
+  input: { columns: DatasetColumn[]; sql: string },
+): Promise<number> {
+  const c = await ensure();
+  // 再計算後の出力も主キー（先頭列）の一意性を検証（差し替え前に判定＝壊れた状態を残さない）
+  if (input.columns[0]) await assertUniqueSql(c, input.sql, input.columns[0].name);
+  const tbl = tableOf(id);
+  await c.run(`drop table if exists ${qid(tbl)}`);
+  await c.run(`create table ${qid(tbl)} as ${input.sql}`);
+  const rowCount = await countRows(c, id);
+  const p = await c.prepare(`update datasets set columns=$1, row_count=$2 where id=$3`);
+  p.bindVarchar(1, JSON.stringify(input.columns));
+  p.bindInteger(2, rowCount);
+  p.bindVarchar(3, id);
+  await p.run();
+  return rowCount;
+}
+
+/** データセット名を変更する（パイプライン編集で出力名を変えたとき等）。 */
+export async function renameDataset(id: string, name: string): Promise<boolean> {
+  const meta = await getMeta(id);
+  if (!meta || !name.trim()) return false;
+  const c = await ensure();
+  const p = await c.prepare(`update datasets set name=$1 where id=$2`);
+  p.bindVarchar(1, name.trim());
+  p.bindVarchar(2, id);
+  await p.run();
+  return true;
+}
+
+/** 整理用フォルダを設定する（"/" 区切りのパス。空でルートへ移動）。データ本体には影響しない。 */
+export async function setFolder(id: string, folder: string): Promise<boolean> {
+  const meta = await getMeta(id);
+  if (!meta) return false;
+  const norm = normFolder(folder);
+  if (norm) await createFolder(norm); // 移動先フォルダ（と祖先）を確実に存在させる
+  const c = await ensure();
+  const p = await c.prepare(`update datasets set folder=$1 where id=$2`);
+  p.bindVarchar(1, norm);
+  p.bindVarchar(2, id);
+  await p.run();
+  return true;
+}
+
+/** 保持しているフォルダパスの一覧（空フォルダを含む）。 */
+export async function listFolders(): Promise<string[]> {
+  const c = await ensure();
+  const r = await c.run(`select path from dataset_folders order by path`);
+  return ((await r.getRowObjects()) as { path: unknown }[]).map((x) => String(x.path));
+}
+
+/** フォルダを作成する（祖先パスも冪等に作成）。 */
+export async function createFolder(path: string): Promise<void> {
+  const norm = normFolder(path);
+  if (!norm) return;
+  const c = await ensure();
+  for (const p of ancestorPaths(norm)) {
+    const st = await c.prepare(
+      `insert into dataset_folders values ($1) on conflict (path) do nothing`,
+    );
+    st.bindVarchar(1, p);
+    await st.run();
+  }
+}
+
+/** フォルダを削除する（データセット・サブフォルダを含まない空フォルダのみ）。 */
+export async function deleteFolder(path: string): Promise<{ ok: boolean; reason?: string }> {
+  const norm = normFolder(path);
+  if (!norm) return { ok: false, reason: "パスが不正です" };
+  const hasDatasets = (await listDatasets()).some(
+    (d) => d.folder === norm || (d.folder ?? "").startsWith(norm + "/"),
+  );
+  const hasSub = (await listFolders()).some((p) => p !== norm && p.startsWith(norm + "/"));
+  if (hasDatasets || hasSub)
+    return { ok: false, reason: "空でないフォルダは削除できません" };
+  const c = await ensure();
+  const st = await c.prepare(`delete from dataset_folders where path=$1`);
+  st.bindVarchar(1, norm);
+  await st.run();
+  return { ok: true };
+}
+
+/** 指定列の既存値の集合を返す（主キー重複チェック用）。 */
+export async function keyValues(id: string, column: string): Promise<Set<string>> {
+  const c = await ensure();
+  // column は呼び出し元でメタ実在を検証済みの列名のみ渡すこと（qid でエスケープ）
+  const r = await c.run(`select distinct ${qid(column)} as k from ${qid(tableOf(id))}`);
+  const rows = (await r.getRowObjects()) as { k: unknown }[];
+  return new Set(rows.map((x) => String(x.k ?? "").trim()));
+}
+
+/** 取込元データセットに行を追記（手入力・API受信）。 */
+export async function appendRows(
+  id: string,
+  rows: Record<string, unknown>[],
+): Promise<DatasetMeta | null> {
+  const meta = await getMeta(id);
+  if (!meta || rows.length === 0) return meta;
+  const c = await ensure();
+  // 主キー検証: バッチ内の重複＋既存行との重複を拒否
+  const key = meta.keyColumn ?? meta.columns[0]?.name;
+  if (key) {
+    const dupIn = internalDuplicates(rows, key);
+    if (dupIn.length) throw new DuplicateKeyError(key, dupIn);
+    const existing = await keyValues(id, key);
+    const clash = [
+      ...new Set(
+        rows.map((r) => String(r[key] ?? "").trim()).filter((v) => v && existing.has(v)),
+      ),
+    ];
+    if (clash.length) throw new DuplicateKeyError(key, clash);
+  }
+  const names = meta.columns.map((col) => col.name);
+  const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
+  const p = await c.prepare(
+    `insert into ${qid(tableOf(id))} (${names.map(qid).join(", ")}) values (${placeholders})`,
+  );
+  for (const row of rows) {
+    names.forEach((n, i) => {
+      const v = row[n];
+      p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+    });
+    await p.run();
+  }
+  const rowCount = await countRows(c, id);
+  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  up.bindInteger(1, rowCount);
+  up.bindVarchar(2, id);
+  await up.run();
+  return { ...meta, rowCount };
+}
+
+/** 取込元データセットの1行を削除（rowid 指定）。 */
+export async function deleteRow(id: string, rowid: number): Promise<boolean> {
+  const meta = await getMeta(id);
+  if (!meta) return false;
+  const c = await ensure();
+  await c.run(`delete from ${qid(tableOf(id))} where rowid = ${Number(rowid)}`);
+  const rowCount = await countRows(c, id);
+  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  up.bindInteger(1, rowCount);
+  up.bindVarchar(2, id);
+  await up.run();
+  return true;
+}
+
+/** 取込元データセットの中身を差し替え（元データ更新）。列は既存のまま行を入れ替える。 */
+export async function replaceImportedRows(
+  id: string,
+  rows: Record<string, unknown>[],
+): Promise<DatasetMeta | null> {
+  const meta = await getMeta(id);
+  if (!meta) return null;
+  const c = await ensure();
+  // 主キー検証: 差し替えデータ内での重複を拒否
+  const key = meta.keyColumn ?? meta.columns[0]?.name;
+  if (key) {
+    const dup = internalDuplicates(rows, key);
+    if (dup.length) throw new DuplicateKeyError(key, dup);
+  }
+  await writeTable(c, id, meta.columns, rows);
+  const p = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  p.bindInteger(1, rows.length);
+  p.bindVarchar(2, id);
+  await p.run();
+  return { ...meta, rowCount: rows.length };
+}
+
+/** 差分マージ（upsert）: 主キーで照合し、一致する行は上書き・不一致の行は追加する。 */
+export async function upsertRows(
+  id: string,
+  rows: Record<string, unknown>[],
+): Promise<{ inserted: number; updated: number } | null> {
+  const meta = await getMeta(id);
+  if (!meta) return null;
+  const c = await ensure();
+  const key = meta.keyColumn ?? meta.columns[0]?.name;
+  if (!key) return null;
+  const names = meta.columns.map((col) => col.name);
+  const tbl = tableOf(id);
+
+  // 新データ内で主キー重複があれば拒否
+  const dup = internalDuplicates(rows, key);
+  if (dup.length) throw new DuplicateKeyError(key, dup);
+
+  // 既存の主キー値を取得
+  const existing = new Set<string>();
+  const r = await c.run(`select ${qid(key)} as k from ${qid(tbl)}`);
+  for (const row of (await r.getRowObjects()) as { k: unknown }[]) {
+    existing.add(String(row.k ?? ""));
+  }
+
+  let inserted = 0;
+  let updated = 0;
+
+  for (const row of rows) {
+    const kv = String(row[key] ?? "").trim();
+    if (existing.has(kv)) {
+      // UPDATE
+      const sets = names.filter((n) => n !== key).map((n, i) => `${qid(n)}=$${i + 1}`);
+      if (sets.length > 0) {
+        const p = await c.prepare(
+          `update ${qid(tbl)} set ${sets.join(",")} where ${qid(key)}=$${names.length}`,
+        );
+        const nonKey = names.filter((n) => n !== key);
+        nonKey.forEach((n, i) => {
+          const v = row[n];
+          p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+        });
+        p.bindVarchar(names.length, kv);
+        await p.run();
+      }
+      updated++;
+    } else {
+      // INSERT
+      const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
+      const p = await c.prepare(`insert into ${qid(tbl)} values (${placeholders})`);
+      names.forEach((n, i) => {
+        const v = row[n];
+        p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+      });
+      await p.run();
+      inserted++;
+    }
+  }
+
+  // メタの行数を更新
+  const newCount = await countRows(c, id);
+  const pm = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  pm.bindInteger(1, newCount);
+  pm.bindVarchar(2, id);
+  await pm.run();
+
+  return { inserted, updated };
+}
+
+/** データセットを削除（物理テーブル＋メタ）。 */
+export async function deleteDataset(id: string): Promise<boolean> {
+  const meta = await getMeta(id);
+  if (!meta) return false;
+  const c = await ensure();
+  await c.run(`drop table if exists ${qid(tableOf(id))}`);
+  const p = await c.prepare("delete from datasets where id = $1");
+  p.bindVarchar(1, id);
+  await p.run();
+  return true;
+}

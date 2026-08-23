@@ -1,0 +1,323 @@
+import type { OntologyRegistry } from "@/lib/ontology/schema";
+import { indexObjects } from "@/lib/ontology/schema";
+import { loadRegistry } from "@/lib/defs/loader";
+import { loadVisionSamples } from "@/lib/ai/scenarios";
+import { search } from "@/lib/ontology/store";
+import { listDatasets } from "@/lib/datasets/store";
+import { referencedIds } from "@/lib/datasets/transform";
+import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
+
+/**
+ * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
+ * - 参照整合性（リンク先・属性・アクション等の参照が全て実在）
+ * - Vision台本の整合性（対象オブジェクト・抽出属性が実在）
+ * - 検索性能（クエリ実行時間が閾値内）
+ * 静的検査(validateRegistry)は store 不要 → CI(テスト)でも実行できる。
+ */
+
+export type CIIssue = { message: string; cause?: string; fix?: string };
+export type CheckResult = { name: string; ok: boolean; detail: string; issues?: CIIssue[]; ms?: number };
+
+/** 参照整合性の検証（純粋・store不要）。問題点の配列を返す（空なら健全）。 */
+export function validateRegistry(reg: OntologyRegistry): string[] {
+  const issues: string[] = [];
+  const types = new Set(reg.objects.map((o) => o.type));
+  const byType = new Map(reg.objects.map((o) => [o.type, o]));
+  const attrSet = (t: string) =>
+    new Set(byType.get(t)?.attributes.map((a) => a.name) ?? []);
+
+  // リンク先の型が実在
+  for (const o of reg.objects)
+    for (const l of o.links)
+      if (!types.has(l.to)) issues.push(`${o.type}.${l.name} → 未知の型 ${l.to}`);
+
+  // ルール: target / via チェーン / 源泉属性 / 設定属性
+  for (const r of reg.rules) {
+    if (!types.has(r.target)) {
+      issues.push(`rule ${r.id}: 未知の target ${r.target}`);
+      continue;
+    }
+    let cur = r.target;
+    for (const ln of r.via) {
+      const link = byType.get(cur)?.links.find((l) => l.name === ln);
+      if (!link) {
+        issues.push(`rule ${r.id}: リンク ${ln} が ${cur} に無い`);
+        break;
+      }
+      cur = link.to;
+    }
+    // 源泉属性は「先頭の非空を採用」で欠落を許容する設計のため必須対象にしない
+    const tas = attrSet(r.target);
+    const setAttrs = new Set([
+      ...Object.values(r.map).flatMap((m) => Object.keys(m)),
+      ...Object.keys(r.default),
+    ]);
+    for (const a of setAttrs)
+      if (!tas.has(a)) issues.push(`rule ${r.id}: 設定属性 ${a} が ${r.target} に無い`);
+  }
+
+  // アクション: object / 条件・効果属性
+  for (const a of reg.actions) {
+    if (!types.has(a.object)) {
+      issues.push(`action ${a.id}: 未知の object ${a.object}`);
+      continue;
+    }
+    const as = attrSet(a.object);
+    for (const w of a.when)
+      if (!as.has(w.attribute))
+        issues.push(`action ${a.id}: 条件属性 ${w.attribute} 無し`);
+    for (const s of a.set)
+      if (!as.has(s.attribute))
+        issues.push(`action ${a.id}: 効果属性 ${s.attribute} 無し`);
+  }
+
+  // フロー: steps が実在アクションを参照し、対象が一致
+  const actionById = new Map(reg.actions.map((a) => [a.id, a]));
+  for (const f of reg.flows) {
+    if (!types.has(f.object)) issues.push(`flow ${f.id}: 未知の object ${f.object}`);
+    for (const st of f.steps) {
+      const act = actionById.get(st.action);
+      if (!act) issues.push(`flow ${f.id}: 未知のアクション ${st.action}`);
+      else if (act.object !== f.object)
+        issues.push(`flow ${f.id}: アクション ${st.action} の対象が不一致`);
+    }
+  }
+
+  // トリガー: 監視対象 object / フィルタ属性 / 効果が実在アクション・フローを参照
+  const flowById = new Map(reg.flows.map((f) => [f.id, f]));
+  for (const t of reg.triggers) {
+    if (!types.has(t.on.object)) {
+      issues.push(`trigger ${t.id}: 未知の object ${t.on.object}`);
+      continue;
+    }
+    const as = attrSet(t.on.object);
+    for (const w of t.when)
+      if (!as.has(w.attribute))
+        issues.push(`trigger ${t.id}: フィルタ属性 ${w.attribute} 無し`);
+    if (t.effect.kind === "action") {
+      const act = actionById.get(t.effect.action);
+      if (!act) issues.push(`trigger ${t.id}: 未知のアクション ${t.effect.action}`);
+      else if (act.object !== t.on.object)
+        issues.push(`trigger ${t.id}: アクション ${t.effect.action} の対象が不一致`);
+    } else {
+      const flw = flowById.get(t.effect.flow);
+      if (!flw) issues.push(`trigger ${t.id}: 未知のフロー ${t.effect.flow}`);
+      else if (flw.object !== t.on.object)
+        issues.push(`trigger ${t.id}: フロー ${t.effect.flow} の対象が不一致`);
+    }
+  }
+
+  // ダッシュボード: object / groupBy 属性
+  for (const d of reg.dashboards)
+    for (const t of d.tiles) {
+      // groupBy は未存在でも実行時は「未設定」で安全に描画されるため必須対象にしない
+      if (!types.has(t.object))
+        issues.push(`dashboard ${d.id}: 未知の object ${t.object}`);
+    }
+
+  // 帳票/通知: object / when 属性 / 各欄の via チェーン・到達属性
+  for (const doc of reg.documents) {
+    if (!types.has(doc.object)) {
+      issues.push(`document ${doc.id}: 未知の object ${doc.object}`);
+      continue;
+    }
+    for (const w of doc.when)
+      if (!attrSet(doc.object).has(w.attribute))
+        issues.push(`document ${doc.id}: 発行条件の属性 ${w.attribute} 無し`);
+    for (const f of doc.fields) {
+      let cur = doc.object;
+      let okChain = true;
+      for (const ln of f.via) {
+        const link = byType.get(cur)?.links.find((l) => l.name === ln);
+        if (!link) {
+          issues.push(`document ${doc.id}: リンク ${ln} が ${cur} に無い`);
+          okChain = false;
+          break;
+        }
+        cur = link.to;
+      }
+      if (okChain && !attrSet(cur).has(f.attribute))
+        issues.push(`document ${doc.id}: 属性 ${f.attribute} が ${cur} に無い`);
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * パイプラインの整合性（defs/pipelines が実在のデータセット・列・型を参照しているか）。
+ * 参照切れ＝再計算が壊れる状態を、実行前に検出する（デプロイゲート）。
+ */
+export async function checkPipelines(reg: OntologyRegistry): Promise<CIIssue[]> {
+  const issues: CIIssue[] = [];
+  const datasets = await listDatasets();
+  const dsIds = new Set(datasets.map((d) => d.id));
+  const dsNames = new Map(datasets.map((d) => [d.id, d.name]));
+  const colsOf = new Map(datasets.map((d) => [d.id, new Set(d.columns.map((c) => c.name))]));
+  const idx = indexObjects(reg.objects);
+  const plFile = (id: string) => `defs/pipelines/${id}.json`;
+
+  for (const p of reg.pipelines) {
+    if (p.kind === "transform" || p.kind === "graph") {
+      const inputs =
+        p.kind === "transform" ? referencedIds(p.spec) : referencedDatasetsOfGraph(p.graph);
+      for (const ref of inputs)
+        if (!dsIds.has(ref)) issues.push({
+          message: `${p.id}: 入力データセット ${ref} が存在しない`,
+          cause: "パイプラインが参照している入力データセットが削除された、またはまだ取り込まれていません",
+          fix: `「データ取り込み」で元データを再取込するか、不要なら ${plFile(p.id)} を削除してください`,
+        });
+      if (!dsIds.has(p.output.dataset))
+        issues.push({
+          message: `${p.id}: 出力先データセット ${p.output.dataset} が存在しない`,
+          cause: "パイプラインの出力先データセットが削除されました。パイプラインを一度も実行していないか、出力が手動削除された可能性があります",
+          fix: `「パイプライン」画面で再実行して出力を再生成するか、不要なら ${plFile(p.id)} を削除してください`,
+        });
+      continue;
+    }
+    if (p.kind === "steps") {
+      if (!dsIds.has(p.source)) issues.push({
+        message: `${p.id}: 入力データセット ${p.source} が存在しない`,
+        cause: "パイプラインの入力元データセットが削除された、またはまだ取り込まれていません",
+        fix: `「データ取り込み」で元データを再取込するか、不要なら ${plFile(p.id)} を削除してください`,
+      });
+      for (const s of p.steps)
+        if ((s.op === "join" || s.op === "union") && !dsIds.has(s.dataset))
+          issues.push({
+            message: `${p.id}: ${s.op === "join" ? "結合" : "ユニオン"}先データセット ${s.dataset} が存在しない`,
+            cause: `ステップの${s.op === "join" ? "結合（JOIN）" : "ユニオン（UNION）"}先として指定されたデータセットが削除されました`,
+            fix: `「データ取り込み」で該当データを再取込するか、「パイプライン」画面でステップの参照先を修正してください`,
+          });
+      if (!dsIds.has(p.output.dataset))
+        issues.push({
+          message: `${p.id}: 出力先データセット ${p.output.dataset} が存在しない`,
+          cause: "パイプラインの出力先データセットが削除されました。パイプラインを一度も実行していないか、出力が手動削除された可能性があります",
+          fix: `「パイプライン」画面で再実行して出力を再生成するか、不要なら ${plFile(p.id)} を削除してください`,
+        });
+      continue;
+    }
+    // objectify
+    if (!dsIds.has(p.source)) {
+      issues.push({
+        message: `${p.id}: 入力データセット ${p.source} が存在しない`,
+        cause: "オブジェクト化パイプラインの入力元データセットが削除された、またはまだ取り込まれていません",
+        fix: `「データ取り込み」で元データを再取込するか、不要なら ${plFile(p.id)} を削除してください`,
+      });
+      continue;
+    }
+    const srcName = dsNames.get(p.source) ?? p.source;
+    const cols = colsOf.get(p.source) ?? new Set<string>();
+    if (!cols.has(p.idColumn)) issues.push({
+      message: `${p.id}: ID列「${p.idColumn}」がデータセット「${srcName}」に無い`,
+      cause: `入力データセット「${srcName}」のスキーマが変わり、IDとして指定されていた列が存在しなくなりました`,
+      fix: `「パイプライン」画面でID列の指定を現在の列名に修正してください`,
+    });
+    for (const m of p.map)
+      if (!cols.has(m.column)) issues.push({
+        message: `${p.id}: マッピング列「${m.column}」がデータセット「${srcName}」に無い`,
+        cause: `入力データセット「${srcName}」のスキーマが変わり、マッピングで指定されていた列が存在しなくなりました`,
+        fix: `「パイプライン」画面で属性マッピングの列名を現在の列名に修正してください`,
+      });
+    const t = idx[p.target];
+    if (!t) {
+      issues.push({
+        message: `${p.id}: オブジェクト型「${p.target}」が存在しない`,
+        cause: "オブジェクト化の出力先として指定されたオブジェクト型がオントロジーから削除されました",
+        fix: `「オントロジー」画面でオブジェクト型を再作成するか、不要なら ${plFile(p.id)} を削除してください`,
+      });
+      continue;
+    }
+    const links = new Set(t.links.map((l) => l.name));
+    for (const lm of p.linkMap) {
+      if (!links.has(lm.link)) issues.push({
+        message: `${p.id}: リンク「${lm.link}」がオブジェクト型「${p.target}」に無い`,
+        cause: `オブジェクト型「${p.target}」からリンク定義「${lm.link}」が削除されました`,
+        fix: `「オントロジー」画面でリンクを再追加するか、「パイプライン」画面でリンクマッピングを削除してください`,
+      });
+      if (!cols.has(lm.column)) issues.push({
+        message: `${p.id}: リンク列「${lm.column}」がデータセット「${srcName}」に無い`,
+        cause: `入力データセット「${srcName}」のスキーマが変わり、リンクマッピングの列が存在しなくなりました`,
+        fix: `「パイプライン」画面でリンクマッピングの列名を現在の列名に修正してください`,
+      });
+    }
+  }
+  return issues;
+}
+
+/** Vision 台本の整合性（対象オブジェクト実在・抽出属性が実在）。 */
+export async function checkVisionSamples(
+  reg: OntologyRegistry,
+): Promise<string[]> {
+  const issues: string[] = [];
+  const idx = indexObjects(reg.objects);
+  const file = await loadVisionSamples();
+  for (const s of file.samples) {
+    const def = idx[s.object];
+    if (!def) {
+      issues.push(`${s.id}: 未知の object ${s.object}`);
+      continue;
+    }
+    const attrs = new Set(def.attributes.map((a) => a.name));
+    for (const k of Object.keys(s.extract))
+      if (!attrs.has(k)) issues.push(`${s.id}: 属性 ${k} が ${s.object} に無い`);
+  }
+  return issues;
+}
+
+/** 全チェック（in-app: 検索性能も測る）。 */
+export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean }> {
+  const results: CheckResult[] = [];
+
+  let reg: OntologyRegistry;
+  try {
+    reg = await loadRegistry();
+    results.push({
+      name: "定義の検証（スキーマ）",
+      ok: true,
+      detail: `objects ${reg.objects.length} / pipelines ${reg.pipelines.length} / rules ${reg.rules.length} / actions ${reg.actions.length} / flows ${reg.flows.length} / triggers ${reg.triggers.length} / connections ${reg.connections.length} / contours ${reg.contours.length} / documents ${reg.documents.length}`,
+    });
+  } catch (e) {
+    results.push({
+      name: "定義の検証（スキーマ）",
+      ok: false,
+      detail: e instanceof Error ? e.message : String(e),
+    });
+    return { results, ok: false };
+  }
+
+  const integrity = validateRegistry(reg);
+  results.push({
+    name: "参照整合性（デプロイ可否）",
+    ok: integrity.length === 0,
+    detail: integrity.length ? `${integrity.length}件の問題` : "全参照OK",
+    issues: integrity.length ? integrity.map((m) => ({ message: m })) : undefined,
+  });
+
+  const pIssues = await checkPipelines(reg);
+  results.push({
+    name: "パイプラインの整合性",
+    ok: pIssues.length === 0,
+    detail: pIssues.length ? `${pIssues.length}件の問題` : "全パイプラインの参照OK",
+    issues: pIssues.length ? pIssues : undefined,
+  });
+
+  const vIssues = await checkVisionSamples(reg);
+  results.push({
+    name: "Vision台本の整合性",
+    ok: vIssues.length === 0,
+    detail: vIssues.length ? `${vIssues.length}件の問題` : "全Vision台本の属性OK",
+    issues: vIssues.length ? vIssues.map((m) => ({ message: m })) : undefined,
+  });
+
+  const t0 = performance.now();
+  const hits = await search("");
+  const ms = performance.now() - t0;
+  results.push({
+    name: "検索性能",
+    ok: ms < 500,
+    detail: `全件走査を ${ms.toFixed(1)}ms で ${hits.length}件（閾値 500ms）`,
+    ms,
+  });
+
+  return { results, ok: results.every((r) => r.ok) };
+}

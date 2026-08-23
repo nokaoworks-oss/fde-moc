@@ -1,0 +1,152 @@
+{
+  "type": "acct_journal",
+  "label": "仕訳明細",
+  "attributes": [
+    {
+      "name": "entry_no",
+      "label": "伝票番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "entry_date",
+      "label": "日付",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "declare_type",
+      "label": "区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_year",
+      "label": "会計年度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_period",
+      "label": "月度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "ym",
+      "label": "年月",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "account_code",
+      "label": "科目コード",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "account_name",
+      "label": "勘定科目",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "category",
+      "label": "区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "bs_pl",
+      "label": "BS/PL",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "department",
+      "label": "部門",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_code",
+      "label": "税区分コード",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_name",
+      "label": "消費税区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_group",
+      "label": "課税区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "debit",
+      "label": "借方金額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "credit",
+      "label": "貸方金額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_amount",
+      "label": "消費税額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "net_amount",
+      "label": "税抜金額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "signed_amount",
+      "label": "増減額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "balance_amount",
+      "label": "残高影響額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "description",
+      "label": "摘要",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "partner",
+      "label": "取引先",
+      "type": "string",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "account",
+      "label": "勘定科目",
+      "to": "acct_account",
+      "cardinality": "one"
+    },
+    {
+      "name": "voucher",
+      "label": "伝票",
+      "to": "acct_voucher",
+      "cardinality": "one"
+    }
+  ]
+}

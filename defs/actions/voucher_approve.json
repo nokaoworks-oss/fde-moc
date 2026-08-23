@@ -1,0 +1,17 @@
+{
+  "id": "voucher_approve",
+  "label": "伝票を承認する",
+  "object": "acct_voucher",
+  "when": [
+    {
+      "attribute": "balanced",
+      "equals": "一致"
+    }
+  ],
+  "set": [
+    {
+      "attribute": "approval",
+      "value": "承認済"
+    }
+  ]
+}

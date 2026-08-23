@@ -1,0 +1,180 @@
+{
+  "id": "acct_balance_sheet",
+  "title": "③ 貸借対照表 B/S",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "bs1",
+      "title": "資産合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "資産"
+        }
+      ]
+    },
+    {
+      "id": "bs2",
+      "title": "負債合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "負債"
+        }
+      ]
+    },
+    {
+      "id": "bs3",
+      "title": "純資産合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "純資産"
+        }
+      ]
+    },
+    {
+      "id": "bs4",
+      "title": "資産の内訳",
+      "viz": "bar",
+      "object": "acct_account",
+      "groupBy": "account_name",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "category",
+          "op": "eq",
+          "value": "資産"
+        }
+      ],
+      "sort": {
+        "attribute": "__value",
+        "order": "desc"
+      }
+    },
+    {
+      "id": "bs5",
+      "title": "負債・純資産の内訳",
+      "viz": "bar",
+      "object": "acct_account",
+      "groupBy": "account_name",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "bs_pl",
+          "op": "eq",
+          "value": "BS"
+        },
+        {
+          "attribute": "category",
+          "op": "ne",
+          "value": "資産"
+        }
+      ],
+      "sort": {
+        "attribute": "__value",
+        "order": "desc"
+      }
+    },
+    {
+      "id": "bs6",
+      "title": "貸借対照表 科目明細",
+      "viz": "table",
+      "object": "acct_account",
+      "columns": [
+        "account_code",
+        "account_name",
+        "category",
+        "sub_category",
+        "balance"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "bs_pl",
+          "op": "eq",
+          "value": "BS"
+        }
+      ],
+      "sort": {
+        "attribute": "display_order",
+        "order": "asc"
+      }
+    }
+  ]
+}

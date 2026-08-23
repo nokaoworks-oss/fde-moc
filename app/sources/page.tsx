@@ -1,5 +1,5 @@
-import { SourcesView } from "@/components/sources-view";
+import { DataImportView } from "@/components/data-import-view";
 
 export default function SourcesPage() {
-  return <SourcesView />;
+  return <DataImportView />;
 }

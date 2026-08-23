@@ -111,13 +111,12 @@ export function AiStructuring() {
         <Card>
           <CardContent className="pt-6 space-y-3">
             <label className="text-sm text-muted-foreground">
-              現場の断片メモを入力してください（業務の変化を一言で）
+              メモを入力してください
             </label>
             <Textarea
               value={memo}
               onChange={(e) => setMemo(e.target.value)}
               rows={3}
-              placeholder="例: 個別避難計画で医療的ケアの有無も把握することになった"
             />
             <div className="flex flex-wrap gap-2">
               {examples.map((ex) => (
@@ -218,7 +217,7 @@ export function AiStructuring() {
                   </Link>
                   ・
                   <Link href="/lineage" className="text-primary">
-                    系譜
+                    データリネージ
                   </Link>
                   に自動で追従しました。スキーマ駆動なので画面コードの修正は不要です。
                 </p>

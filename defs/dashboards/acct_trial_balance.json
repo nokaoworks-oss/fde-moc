@@ -1,0 +1,100 @@
+{
+  "id": "acct_trial_balance",
+  "title": "② 合計残高試算表",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "tb1",
+      "title": "借方合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "debit_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "tb2",
+      "title": "貸方合計",
+      "viz": "stat",
+      "object": "acct_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "credit_total"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "tb3",
+      "title": "区分別 残高",
+      "viz": "bar",
+      "object": "acct_account",
+      "groupBy": "category",
+      "columns": [],
+      "width": "full",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "tb4",
+      "title": "合計残高試算表",
+      "viz": "table",
+      "object": "acct_account",
+      "columns": [
+        "account_code",
+        "account_name",
+        "category",
+        "debit_total",
+        "credit_total",
+        "balance"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "sort": {
+        "attribute": "display_order",
+        "order": "asc"
+      },
+      "limit": 100
+    }
+  ]
+}

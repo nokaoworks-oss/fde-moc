@@ -8,6 +8,7 @@ import { EnumEditor } from "@/components/enum-editor";
 import { ActionBar } from "@/components/action-bar";
 import { ActionAgent } from "@/components/action-agent";
 import { FlowBar } from "@/components/flow-bar";
+import { DocumentBar } from "@/components/document-bar";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,6 +76,17 @@ export default async function ObjectDetailPage({
         </Card>
       )}
 
+      {d.documents.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">通知 / 帳票</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <DocumentBar documents={d.documents} />
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">属性</CardTitle>
@@ -87,7 +99,7 @@ export default async function ObjectDetailPage({
                   {a.label}
                   {a.origin !== "seed" && (
                     <Badge variant="secondary" className="text-[10px] px-1 py-0">
-                      {a.origin === "ai" ? "AI追加" : "追加"}
+                      {a.origin === "ai" ? "AI追加" : a.origin === "pipeline" ? "パイプライン" : "追加"}
                     </Badge>
                   )}
                 </dt>

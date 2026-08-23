@@ -9,8 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const lora = Lora({ variable: "--font-lora", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "防災 Ontology デモ",
-  description: "宣言的定義 × Ontology × AI構造化 ― 平時に使い、有事に活きる",
+  title: "Ontology",
 };
 
 export default function RootLayout({

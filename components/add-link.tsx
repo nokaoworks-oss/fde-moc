@@ -6,6 +6,7 @@ import { Link2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import { StyledSelect } from "@/components/ui/styled-select";
 
 /**
  * ノーコードの関係（リンク型）追加。相手オブジェクト・名称・多重度を選んで定義に足す。
@@ -78,37 +79,27 @@ export function AddLink({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">表示名</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="例: 担当職員" />
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="表示名" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">機械キー（英小文字）</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例: staff" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="snake_case" />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">相手オブジェクト</span>
-            <select
+            <StyledSelect
               value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="w-full h-9 rounded-md border bg-background px-2 text-sm"
-            >
-              <option value="">（選択）</option>
-              {objects.map((o) => (
-                <option key={o.type} value={o.type}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              onChange={setTo}
+              options={[["", "（選択）"], ...objects.map((o) => [o.type, o.label] as [string, string])]}
+            />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">多重度</span>
-            <select
+            <StyledSelect
               value={cardinality}
-              onChange={(e) => setCardinality(e.target.value as "one" | "many")}
-              className="w-full h-9 rounded-md border bg-background px-2 text-sm"
-            >
-              <option value="one">1対1（one）</option>
-              <option value="many">1対多（many）</option>
-            </select>
+              onChange={(v) => setCardinality(v as "one" | "many")}
+              options={[["one", "1対1（one）"], ["many", "1対多（many）"]]}
+            />
           </label>
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}

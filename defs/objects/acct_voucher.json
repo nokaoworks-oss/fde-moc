@@ -1,0 +1,90 @@
+{
+  "type": "acct_voucher",
+  "label": "伝票",
+  "attributes": [
+    {
+      "name": "entry_no",
+      "label": "伝票番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "entry_date",
+      "label": "日付",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "declare_type",
+      "label": "区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_year",
+      "label": "会計年度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_period",
+      "label": "月度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "description",
+      "label": "摘要",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "partner",
+      "label": "取引先",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "debit_total",
+      "label": "借方計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "credit_total",
+      "label": "貸方計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "diff",
+      "label": "差額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "balanced",
+      "label": "貸借",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "line_count",
+      "label": "明細数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "approval",
+      "label": "承認状況",
+      "type": "enum",
+      "options": [
+        "未承認",
+        "承認済",
+        "差戻し"
+      ],
+      "origin": "manual"
+    }
+  ],
+  "links": []
+}

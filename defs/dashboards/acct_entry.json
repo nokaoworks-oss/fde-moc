@@ -1,0 +1,178 @@
+{
+  "id": "acct_entry",
+  "title": "⓪ 複合仕訳入力",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "e1",
+      "title": "仕訳を入力する（貸借が一致しないと登録できません）",
+      "viz": "form",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "form": {
+        "dataset": "ds_86qpr1",
+        "idColumn": "line_id",
+        "groupColumn": "entry_no",
+        "groupPrefix": "V",
+        "lineColumn": "line_no",
+        "header": [
+          {
+            "column": "entry_date",
+            "label": "年月日",
+            "input": "date",
+            "required": true
+          },
+          {
+            "column": "declare_type",
+            "label": "区分",
+            "input": "text",
+            "required": false
+          },
+          {
+            "column": "description",
+            "label": "摘要",
+            "input": "text",
+            "required": true
+          },
+          {
+            "column": "partner",
+            "label": "取引先",
+            "input": "text",
+            "required": false
+          }
+        ],
+        "lines": [
+          {
+            "column": "account_code",
+            "label": "科目",
+            "input": "select",
+            "optionsFrom": {
+              "dataset": "ds_pxqf9h",
+              "valueColumn": "account_code",
+              "labelColumn": "account_name"
+            },
+            "required": true
+          },
+          {
+            "column": "debit",
+            "label": "借方金額",
+            "input": "number",
+            "required": false
+          },
+          {
+            "column": "credit",
+            "label": "貸方金額",
+            "input": "number",
+            "required": false
+          },
+          {
+            "column": "tax_code",
+            "label": "消費税区分",
+            "input": "select",
+            "optionsFrom": {
+              "dataset": "ds_31ghb7",
+              "valueColumn": "tax_code",
+              "labelColumn": "tax_name"
+            },
+            "required": false
+          },
+          {
+            "column": "department",
+            "label": "部門",
+            "input": "text",
+            "required": false
+          }
+        ],
+        "balance": {
+          "left": "debit",
+          "right": "credit"
+        }
+      }
+    },
+    {
+      "id": "e2",
+      "title": "直近の仕訳",
+      "viz": "table",
+      "object": "acct_journal",
+      "columns": [
+        "entry_date",
+        "entry_no",
+        "account_name",
+        "debit",
+        "credit",
+        "tax_name",
+        "department",
+        "description"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "sort": {
+        "attribute": "entry_date",
+        "order": "desc"
+      },
+      "limit": 20
+    },
+    {
+      "id": "e3",
+      "title": "貸借不一致の伝票",
+      "viz": "stat",
+      "object": "acct_voucher",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "balanced",
+          "op": "eq",
+          "value": "不一致"
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "title": "未承認の伝票",
+      "viz": "stat",
+      "object": "acct_voucher",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "approval",
+          "op": "eq",
+          "value": "未承認"
+        }
+      ]
+    }
+  ]
+}

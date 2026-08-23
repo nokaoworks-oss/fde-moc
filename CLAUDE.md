@@ -15,11 +15,42 @@
 - **server専用モジュール**（fs/duckdb を使う `lib/ontology/store.ts`,`lib/defs/loader.ts`,`lib/ingest`,`lib/pipeline`）は Route Handler / Server Component からのみ import。クライアントに持ち込まない。
 - **AIは契約越し**: `lib/ai/types.ts` の `StructuringEngine` を実装する。mock/本物を差し替えても呼び出し側は不変に保つ。
 - **スキーマ駆動UIを壊さない**: 画面は定義から描画する。特定オブジェクト専用のハードコードUIを足さない（追従性が失われる）。
+- **画面横断の共通コードは共通部品にする**: 複数の画面・機能で同じ振る舞いをするコードは共通モジュールに抽出し、各画面は import して使う。画面固有の差分だけを個別に記述する。「同じロジックを2箇所以上にコピーしない」を徹底する。主な共通部品:
+  - `components/graph-parts.tsx` — グラフ系画面の共通（位置永続化 `loadPos`/`savePos`・自動レイアウト `layoutNodes`・ノード色 `KIND_COLORS`/`nodeStyle`・右クリックメニュー `useGraphContextMenu`・凡例 `GraphLegend`）
+  - `lib/api/with-validation.ts` — APIルートの入力検証＋エラーハンドリングラッパー `withValidation(schema, handler)`
+  - `lib/utils.ts` の `generateId(prefix, length?)` — ID生成
+  - `components/ui/styled-select.tsx` — 統一セレクトボックス `StyledSelect`
+  - `components/attr-value-inputs.tsx` — 属性選択・値入力 `AttrSelect`/`ValueInput`
+  - `components/chart-parts.tsx` — グラフ描画・VizPicker 等
+
+## 参考思想: Open Knowledge Format (OKF) — AI時代の知識表現
+
+**全機能に強制適用するルールではない。** 「知識（データ/システムを取り巻くメタ情報・文脈・知見）を、人もエージェントも
+ツールなしで読めて、Gitで差分管理でき、組織・時間を越えて持ち運べる形で残す」という指針。本プロジェクトの
+キーストーン（宣言的定義＝Gitの唯一の真実）と同じ系譜であり、**知識・ドキュメント・メタ情報を足すときの第一候補**
+として検討する（不要なら採用しない）。
+
+- **既存方針との接続**: `defs/*.json`＝機械可読な構造化定義。これに対し OKF は「人向けの説明・文脈・運用知見」を
+  受け持つ層。両者は競合せず補完する（OKF はドメインスキーマを *参照* し、置き換えない）。
+- **採用するときの最小作法**（OKF v0.1 準拠）:
+  - 知識は「YAMLフロントマター＋Markdown本文」の `.md` ファイル群（=Knowledge Bundle）で表す。専用SDK・中央レジストリ不要。
+  - フロントマターの必須は `type` のみ。推奨は `title`/`description`/`resource`/`tags`/`timestamp`。未知キーは保持（壊さない）。
+  - 概念間は通常の Markdown リンク（バンドルroot基準の `/path.md` を推奨）。リンク切れは「未執筆の知識」として許容。
+  - `index.md`（目次・段階的開示）/`log.md`（更新履歴, `YYYY-MM-DD`）は予約名。本文は見出し・表・コードブロックで構造化。
+  - 主張の出典は本文末の `# Citations` に番号付きで列挙。
+- **消費側の構え**: 欠落フィールド・未知 `type`・リンク切れで*拒否しない*（寛容に best-effort で読む）。
+- **本プロジェクトでの想定適用先（必要に応じて）**: オントロジー各型の運用知見・プレイブック・データ来歴の人向け注釈、
+  外部リファレンスの取り込み（`references/`）、エージェント向けの自己記述的なナレッジ出力など。コード分岐ではなく
+  「定義＋知識ファイル」を足す方向で考える。
 
 ## 既知の制約
-- DuckDB ファイルは `os.tmpdir()/fdemoc-ontology/` に置く（プロジェクト内に置くと dev の Turbopack 監視がロック中DBを読みパニックする）。
+- 永続データの物理パスは `lib/storage/paths.ts` に集約（`FDEMOC_DATA_DIR` で上書き可、既定は
+  Windows なら `%LOCALAPPDATA%/fdemoc`）。DB・ブランチ用 Git・バックアップはすべてこの下。
+  プロジェクト内に置かないのは、dev の Turbopack 監視がロック中DBを読みパニックするため。
+- DBファイルのコピーは OS の copy を使わない。Windows ではロック中で EBUSY になり、WAL 未反映分も
+  取り逃す。DuckDB の `COPY FROM DATABASE`（`exportAllDatabases`）を使う。
 - DuckDB ネイティブは `next.config.ts` の `serverExternalPackages` で外部化済み。
 - SheetJS は `XLSX.read(buffer)` を使う（`readFile` はバンドル環境で fs を解決できない）。
 
 ## 変更後の検証
-`npm run typecheck && npm run lint && npm test && npm run build` を通す。E2Eは「取込を実行→/ai で幕2→/ontology の被害程度変更で支援金再算定」を確認。
+`npm run typecheck && npm run lint && npm test && npm run build` を通す。E2Eは「/ontology で型を新規作成→属性/リンク/アクションを追加→取込（CSV/Excel）または /vision（画像/PDF）でデータ投入→defs/rules による派生値の再算定」を確認。

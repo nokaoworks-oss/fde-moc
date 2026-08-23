@@ -1,0 +1,81 @@
+{
+  "kind": "steps",
+  "id": "pl_0vbiw6",
+  "label": "消費税区分別集計",
+  "source": "ds_jw93xo",
+  "steps": [
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "tax_group",
+          "op": "ne",
+          "value": "対象外"
+        }
+      ]
+    },
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "fiscal_year",
+        "tax_code",
+        "tax_name",
+        "tax_group",
+        "tax_rate"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "gross",
+          "name": "gross_total"
+        },
+        {
+          "fn": "sum",
+          "column": "net_amount",
+          "name": "net_total"
+        },
+        {
+          "fn": "sum",
+          "column": "tax_amount",
+          "name": "tax_total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "tax_key",
+      "expr": "fiscal_year || '-' || tax_code"
+    },
+    {
+      "op": "select",
+      "columns": [
+        "tax_key",
+        "fiscal_year",
+        "tax_code",
+        "tax_name",
+        "tax_group",
+        "tax_rate",
+        "gross_total",
+        "net_total",
+        "tax_total",
+        "line_count"
+      ]
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "tax_key",
+          "order": "asc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_cfclff"
+  }
+}

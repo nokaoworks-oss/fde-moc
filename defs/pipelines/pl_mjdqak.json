@@ -1,0 +1,64 @@
+{
+  "kind": "steps",
+  "id": "pl_mjdqak",
+  "label": "受注_商品結合",
+  "source": "ds_h864b9",
+  "steps": [
+    {
+      "op": "join",
+      "dataset": "ds_odi7ph",
+      "kind": "left",
+      "on": [
+        {
+          "left": "product_id",
+          "right": "product_id"
+        }
+      ]
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "qty",
+          "type": "number"
+        },
+        {
+          "column": "unit_price",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "amount",
+      "expr": "cast(try_cast(qty as double) * try_cast(unit_price as double) as bigint)"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "amount",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "order_id",
+        "order_date",
+        "customer_id",
+        "status",
+        "due_date",
+        "product_name",
+        "category",
+        "qty",
+        "unit_price",
+        "amount"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_1u5o38"
+  }
+}

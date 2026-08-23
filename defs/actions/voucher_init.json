@@ -1,0 +1,17 @@
+{
+  "id": "voucher_init",
+  "label": "承認状況を初期化する",
+  "object": "acct_voucher",
+  "when": [
+    {
+      "attribute": "approval",
+      "equals": ""
+    }
+  ],
+  "set": [
+    {
+      "attribute": "approval",
+      "value": "未承認"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "type": "mfg_customer",
+  "label": "取引先",
+  "attributes": [
+    {
+      "name": "customer_name",
+      "label": "customer_name",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "industry",
+      "label": "industry",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "region",
+      "label": "region",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sales_rep",
+      "label": "sales_rep",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "total_sales",
+      "label": "total_sales",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "order_count",
+      "label": "order_count",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "avg_amount",
+      "label": "avg_amount",
+      "type": "number",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

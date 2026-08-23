@@ -1,0 +1,76 @@
+{
+  "kind": "steps",
+  "id": "pl_cca6iz",
+  "label": "伝票別貸借チェック",
+  "source": "ds_jw93xo",
+  "steps": [
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "entry_no",
+        "entry_date",
+        "declare_type",
+        "fiscal_year",
+        "fiscal_period"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "debit",
+          "name": "debit_total"
+        },
+        {
+          "fn": "sum",
+          "column": "credit",
+          "name": "credit_total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
+        }
+      ]
+    },
+    {
+      "op": "join",
+      "dataset": "ds_4k599q",
+      "kind": "left",
+      "on": [
+        {
+          "left": "entry_no",
+          "right": "entry_no"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "diff",
+      "expr": "cast(try_cast(debit_total as double) - try_cast(credit_total as double) as bigint)"
+    },
+    {
+      "op": "addColumn",
+      "name": "balanced",
+      "expr": "case when try_cast(debit_total as double) = try_cast(credit_total as double) then '一致' else '不一致' end"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "diff",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "entry_date",
+          "order": "asc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_ra3gwf"
+  }
+}

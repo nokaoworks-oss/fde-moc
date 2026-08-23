@@ -1,0 +1,12 @@
+{
+  "id": "ticket_start",
+  "label": "対応を開始する",
+  "object": "mfg_ticket",
+  "when": [],
+  "set": [
+    {
+      "attribute": "handling",
+      "value": "対応中"
+    }
+  ]
+}

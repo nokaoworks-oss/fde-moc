@@ -1,0 +1,21 @@
+{
+  "kind": "steps",
+  "id": "pl_vu0673",
+  "label": "有効受注",
+  "source": "ds_wq6gqo",
+  "steps": [
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "status",
+          "op": "ne",
+          "value": "キャンセル"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_ld0flx"
+  }
+}

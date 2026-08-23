@@ -1,34 +1,13 @@
 import type { RuleDef } from "@/lib/ontology/schema";
 import { evaluateRule } from "@/lib/rules/evaluate";
-import {
-  getObjects,
-  getObject,
-  getLinksFrom,
-  upsertObject,
-} from "@/lib/ontology/store";
+import { getObjects, getObject, upsertObject } from "@/lib/ontology/store";
+import { resolveVia } from "@/lib/ontology/traverse";
 
 /**
  * 汎用ルールエンジン（server専用）。RuleDef を解釈して派生属性を再計算する。
  * 特定の業務型・属性名・金額は一切ハードコードせず、すべて defs から受け取る。
  * これにより「連鎖の仕組み（汎用）」と「連鎖の中身（個別業務）」が分離される。
  */
-
-/** target から via のリンクを順に辿り、到達オブジェクトの type/id を返す */
-async function resolveVia(
-  type: string,
-  id: string,
-  via: string[],
-): Promise<{ type: string; id: string } | null> {
-  let cur = { type, id };
-  for (const linkName of via) {
-    const link = (await getLinksFrom(cur.type, cur.id)).find(
-      (l) => l.name === linkName,
-    );
-    if (!link) return null;
-    cur = { type: link.to_type, id: link.to_id };
-  }
-  return cur;
-}
 
 export async function applyRule(rule: RuleDef): Promise<number> {
   const targets = await getObjects(rule.target);

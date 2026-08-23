@@ -21,6 +21,15 @@ export class MockStructuringEngine implements StructuringEngine {
       file.scenarios.find((s) => s.id === file.default) ??
       file.scenarios[0];
 
+    // 台本が未設定（まっさらな基盤）のときは提案せず、設定が必要な旨を返す。
+    if (!scenario) {
+      return {
+        kind: "question",
+        question:
+          "AIの台本が未設定です（defs/ai-scenarios.json）。台本を追加すると、メモから属性の追加提案を返せます。",
+      };
+    }
+
     const asked = req.history.filter((h) => h.role === "assistant").length;
     if (asked < scenario.questions.length) {
       const q = scenario.questions[asked];

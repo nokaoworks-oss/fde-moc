@@ -1,6 +1,0 @@
-{
-  "id": "cert_process",
-  "label": "一括処理（調査→交付）",
-  "object": "damage_cert",
-  "steps": [{ "action": "cert_start_survey" }, { "action": "cert_issue" }]
-}

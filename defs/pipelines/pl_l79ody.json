@@ -1,0 +1,83 @@
+{
+  "kind": "steps",
+  "id": "pl_l79ody",
+  "label": "科目別残高",
+  "source": "ds_jw93xo",
+  "steps": [
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "fiscal_year",
+        "account_code",
+        "account_name",
+        "category",
+        "sub_category",
+        "bs_pl",
+        "normal_balance",
+        "display_order"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "debit",
+          "name": "debit_total"
+        },
+        {
+          "fn": "sum",
+          "column": "credit",
+          "name": "credit_total"
+        },
+        {
+          "fn": "sum",
+          "column": "balance_amount",
+          "name": "balance"
+        },
+        {
+          "fn": "sum",
+          "column": "tax_amount",
+          "name": "tax_total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "balance_key",
+      "expr": "fiscal_year || '-' || account_code"
+    },
+    {
+      "op": "select",
+      "columns": [
+        "balance_key",
+        "fiscal_year",
+        "account_code",
+        "account_name",
+        "category",
+        "sub_category",
+        "bs_pl",
+        "normal_balance",
+        "display_order",
+        "debit_total",
+        "credit_total",
+        "balance",
+        "tax_total",
+        "line_count"
+      ]
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "balance_key",
+          "order": "asc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_gkbqr4"
+  }
+}

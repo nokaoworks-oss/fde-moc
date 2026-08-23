@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 
 /**
  * enum 属性のインライン編集。値を変えると /api/objects に保存し画面を更新。
- * 被害調査(damage_survey)の変更時はサーバ側で支援金が自動再算定される（連鎖）。
+ * 対象属性が defs/rules の源泉なら、変更時にサーバ側で派生値が自動再算定される（連鎖）。
  */
 export function EnumEditor({
   type,

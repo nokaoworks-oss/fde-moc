@@ -1,0 +1,61 @@
+{
+  "type": "acct_tax",
+  "label": "消費税区分",
+  "attributes": [
+    {
+      "name": "fiscal_year",
+      "label": "会計年度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_code",
+      "label": "税区分コード",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_name",
+      "label": "消費税区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_group",
+      "label": "課税区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_rate",
+      "label": "税率",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "gross_total",
+      "label": "税込金額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "net_total",
+      "label": "税抜金額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tax_total",
+      "label": "消費税額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "line_count",
+      "label": "件数",
+      "type": "number",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

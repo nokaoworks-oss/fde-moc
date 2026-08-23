@@ -3,6 +3,8 @@ import { z } from "zod";
 import { loadRegistry } from "@/lib/defs/loader";
 import { applyAction } from "@/lib/actions/engine";
 import { applyRules } from "@/lib/rules/engine";
+import { getObject } from "@/lib/ontology/store";
+import { fireInstanceTriggers } from "@/lib/triggers/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +23,14 @@ export async function POST(req: Request) {
   }
   const { actionId, type, id } = parsed.data;
   const reg = await loadRegistry();
+  const prev = (await getObject(type, id))?.attrs ?? null;
   const result = await applyAction(reg.actions, actionId, type, id);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
   await applyRules(reg.rules);
-  return NextResponse.json({ ok: true });
+  // アクションで状態が変わったら、後続の属性変化トリガーを発火（状態遷移の自動化連鎖）
+  const after = (await getObject(type, id))?.attrs ?? {};
+  const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, prev);
+  return NextResponse.json({ ok: true, fired });
 }

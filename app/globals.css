@@ -139,3 +139,19 @@
     letter-spacing: -0.01em;
   }
 }
+/* 帳票印刷: モーダル(#print-doc)だけを印刷し、他は隠す */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-doc,
+  #print-doc * {
+    visibility: visible;
+  }
+  #print-doc {
+    position: absolute;
+    inset: 0;
+    border: none;
+    box-shadow: none;
+  }
+}

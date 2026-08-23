@@ -1,0 +1,140 @@
+{
+  "id": "acct_voucher_check",
+  "title": "⑦ 伝票チェック",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_account",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "vc1",
+      "title": "伝票件数",
+      "viz": "stat",
+      "object": "acct_voucher",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "vc2",
+      "title": "貸借不一致",
+      "viz": "stat",
+      "object": "acct_voucher",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "balanced",
+          "op": "eq",
+          "value": "不一致"
+        }
+      ]
+    },
+    {
+      "id": "vc3",
+      "title": "承認状況",
+      "viz": "pie",
+      "object": "acct_voucher",
+      "groupBy": "approval",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "vc4",
+      "title": "月度別 伝票数",
+      "viz": "bar",
+      "object": "acct_voucher",
+      "groupBy": "fiscal_period",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "vc5",
+      "title": "不一致の伝票",
+      "viz": "table",
+      "object": "acct_voucher",
+      "columns": [
+        "entry_no",
+        "entry_date",
+        "description",
+        "debit_total",
+        "credit_total",
+        "diff",
+        "approval"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        },
+        {
+          "attribute": "balanced",
+          "op": "eq",
+          "value": "不一致"
+        }
+      ]
+    },
+    {
+      "id": "vc6",
+      "title": "全伝票",
+      "viz": "table",
+      "object": "acct_voucher",
+      "columns": [
+        "entry_no",
+        "entry_date",
+        "declare_type",
+        "description",
+        "partner",
+        "debit_total",
+        "credit_total",
+        "balanced",
+        "approval"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ],
+      "sort": {
+        "attribute": "entry_date",
+        "order": "asc"
+      },
+      "limit": 100
+    }
+  ]
+}

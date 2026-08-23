@@ -1,0 +1,49 @@
+{
+  "kind": "objectify",
+  "id": "pl_v1sx4l",
+  "label": "出荷オブジェクト化",
+  "source": "ds_gybtur",
+  "target": "mfg_shipment",
+  "targetLabel": "出荷",
+  "idColumn": "shipment_id",
+  "map": [
+    {
+      "attribute": "order_id",
+      "column": "order_id"
+    },
+    {
+      "attribute": "customer_name",
+      "column": "customer_name"
+    },
+    {
+      "attribute": "product_name",
+      "column": "product_name"
+    },
+    {
+      "attribute": "shipped_date",
+      "column": "shipped_date"
+    },
+    {
+      "attribute": "due_date",
+      "column": "due_date"
+    },
+    {
+      "attribute": "delivery_status",
+      "column": "delivery_status"
+    },
+    {
+      "attribute": "delay_days",
+      "column": "delay_days"
+    },
+    {
+      "attribute": "amount",
+      "column": "amount"
+    },
+    {
+      "attribute": "sales_rep",
+      "column": "sales_rep"
+    }
+  ],
+  "linkMap": [],
+  "replace": false
+}

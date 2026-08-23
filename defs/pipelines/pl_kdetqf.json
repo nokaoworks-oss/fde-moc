@@ -1,0 +1,24 @@
+{
+  "kind": "steps",
+  "id": "pl_kdetqf",
+  "label": "翌期首残高振替仕訳",
+  "source": "bs_umu8uz",
+  "steps": [
+    {
+      "op": "union",
+      "dataset": "ds_309a2m"
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "line_no",
+          "order": "asc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_hjull5"
+  }
+}

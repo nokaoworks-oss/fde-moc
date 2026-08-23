@@ -1,0 +1,81 @@
+{
+  "id": "sales_cockpit",
+  "title": "営業コックピット",
+  "tiles": [
+    {
+      "id": "t1",
+      "title": "取引先数",
+      "viz": "stat",
+      "object": "mfg_customer",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t2",
+      "title": "受注件数",
+      "viz": "stat",
+      "object": "mfg_order",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t3",
+      "title": "地域別の取引先分布",
+      "viz": "bar",
+      "object": "mfg_customer",
+      "groupBy": "region",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t4",
+      "title": "商品カテゴリ別 受注件数",
+      "viz": "pie",
+      "object": "mfg_order",
+      "groupBy": "category",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t5",
+      "title": "担当営業別 受注件数",
+      "viz": "bar",
+      "object": "mfg_customer",
+      "groupBy": "sales_rep",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t6",
+      "title": "業種別の取引先",
+      "viz": "pie",
+      "object": "mfg_customer",
+      "groupBy": "industry",
+      "columns": [],
+      "width": "half",
+      "filter": []
+    },
+    {
+      "id": "t7",
+      "title": "取引先ランキング（売上順）",
+      "viz": "table",
+      "object": "mfg_customer",
+      "columns": [
+        "customer_name",
+        "industry",
+        "region",
+        "sales_rep",
+        "total_sales",
+        "order_count",
+        "avg_amount"
+      ],
+      "width": "full",
+      "filter": []
+    }
+  ]
+}

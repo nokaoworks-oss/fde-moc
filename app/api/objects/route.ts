@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { getObjects, upsertObject, getObject } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { applyRules } from "@/lib/rules/engine";
+import { fireInstanceTriggers } from "@/lib/triggers/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/objects?type=resident → そのtypeの全オブジェクト */
+/** GET /api/objects?type=<type> → そのtypeの全オブジェクト */
 export async function GET(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
@@ -25,10 +26,14 @@ export async function POST(req: Request) {
   }
   const obj = await getObject(type, id);
   if (!obj) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const prev = { ...obj.attrs };
   obj.attrs[key] = value;
   await upsertObject(type, id, obj.attrs);
 
   const reg = await loadRegistry();
   const recomputed = await applyRules(reg.rules);
-  return NextResponse.json({ ok: true, recomputed });
+  // 属性変化トリガー: この状態への遷移で自動化部品を発火（対象の最新値で評価）
+  const after = (await getObject(type, id))?.attrs ?? obj.attrs;
+  const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, prev);
+  return NextResponse.json({ ok: true, recomputed, fired });
 }

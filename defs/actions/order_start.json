@@ -1,0 +1,17 @@
+{
+  "id": "order_start",
+  "label": "手配に着手する",
+  "object": "mfg_order",
+  "when": [
+    {
+      "attribute": "progress",
+      "equals": "未着手"
+    }
+  ],
+  "set": [
+    {
+      "attribute": "progress",
+      "value": "手配中"
+    }
+  ]
+}
