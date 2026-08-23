@@ -60,6 +60,17 @@ components/  shadcn/ui ベースのスキーマ駆動UI
 
 技術: Next.js(App Router) / TypeScript / Tailwind v4 + shadcn/ui / DuckDB / React Flow / Recharts / Zod。
 
+## データの置き場所とデプロイ
+
+業務データ（DuckDB）・ブランチ用 Git・バックアップは、プロジェクト外の永続領域に置く
+（既定は Windows `%LOCALAPPDATA%\fdemoc` / Linux `~/.local/share/fdemoc`、`FDEMOC_DATA_DIR` で変更可）。
+`/backups` 画面から世代バックアップの取得・復元ができる。
+
+- [データの永続化とバックアップ](knowledge/data-durability.md)
+- [Oracle Cloud + Cloudflare へのデプロイ](knowledge/deploy-oracle-cloudflare.md)
+
+`git` バイナリと永続ディスクが要るため、サーバーレス（Vercel 等）では動かない。
+
 ## 本番に向けて（無駄にしない設計）
 
 - データ層・ストレージ・認証はインターフェース越し（ポート&アダプタ）。DuckDB→DWH などは裏側差し替えで対応。

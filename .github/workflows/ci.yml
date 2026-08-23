@@ -15,7 +15,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run gen        # サンプル生成（取込マッピング検証に必要）
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test           # defs 参照整合性・マッピング検証を含む
