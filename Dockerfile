@@ -34,6 +34,9 @@ ENV NODE_ENV=production \
 
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+# standalone のトレースは DuckDB の JS までしか拾わず、実体の共有ライブラリ
+# （libduckdb.so）を取りこぼす。プラットフォーム別パッケージごと丸ごと入れる。
+COPY --from=deps /app/node_modules/@duckdb ./node_modules/@duckdb
 COPY --from=builder /app/public ./public
 # 初回起動時に /data/defs へ複製する種。以後は永続ボリューム側が正となる。
 COPY --from=builder /app/defs ./defs.seed
