@@ -247,6 +247,48 @@ async function assertUniqueSql(c: Conn, sql: string, keyColumn: string): Promise
 }
 
 /** VARCHAR 列のテーブルを作り、行を挿入する（取込・差し替えで共用）。 */
+/** SQL の文字列リテラル。 */
+const lit = (s: string) => `'${String(s).replace(/'/g, "''")}'`;
+
+/** テーブルの物理的な列の並び（Appender は名前ではなく順序で書く）。 */
+async function physicalColumns(c: Conn, table: string): Promise<string[]> {
+  const r = await c.run(`select name from pragma_table_info(${lit(table)})`);
+  return ((await r.getRowObjects()) as { name: unknown }[]).map((x) => String(x.name));
+}
+
+/**
+ * 行をまとめて書き込む（DuckDB の Appender）。
+ *
+ * 1 行ずつ INSERT すると 2 万行で 36 秒かかる。まとめれば 15ms で終わる。
+ * **行を書く処理は必ずこれを通すこと。** ループの中で run() を呼ぶと、
+ * 件数が増えた分だけそのまま遅くなる（1 行の追加に 200 秒かかっていた原因）。
+ *
+ * 値は列名で引き当てるので、呼び出し側が列順を気にしなくてよい
+ * （列順に依存して取り違えるのは、取り込みで実際に踏んだ失敗の型）。
+ */
+async function appendAll(
+  c: Conn,
+  table: string,
+  rows: Record<string, unknown>[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const names = await physicalColumns(c, table);
+  if (names.length === 0) return;
+  const ap = await c.createAppender(table);
+  try {
+    for (const row of rows) {
+      for (const n of names) {
+        const v = row[n];
+        ap.appendVarchar(v === undefined || v === null ? "" : String(v));
+      }
+      ap.endRow();
+    }
+    ap.flushSync();
+  } finally {
+    ap.closeSync();
+  }
+}
+
 async function writeTable(
   c: Conn,
   id: string,
@@ -257,17 +299,7 @@ async function writeTable(
   const names = columns.map((col) => col.name);
   await c.run(`drop table if exists ${qid(tbl)}`);
   await c.run(`create table ${qid(tbl)} (${names.map((n) => `${qid(n)} varchar`).join(", ")})`);
-  if (rows.length > 0 && names.length > 0) {
-    const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
-    const p = await c.prepare(`insert into ${qid(tbl)} values (${placeholders})`);
-    for (const row of rows) {
-      names.forEach((n, i) => {
-        const v = row[n];
-        p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
-      });
-      await p.run();
-    }
-  }
+  await appendAll(c, tbl, rows);
 }
 
 /** 取込データをスキーマ確定して登録（物理テーブル作成＋メタ記録）。取込元＝spec無し。 */
@@ -638,18 +670,7 @@ export async function appendRows(
     ];
     if (clash.length) throw new DuplicateKeyError(key, clash);
   }
-  const names = meta.columns.map((col) => col.name);
-  const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
-  const p = await c.prepare(
-    `insert into ${qid(tableOf(id))} (${names.map(qid).join(", ")}) values (${placeholders})`,
-  );
-  for (const row of rows) {
-    names.forEach((n, i) => {
-      const v = row[n];
-      p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
-    });
-    await p.run();
-  }
+  await appendAll(c, tableOf(id), rows);
   await recordChanges(
     id,
     meta.name,
@@ -760,20 +781,7 @@ export async function replaceGroup(
   del.bindVarchar(1, value);
   await del.run();
 
-  const names = meta.columns.map((col) => col.name);
-  if (rows.length) {
-    const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
-    const ins = await c.prepare(
-      `insert into ${qid(tableOf(id))} (${names.map(qid).join(", ")}) values (${placeholders})`,
-    );
-    for (const row of rows) {
-      names.forEach((n, i) => {
-        const v = row[n];
-        ins.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
-      });
-      await ins.run();
-    }
-  }
+  await appendAll(c, tableOf(id), rows);
 
   await recordChanges(id, meta.name, [
     ...before.map((b) => ({
@@ -852,45 +860,40 @@ export async function upsertRows(
     incoming.has(String(r[key] ?? "").trim()),
   );
 
-  // 既存の主キー値を取得
-  const existing = new Set<string>();
-  const r = await c.run(`select ${qid(key)} as k from ${qid(tbl)}`);
-  for (const row of (await r.getRowObjects()) as { k: unknown }[]) {
-    existing.add(String(row.k ?? ""));
-  }
-
+  // 新データを一時テーブルへまとめて入れ、主キーが一致する既存行を捨てて入れ直す。
+  // 1 行ずつ update/insert を撃つと件数に比例して遅くなる（2万行で 36 秒）。
+  const staging = `_upsert_${id}`;
+  await c.run(`drop table if exists ${qid(staging)}`);
+  await c.run(
+    `create temp table ${qid(staging)} (${names.map((n) => `${qid(n)} varchar`).join(", ")})`,
+  );
   let inserted = 0;
   let updated = 0;
+  try {
+    await appendAll(c, staging, rows);
 
-  for (const row of rows) {
-    const kv = String(row[key] ?? "").trim();
-    if (existing.has(kv)) {
-      // UPDATE
-      const sets = names.filter((n) => n !== key).map((n, i) => `${qid(n)}=$${i + 1}`);
-      if (sets.length > 0) {
-        const p = await c.prepare(
-          `update ${qid(tbl)} set ${sets.join(",")} where ${qid(key)}=$${names.length}`,
-        );
-        const nonKey = names.filter((n) => n !== key);
-        nonKey.forEach((n, i) => {
-          const v = row[n];
-          p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
-        });
-        p.bindVarchar(names.length, kv);
-        await p.run();
-      }
-      updated++;
-    } else {
-      // INSERT
-      const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
-      const p = await c.prepare(`insert into ${qid(tbl)} values (${placeholders})`);
-      names.forEach((n, i) => {
-        const v = row[n];
-        p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
-      });
-      await p.run();
-      inserted++;
-    }
+    // 入れ替え前に「既にある／新しく増える」を数える（呼び出し側へ返す件数）
+    const cnt = await c.run(
+      `select
+         count(*) filter (where t.${qid(key)} is not null) as upd,
+         count(*) filter (where t.${qid(key)} is null) as ins
+       from ${qid(staging)} s
+       left join ${qid(tbl)} t on trim(coalesce(t.${qid(key)}, '')) = trim(coalesce(s.${qid(key)}, ''))`,
+    );
+    const c0 = (await cnt.getRowObjects())[0] as { upd: unknown; ins: unknown };
+    updated = Number(c0?.upd ?? 0);
+    inserted = Number(c0?.ins ?? 0);
+
+    await c.run(
+      `delete from ${qid(tbl)} where trim(coalesce(${qid(key)}, '')) in
+         (select trim(coalesce(${qid(key)}, '')) from ${qid(staging)})`,
+    );
+    await c.run(
+      `insert into ${qid(tbl)} (${names.map(qid).join(", ")})
+       select ${names.map(qid).join(", ")} from ${qid(staging)}`,
+    );
+  } finally {
+    await c.run(`drop table if exists ${qid(staging)}`);
   }
 
   // メタの行数を更新

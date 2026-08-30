@@ -267,6 +267,98 @@ export async function deleteLinksFrom(
   await p.run();
 }
 
+/**
+ * インスタンスをまとめて書く。
+ *
+ * 1 件ずつ upsert すると、件数に比例してそのまま遅くなる（2万件で 36 秒。
+ * 仕訳を 1 行足すだけで 200 秒かかっていた原因がこれ）。一時テーブルへ
+ * Appender で流し込み、当たる行を消してから入れ直す＝ SQL 3 文で終わる。
+ *
+ * 属性のマージ（既存を残してマップ分だけ上書き）は呼び出し側の責任。
+ * ここは「渡された内容でその ID を置く」だけを行う。
+ */
+export async function upsertObjects(
+  type: string,
+  items: { id: string; attrs: Record<string, unknown> }[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const c = await db();
+  await c.run(`create or replace temp table _up_objects (type varchar, id varchar, attrs varchar)`);
+  try {
+    const ap = await c.createAppender("_up_objects");
+    try {
+      for (const it of items) {
+        ap.appendVarchar(type);
+        ap.appendVarchar(it.id);
+        ap.appendVarchar(JSON.stringify(it.attrs));
+        ap.endRow();
+      }
+      ap.flushSync();
+    } finally {
+      ap.closeSync();
+    }
+    await c.run(
+      `delete from objects o where exists
+         (select 1 from _up_objects u where u.type = o.type and u.id = o.id)`,
+    );
+    await c.run(`insert into objects select type, id, attrs from _up_objects`);
+  } finally {
+    await c.run(`drop table if exists _up_objects`);
+  }
+}
+
+/** 指定した元インスタンス群から出る、その名前のリンクをまとめて消す（洗い替えの前半）。 */
+export async function deleteLinksFromMany(
+  from_type: string,
+  from_ids: string[],
+  name: string,
+): Promise<void> {
+  if (from_ids.length === 0) return;
+  const c = await db();
+  await c.run(`create or replace temp table _del_links (id varchar)`);
+  try {
+    const ap = await c.createAppender("_del_links");
+    try {
+      for (const id of from_ids) {
+        ap.appendVarchar(id);
+        ap.endRow();
+      }
+      ap.flushSync();
+    } finally {
+      ap.closeSync();
+    }
+    const p = await c.prepare(
+      `delete from links where from_type = $1 and name = $2
+         and from_id in (select id from _del_links)`,
+    );
+    p.bindVarchar(1, from_type);
+    p.bindVarchar(2, name);
+    await p.run();
+  } finally {
+    await c.run(`drop table if exists _del_links`);
+  }
+}
+
+/** リンクをまとめて張る（洗い替えの後半）。 */
+export async function upsertLinks(links: StoredLink[]): Promise<void> {
+  if (links.length === 0) return;
+  const c = await db();
+  const ap = await c.createAppender("links");
+  try {
+    for (const l of links) {
+      ap.appendVarchar(l.from_type);
+      ap.appendVarchar(l.from_id);
+      ap.appendVarchar(l.name);
+      ap.appendVarchar(l.to_type);
+      ap.appendVarchar(l.to_id);
+      ap.endRow();
+    }
+    ap.flushSync();
+  } finally {
+    ap.closeSync();
+  }
+}
+
 export async function upsertLink(link: StoredLink): Promise<void> {
   const c = await db();
   const p = await c.prepare(
@@ -322,6 +414,21 @@ export async function getLinksFrom(
   );
   p.bindVarchar(1, type);
   p.bindVarchar(2, id);
+  const r = await p.run();
+  return (await r.getRowObjects()) as unknown as StoredLink[];
+}
+
+/** ある型から出る、その名前のリンクを全部返す（多数の起点をまとめて辿るため）。 */
+export async function getLinksByName(
+  from_type: string,
+  name: string,
+): Promise<StoredLink[]> {
+  const c = await db();
+  const p = await c.prepare(
+    "select * from links where from_type = $1 and name = $2",
+  );
+  p.bindVarchar(1, from_type);
+  p.bindVarchar(2, name);
   const r = await p.run();
   return (await r.getRowObjects()) as unknown as StoredLink[];
 }

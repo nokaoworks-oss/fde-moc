@@ -7,10 +7,12 @@ import {
 } from "@/lib/defs/loader";
 import {
   getObject,
-  upsertObject,
-  upsertLink,
-  deleteLinksFrom,
+  getObjects,
+  upsertObjects,
+  upsertLinks,
+  deleteLinksFromMany,
   deleteObjectsNotIn,
+  type StoredLink,
 } from "@/lib/ontology/store";
 import { getDataset } from "@/lib/datasets/store";
 import { applyRules } from "@/lib/rules/engine";
@@ -85,7 +87,15 @@ export async function runObjectify(
       throw new Error(`リンク「${lm.link}」が型 ${def.target} に未定義です（先に関係を追加してください）`);
 
   const attrTypeOf = new Map(objDef.attributes.map((a) => [a.name, a.type]));
+
+  // 既存インスタンスは 1 回だけ読む。1 行ごとに引き当てると、件数に比例して遅くなる
+  // （2万行のオブジェクト化に 105 秒かかっていた原因）。
+  const before = new Map((await getObjects(def.target)).map((o) => [o.id, o.attrs]));
+
   const created: string[] = [];
+  const toWrite: { id: string; attrs: Record<string, unknown> }[] = [];
+  const touchedIds: string[] = [];
+  const newLinks: StoredLink[] = [];
   let count = 0;
   for (const row of ds.rows) {
     const id = String(row[def.idColumn] ?? "").trim();
@@ -97,17 +107,17 @@ export async function runObjectify(
       if (v !== undefined) mapped[m.attribute] = v;
     }
     // マージupsert: マップ属性のみ上書きし、アプリ/手入力由来の属性を保持する
-    const existing = await getObject(def.target, id);
+    const existing = before.get(id);
     if (!existing) created.push(id);
-    await upsertObject(def.target, id, { ...existing?.attrs, ...mapped });
+    toWrite.push({ id, attrs: { ...existing, ...mapped } });
+    touchedIds.push(id);
 
     for (const lm of def.linkMap) {
       const link = linkOf.get(lm.link);
       if (!link) continue;
       const toId = String(row[lm.column] ?? "").trim();
-      await deleteLinksFrom(def.target, id, link.name); // 洗い替え（重複辺を作らない）
       if (toId)
-        await upsertLink({
+        newLinks.push({
           from_type: def.target,
           from_id: id,
           name: link.name,
@@ -117,6 +127,15 @@ export async function runObjectify(
     }
     count++;
   }
+
+  await upsertObjects(def.target, toWrite);
+  // リンクは洗い替え（重複辺を作らない）。名前ごとに一括で消してから一括で張る
+  for (const lm of def.linkMap) {
+    const link = linkOf.get(lm.link);
+    if (!link) continue;
+    await deleteLinksFromMany(def.target, touchedIds, link.name);
+  }
+  await upsertLinks(newLinks);
 
   // 洗い替え指定なら、元データから消えた行のインスタンスを削除する
   let removed = 0;
