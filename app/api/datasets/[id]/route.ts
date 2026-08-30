@@ -16,13 +16,12 @@ import { deletePipelineDef, loadRegistry } from "@/lib/defs/loader";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** データセットのメタ＋行を返す */
-export async function GET(
-  _req: Request,
-  ctx: { params: Promise<{ id: string }> },
-) {
+/** データセットのメタ＋行を返す（?limit= で件数指定。既定200・上限10万）。 */
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const ds = await getDataset(id);
+  const raw = Number(new URL(req.url).searchParams.get("limit"));
+  const limit = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 100_000) : 200;
+  const ds = await getDataset(id, limit);
   if (!ds) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json(ds);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Trash2, Loader2, Check, AlertTriangle } from "lucide-react";
+import { Plus, Trash2, Loader2, Check, AlertTriangle, Search, Save, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -12,6 +12,10 @@ import { Input } from "@/components/ui/input";
  *
  * 書き込み先はデータセット。登録するとパイプラインが連鎖再計算され、オントロジーと
  * 業務アプリまで自動で追随する。
+ *
+ * 登録だけでなく **訂正** もここで行う。既存の伝票を番号で呼び出し、明細の増減を
+ * 含めて差し替える／削除する。変更前後はすべて履歴に残る（lib/datasets/history.ts）。
+ * 締めた期間のものは呼び出せても保存できず、代わりに「反対仕訳を作る」を案内する。
  */
 
 export type FormField = {
@@ -61,6 +65,9 @@ export function EntryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  /** 呼び出し中の伝票番号。空なら新規入力。 */
+  const [editing, setEditing] = useState("");
+  const [lookup, setLookup] = useState("");
 
   const totals = useMemo(() => {
     if (!config.balance) return null;
@@ -90,12 +97,89 @@ export function EntryForm({
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [col]: v } : r)));
   }
 
+  /** 入力欄をまっさらに戻す（新規入力へ）。 */
+  function reset() {
+    setHeader(initialHeader());
+    setRows([blank(config.lines), blank(config.lines)]);
+    setEditing("");
+    setError("");
+  }
+
+  /** 既存の伝票を番号で呼び出して入力欄に載せる（訂正の起点）。 */
+  async function recall(no: string, invert = false) {
+    const target = no.trim();
+    if (!target) return;
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      const res = await fetch(`/api/datasets/${config.dataset}?limit=100000`);
+      const data = (await res.json()) as { rows?: Row[] };
+      const found = (data.rows ?? []).filter(
+        (r) => String(r[config.groupColumn] ?? "").trim() === target,
+      );
+      if (found.length === 0) {
+        setError(`${target} は見つかりませんでした`);
+        return;
+      }
+      const h = blank(config.header);
+      for (const f of config.header) h[f.column] = String(found[0][f.column] ?? "");
+      // 反対仕訳は「今日の日付」で立てる（締めた期は動かせないため）
+      if (invert) for (const f of config.header) if (f.input === "date") h[f.column] = today;
+      setHeader(h);
+      setRows(
+        found.map((r) => {
+          const line = blank(config.lines);
+          for (const f of config.lines) line[f.column] = String(r[f.column] ?? "");
+          // 赤伝: 貸借を入れ替えて打ち消す
+          if (invert && config.balance) {
+            const l = line[config.balance.left];
+            line[config.balance.left] = line[config.balance.right];
+            line[config.balance.right] = l;
+          }
+          return line;
+        }),
+      );
+      setEditing(invert ? "" : target);
+      if (invert) setSaved(`${target} の反対仕訳を用意しました。内容を確認して登録してください`);
+    } catch {
+      setError("呼び出しに失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 呼び出し中の伝票を削除する。 */
+  async function removeGroup() {
+    if (!editing) return;
+    if (!confirm(`${editing} を削除します。履歴には残ります。よろしいですか？`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/datasets/${config.dataset}/rows`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ column: config.groupColumn, value: editing, rows: [] }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "削除に失敗しました");
+        return;
+      }
+      setSaved(`${editing} を削除しました`);
+      reset();
+      onSaved?.();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit() {
     setBusy(true);
     setError("");
     setSaved("");
     try {
-      const no = nextGroupNo ?? `${config.groupPrefix ?? "V"}${Date.now().toString(36)}`;
+      const no = editing || nextGroupNo || `${config.groupPrefix ?? "V"}${Date.now().toString(36)}`;
       const payload = filled.map((r, i) => {
         const line = String(i + 1);
         const row: Row = { ...header, ...r, [config.groupColumn]: no, [config.idColumn]: `${no}-${line}` };
@@ -104,19 +188,25 @@ export function EntryForm({
         for (const f of config.lines) if (f.input === "number" && !String(row[f.column] ?? "").trim()) row[f.column] = "0";
         return row;
       });
-      const res = await fetch(`/api/datasets/${config.dataset}/rows`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: payload }),
-      });
+      // 訂正は「まとまりごと差し替え」。明細の増減も 1 操作として履歴に残る
+      const res = editing
+        ? await fetch(`/api/datasets/${config.dataset}/rows`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ column: config.groupColumn, value: editing, rows: payload }),
+          })
+        : await fetch(`/api/datasets/${config.dataset}/rows`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rows: payload }),
+          });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "登録に失敗しました");
+        setError(data.error ?? (editing ? "更新に失敗しました" : "登録に失敗しました"));
         return;
       }
-      setSaved(`${no} を登録しました（${payload.length}明細）`);
-      setHeader(initialHeader());
-      setRows([blank(config.lines), blank(config.lines)]);
+      setSaved(`${no} を${editing ? "更新" : "登録"}しました（${payload.length}明細）`);
+      reset();
       onSaved?.();
     } catch {
       setError("登録に失敗しました");
@@ -153,12 +243,43 @@ export function EntryForm({
 
   return (
     <div className="space-y-2">
+      {/* 呼び出し: 既存を訂正する起点。番号で引き当てる */}
+      <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
+        <Search className="size-3.5 text-muted-foreground shrink-0" />
+        <Input
+          value={lookup}
+          onChange={(e) => setLookup(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") recall(lookup);
+          }}
+          placeholder={`${config.groupColumn} を入力して呼び出す`}
+          className="h-7 w-52 text-xs"
+        />
+        <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy || !lookup.trim()} onClick={() => recall(lookup)}>
+          呼び出す
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy || !lookup.trim()} onClick={() => recall(lookup, true)} title="貸借を入れ替えた打ち消しの伝票を用意します">
+          <Undo2 className="size-3.5" /> 反対仕訳を作る
+        </Button>
+        {editing && (
+          <span className="ml-auto inline-flex items-center gap-2 text-xs">
+            <span className="text-primary font-medium">{editing} を訂正中</span>
+            <button onClick={reset} className="text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5">
+              <X className="size-3.5" /> やめる
+            </button>
+          </span>
+        )}
+      </div>
+
       {/* 伝票ヘッダ */}
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-0.5">
           <span className="text-[10px] text-muted-foreground">{config.groupColumn}</span>
-          <div className="h-8 rounded-md border bg-muted/40 px-2 flex items-center text-xs tabular-nums">
-            {nextGroupNo ?? "自動採番"}
+          <div className={
+            "h-8 rounded-md border px-2 flex items-center text-xs tabular-nums " +
+            (editing ? "border-primary bg-primary/10 font-medium" : "bg-muted/40")
+          }>
+            {editing || nextGroupNo || "自動採番"}
           </div>
         </div>
         {config.header.map((f) => (
@@ -231,10 +352,22 @@ export function EntryForm({
       {error && <p className="text-xs text-destructive">{error}</p>}
       {saved && <p className="text-xs text-primary inline-flex items-center gap-1"><Check className="size-3.5" />{saved}</p>}
 
-      <Button size="sm" onClick={submit} disabled={!canSave}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-        登録
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={submit} disabled={!canSave}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : editing ? <Save className="size-4" /> : <Plus className="size-4" />}
+          {editing ? "更新" : "登録"}
+        </Button>
+        {editing && (
+          <Button size="sm" variant="outline" onClick={removeGroup} disabled={busy}>
+            <Trash2 className="size-4" /> この{config.groupColumn}を削除
+          </Button>
+        )}
+        {editing && (
+          <span className="text-xs text-muted-foreground">
+            変更前の内容は履歴に残ります
+          </span>
+        )}
+      </div>
     </div>
   );
 }

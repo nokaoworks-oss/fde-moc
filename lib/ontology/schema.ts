@@ -378,7 +378,7 @@ export type TileMeasure = z.infer<typeof tileMeasure>;
 /** ウィジェット単位の絞り込み（同じオントロジー型から B/S と P/L を切り出す等）。 */
 export const tileFilter = z.object({
   attribute: z.string().min(1),
-  op: z.enum(["eq", "ne", "contains", "gt", "lt"]).default("eq"),
+  op: z.enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte"]).default("eq"),
   value: z.string(),
 });
 export type TileFilter = z.infer<typeof tileFilter>;

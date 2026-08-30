@@ -43,6 +43,16 @@ const num = (v: unknown): number => {
 };
 
 /** 絞り込み条件を1件のオブジェクトに適用する。 */
+/** 大小比較。両方が数値なら数値で、そうでなければ文字列で比べる。 */
+function cmp(a: unknown, b: string): number {
+  const na = Number(String(a ?? "").replace(/,/g, ""));
+  const nb = Number(String(b).replace(/,/g, ""));
+  if (String(a ?? "").trim() !== "" && b.trim() !== "" && Number.isFinite(na) && Number.isFinite(nb))
+    return na === nb ? 0 : na < nb ? -1 : 1;
+  const sa = String(a ?? "");
+  return sa === b ? 0 : sa < b ? -1 : 1;
+}
+
 function matches(attrs: Record<string, unknown>, filters: TileFilter[]): boolean {
   return filters.every((f) => {
     const raw = attrs[f.attribute];
@@ -50,8 +60,12 @@ function matches(attrs: Record<string, unknown>, filters: TileFilter[]): boolean
     switch (f.op) {
       case "ne": return s !== f.value;
       case "contains": return s.includes(f.value);
-      case "gt": return num(raw) > num(f.value);
-      case "lt": return num(raw) < num(f.value);
+      // 数値として読めるなら数値で、読めないなら文字列で比べる。
+      // 日付（2026-08-31）は文字列比較で正しく前後関係が出るので、期間の絞り込みに使える。
+      case "gt": return cmp(raw, f.value) > 0;
+      case "lt": return cmp(raw, f.value) < 0;
+      case "gte": return cmp(raw, f.value) >= 0;
+      case "lte": return cmp(raw, f.value) <= 0;
       default: return s === f.value;
     }
   });
