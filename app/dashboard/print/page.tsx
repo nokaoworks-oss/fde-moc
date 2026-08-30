@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { computeDashboard } from "@/lib/dashboard/compute";
+import { loadRegistry } from "@/lib/defs/loader";
 import { ReportView } from "@/components/report-view";
 
 export const runtime = "nodejs";
@@ -22,6 +23,7 @@ export default async function ReportPage({
   for (const [k, v] of Object.entries(sp))
     if (k.startsWith("p_") && typeof v === "string") chosen[k.slice(2)] = v;
   const dash = await computeDashboard(id, chosen);
+  const print = (await loadRegistry()).printSettings;
   const subtitle = dash.params.map((p) => `${p.label}: ${p.value}`).join("　");
   const printedAt = new Date().toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });
 
@@ -32,7 +34,16 @@ export default async function ReportPage({
           <ChevronLeft className="size-4" /> ワークショップへ戻る
         </Link>
       </div>
-      <ReportView title={dash.title} subtitle={subtitle} tiles={dash.tiles} printedAt={printedAt} />
+      <ReportView
+        title={dash.title}
+        subtitle={subtitle}
+        tiles={dash.tiles}
+        printedAt={printedAt}
+        organization={print.organization}
+        note={print.note}
+        dashboardId={dash.id}
+        params={chosen}
+      />
     </div>
   );
 }

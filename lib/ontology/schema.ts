@@ -688,6 +688,17 @@ export const editLockDef = z.object({
 });
 export type EditLockDef = z.infer<typeof editLockDef>;
 
+/**
+ * 帳票の共通見出し。帳簿には「どの組織の、いつの帳簿か」が要る。
+ * 業務非依存なので、会計に限らずどの帳票にも同じものが載る。
+ */
+export const printSettingsDef = z.object({
+  id: z.literal("print"),
+  organization: z.string().default(""), // 発行元（法人名・団体名）
+  note: z.string().default(""), // 欄外の注記
+});
+export type PrintSettingsDef = z.infer<typeof printSettingsDef>;
+
 export type OntologyRegistry = {
   objects: ObjectDef[];
   pipelines: PipelineDef[];
@@ -701,6 +712,7 @@ export type OntologyRegistry = {
   documents: DocumentDef[];
   lineageViews: LineageViewDef[];
   editLocks: EditLockDef[];
+  printSettings: PrintSettingsDef;
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

@@ -21,6 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { MaterializePanel } from "@/components/materialize-panel";
 import { LockPanel } from "@/components/lock-panel";
+import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardContent } from "@/components/ui/card";
 import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
@@ -453,12 +454,15 @@ export function DatasetsView() {
                     — {detail.meta.columns.length}列 / {detail.meta.rowCount}行
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Key className="size-3.5 text-primary" />
-                  主キー:
-                  <span className="font-medium text-foreground">
-                    {detail.meta.keyColumn ?? detail.meta.columns[0]?.name}
-                  </span>
+                <div className="flex items-center gap-3">
+                  <ExportButtons target={{ dataset: detail.meta.id }} formats={["csv", "xlsx"]} />
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Key className="size-3.5 text-primary" />
+                    主キー:
+                    <span className="font-medium text-foreground">
+                      {detail.meta.keyColumn ?? detail.meta.columns[0]?.name}
+                    </span>
+                  </div>
                 </div>
               </div>
 

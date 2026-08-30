@@ -3,6 +3,8 @@
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StaleBanner } from "@/components/stale-banner";
+import { PrintSettings } from "@/components/print-settings";
+import { ExportButtons } from "@/components/export-buttons";
 
 /**
  * 業務アプリを「帳票」として出力する汎用ビュー（決算報告書・試算表・元帳などに共通）。
@@ -36,11 +38,21 @@ export function ReportView({
   subtitle,
   tiles,
   printedAt,
+  organization,
+  note,
+  dashboardId,
+  params,
 }: {
   title: string;
   subtitle?: string;
   tiles: Tile[];
   printedAt: string;
+  /** 発行元（法人名）。帳簿は「どの組織の帳簿か」が分からないと成立しない。 */
+  organization?: string;
+  note?: string;
+  /** 書き出し導線に使う（同じ内容を CSV/Excel/Markdown でも出せるように）。 */
+  dashboardId?: string;
+  params?: Record<string, string>;
 }) {
   const stats = tiles.filter((t) => t.viz === "stat");
   const rest = tiles.filter((t) => t.viz !== "stat" && t.viz !== "form");
@@ -51,8 +63,12 @@ export function ReportView({
         <Button size="sm" onClick={() => window.print()}>
           <Printer className="size-4" /> 印刷 / PDF保存
         </Button>
+        <PrintSettings organization={organization ?? ""} />
+        {dashboardId && (
+          <ExportButtons target={{ dashboard: dashboardId, params: params }} className="ml-1" />
+        )}
         <span className="text-xs text-muted-foreground">
-          ブラウザの印刷ダイアログで「PDFとして保存」を選ぶと帳票ファイルになります
+          印刷ダイアログで「PDFとして保存」を選ぶとPDFになります
         </span>
       </div>
 
@@ -63,6 +79,7 @@ export function ReportView({
 
       <div id="print-doc" className="rounded-lg border bg-white p-8 text-black">
         <div className="border-b-2 border-black pb-2 mb-5">
+          {organization && <div className="text-sm font-medium">{organization}</div>}
           <h1 className="text-xl font-bold tracking-wide">{title}</h1>
           {subtitle && <div className="text-sm mt-0.5">{subtitle}</div>}
           <div className="text-[11px] mt-1">出力日: {printedAt}</div>
@@ -87,7 +104,7 @@ export function ReportView({
 
             {t.viz === "table" ? (
               <table className="w-full text-[11px] border-collapse">
-                <thead>
+                <thead className="table-header-group">
                   <tr className="bg-gray-100">
                     {(t.cols ?? []).map((c) => (
                       <th
@@ -155,6 +172,7 @@ export function ReportView({
             )}
           </section>
         ))}
+        {note && <div className="text-[11px] mt-6 pt-2 border-t border-gray-300">{note}</div>}
       </div>
     </div>
   );

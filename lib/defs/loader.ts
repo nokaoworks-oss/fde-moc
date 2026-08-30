@@ -14,6 +14,7 @@ import {
   documentDef,
   lineageViewDef,
   editLockDef,
+  printSettingsDef,
   type ObjectDef,
   type PipelineDef,
   type ActionDef,
@@ -77,7 +78,7 @@ async function removeDef(sub: string, file: string, message: string): Promise<vo
 }
 
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks] =
+  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks, settings] =
     await Promise.all([
       readJsonDir("objects"),
       readJsonDir("pipelines"),
@@ -91,6 +92,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
       readJsonDir("documents"),
       readJsonDir("lineage"),
       readJsonDir("locks"),
+      readJsonDir("settings"),
     ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
@@ -105,6 +107,10 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     documents: docs.map((d) => documentDef.parse(d)),
     lineageViews: lineages.map((l) => lineageViewDef.parse(l)),
     editLocks: locks.map((l) => editLockDef.parse(l)),
+    // 未設定でも既定値で通す（帳票が出せなくなるより空欄で出るほうがよい）
+    printSettings: printSettingsDef.parse(
+      settings.find((x) => (x as { id?: string }).id === "print") ?? { id: "print" },
+    ),
   };
 }
 
@@ -179,6 +185,15 @@ export async function setEditLock(input: {
   }
   const validated = editLockDef.parse({ ...input, id });
   await writeDef("locks", `${id}.json`, validated, `締めを設定: ${input.label} ${input.until} まで`);
+}
+
+/** 帳票の共通見出し（発行元・注記）を保存する。 */
+export async function setPrintSettings(input: {
+  organization: string;
+  note?: string;
+}): Promise<void> {
+  const validated = printSettingsDef.parse({ id: "print", ...input });
+  await writeDef("settings", "print.json", validated, "帳票の見出しを更新");
 }
 
 export async function deleteDashboard(id: string): Promise<void> {

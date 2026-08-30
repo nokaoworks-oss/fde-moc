@@ -141,6 +141,16 @@
 }
 /* 帳票印刷: モーダル(#print-doc)だけを印刷し、他は隠す */
 @media print {
+  /* 用紙・余白とページ番号。帳簿は綴じて保存するので下部にページを振る */
+  @page {
+    size: A4;
+    margin: 16mm 14mm 18mm;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font-size: 9pt;
+    }
+  }
+
   body * {
     visibility: hidden;
   }
@@ -153,5 +163,23 @@
     inset: 0;
     border: none;
     box-shadow: none;
+    padding: 0;
+  }
+
+  /* 表がページをまたぐとき、各ページで見出し行を繰り返す（どの列か分からなくなるのを防ぐ） */
+  #print-doc thead {
+    display: table-header-group;
+  }
+  #print-doc tr,
+  #print-doc h2 {
+    break-inside: avoid;
+  }
+  /* 見出しだけがページ末尾に取り残されないようにする */
+  #print-doc h2 {
+    break-after: avoid;
+  }
+  /* 総勘定元帳のように「1区分＝1ページ」で綴じたい表のための目印 */
+  #print-doc .page-break {
+    break-before: page;
   }
 }

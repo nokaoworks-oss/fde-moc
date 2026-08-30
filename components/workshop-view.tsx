@@ -13,6 +13,7 @@ import {
   Printer,
 } from "lucide-react";
 import { StaleBanner } from "@/components/stale-banner";
+import { ExportButtons } from "@/components/export-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -395,6 +396,10 @@ export function WorkshopView() {
               >
                 <Printer className="size-4" /> 帳票
               </a>
+              <ExportButtons
+                target={{ dashboard: appId, params: paramValues }}
+                className="rounded-md border px-1.5 h-8"
+              />
               <Button size="sm" variant="ghost" onClick={removeApp} title="このアプリを削除">
                 <Trash2 className="size-4" />
               </Button>
