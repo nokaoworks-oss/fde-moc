@@ -15,6 +15,7 @@ import {
   lineageViewDef,
   editLockDef,
   printSettingsDef,
+  checkDef,
   type ObjectDef,
   type PipelineDef,
   type ActionDef,
@@ -24,6 +25,7 @@ import {
   type LineageViewDef,
   type DashboardDef,
   type OntologyRegistry,
+  type CheckDef,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
 import { defsDir, commitDefs } from "@/lib/branches/git";
@@ -78,7 +80,7 @@ async function removeDef(sub: string, file: string, message: string): Promise<vo
 }
 
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks, settings] =
+  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks, settings, checks] =
     await Promise.all([
       readJsonDir("objects"),
       readJsonDir("pipelines"),
@@ -93,6 +95,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
       readJsonDir("lineage"),
       readJsonDir("locks"),
       readJsonDir("settings"),
+      readJsonDir("checks"),
     ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
@@ -111,6 +114,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     printSettings: printSettingsDef.parse(
       settings.find((x) => (x as { id?: string }).id === "print") ?? { id: "print" },
     ),
+    checks: checks.map((c) => checkDef.parse(c)),
   };
 }
 
@@ -223,6 +227,18 @@ export async function deleteObjectDef(
   if (unique.length) return { ok: false, references: unique };
   await removeDef("objects", `${type}.json`, `オブジェクト型を削除: ${type}`);
   return { ok: true, references: [] };
+}
+
+/** 検証ルールを保存する。 */
+export async function setCheck(input: unknown): Promise<CheckDef> {
+  const validated = checkDef.parse(input);
+  await writeDef("checks", `${validated.id}.json`, validated, `検証ルールを保存: ${validated.label}`);
+  return validated;
+}
+
+/** 検証ルールを削除する。 */
+export async function deleteCheck(id: string): Promise<void> {
+  await removeDef("checks", `${id}.json`, `検証ルールを削除: ${id}`);
 }
 
 export async function deleteDashboard(id: string): Promise<void> {

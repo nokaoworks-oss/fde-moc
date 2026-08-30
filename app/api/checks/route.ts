@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { checkDef } from "@/lib/ontology/schema";
+import { loadRegistry, setCheck, deleteCheck } from "@/lib/defs/loader";
+import { runChecks } from "@/lib/checks/engine";
+import { withValidation } from "@/lib/api/with-validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** 検証ルールと、その結果（当てはまったインスタンス）。 */
+export async function GET() {
+  const reg = await loadRegistry();
+  return NextResponse.json({ checks: reg.checks, hits: await runChecks(reg) });
+}
+
+/** ルールの追加・更新。 */
+export const POST = withValidation(checkDef, async (data) => {
+  return NextResponse.json({ ok: true, check: await setCheck(data) });
+});
+
+/** ルールの削除（?id=）。 */
+export async function DELETE(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  await deleteCheck(id);
+  return NextResponse.json({ ok: true });
+}

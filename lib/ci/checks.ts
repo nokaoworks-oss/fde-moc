@@ -7,6 +7,7 @@ import { listDatasets } from "@/lib/datasets/store";
 import { referencedIds } from "@/lib/datasets/transform";
 import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
 import { materializeStatuses } from "@/lib/datasets/materialize";
+import { runChecks as runDataChecks } from "@/lib/checks/engine";
 
 /**
  * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
@@ -323,6 +324,27 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
         ? `${mIssues.length}件の食い違い`
         : `${mats.length}件の確定すべて一致`,
     issues: mIssues.length ? mIssues : undefined,
+  });
+
+  // データの妥当性（defs/checks の宣言）。構造は正しくても中身が疑わしいことがある。
+  // 自動では直さないので、ここは失敗にせず「確認してほしい件数」として出す。
+  const dataHits = await runDataChecks(reg);
+  const errors = dataHits.filter((h) => h.severity === "error");
+  results.push({
+    name: "データの妥当性",
+    ok: errors.length === 0,
+    detail: reg.checks.length === 0
+      ? "検証ルール未設定"
+      : dataHits.length === 0
+        ? `${reg.checks.length}件のルールすべて問題なし`
+        : `${dataHits.reduce((a, h) => a + h.count, 0)}件が要確認`,
+    issues: dataHits.length
+      ? dataHits.map((h) => ({
+          message: `${h.label}: ${h.objectLabel} ${h.count}件`,
+          cause: h.message,
+          fix: h.hint ?? "内容を確認し、必要なら訂正してください（自動では直しません）",
+        }))
+      : undefined,
   });
 
   const vIssues = await checkVisionSamples(reg);

@@ -2,7 +2,7 @@
 
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { StaleBanner } from "@/components/stale-banner";
+import { DataWarnings } from "@/components/data-warnings";
 import { PrintSettings } from "@/components/print-settings";
 import { ExportButtons } from "@/components/export-buttons";
 
@@ -74,7 +74,7 @@ export function ReportView({
 
       {/* 古い数字のまま決算書を配るのが最悪なので、印刷面にも残す（print:hidden にしない） */}
       <div className="mb-3 empty:mb-0">
-        <StaleBanner />
+        <DataWarnings />
       </div>
 
       <div id="print-doc" className="rounded-lg border bg-white p-8 text-black">

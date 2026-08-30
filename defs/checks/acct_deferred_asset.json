@@ -1,0 +1,20 @@
+{
+  "id": "acct_deferred_asset",
+  "label": "繰延資産が未償却の可能性",
+  "object": "acct_account",
+  "when": [
+    {
+      "attribute": "sub_category",
+      "op": "eq",
+      "value": "繰延資産"
+    },
+    {
+      "attribute": "balance",
+      "op": "gt",
+      "value": "0"
+    }
+  ],
+  "severity": "warn",
+  "message": "繰延資産（創立費・開業費など）に残高があります。当期の償却が必要かどうか確認してください。",
+  "hint": "任意償却か均等償却かは税理士に確認してください。"
+}

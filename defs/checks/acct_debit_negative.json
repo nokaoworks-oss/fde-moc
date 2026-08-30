@@ -1,0 +1,20 @@
+{
+  "id": "acct_debit_negative",
+  "label": "借方科目が貸方残高",
+  "object": "acct_account",
+  "when": [
+    {
+      "attribute": "dc",
+      "op": "eq",
+      "value": "借方"
+    },
+    {
+      "attribute": "balance",
+      "op": "lt",
+      "value": "0"
+    }
+  ],
+  "severity": "warn",
+  "message": "借方の科目ですが残高が貸方に立っています。相手科目の選び方が実態と合っているか確認してください。",
+  "hint": "例: 役員が立て替えた費用は「立替金（資産）」ではなく未払金や役員借入金（負債）が実態に近いことがあります。"
+}

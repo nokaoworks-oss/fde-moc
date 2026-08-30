@@ -1,0 +1,15 @@
+{
+  "id": "acct_unbalanced",
+  "label": "貸借が一致しない伝票",
+  "object": "acct_voucher",
+  "when": [
+    {
+      "attribute": "balanced",
+      "op": "eq",
+      "value": "不一致"
+    }
+  ],
+  "severity": "error",
+  "message": "借方合計と貸方合計が一致していません。この伝票を含む集計はすべて信用できません。",
+  "hint": "仕訳入力アプリで伝票番号を呼び出して訂正してください。"
+}

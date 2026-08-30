@@ -1,0 +1,14 @@
+{
+  "id": "acct_no_description",
+  "label": "摘要が空の仕訳",
+  "object": "acct_journal",
+  "when": [
+    {
+      "attribute": "description",
+      "op": "empty",
+      "value": ""
+    }
+  ],
+  "severity": "warn",
+  "message": "摘要が入っていません。後から取引内容を確認できなくなります。"
+}

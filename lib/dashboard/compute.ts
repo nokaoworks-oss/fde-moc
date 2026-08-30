@@ -10,6 +10,7 @@ import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
 import { getObjects, type StoredObject } from "@/lib/ontology/store";
 import { getDataset } from "@/lib/datasets/store";
+import { matchesAll } from "@/lib/ontology/filter";
 
 /**
  * ワークショップのウィジェットを実データで計算する（server専用）。
@@ -43,32 +44,9 @@ const num = (v: unknown): number => {
 };
 
 /** 絞り込み条件を1件のオブジェクトに適用する。 */
-/** 大小比較。両方が数値なら数値で、そうでなければ文字列で比べる。 */
-function cmp(a: unknown, b: string): number {
-  const na = Number(String(a ?? "").replace(/,/g, ""));
-  const nb = Number(String(b).replace(/,/g, ""));
-  if (String(a ?? "").trim() !== "" && b.trim() !== "" && Number.isFinite(na) && Number.isFinite(nb))
-    return na === nb ? 0 : na < nb ? -1 : 1;
-  const sa = String(a ?? "");
-  return sa === b ? 0 : sa < b ? -1 : 1;
-}
-
+/** ウィジェットの絞り込み。比較の意味は検証ルールと共通（lib/ontology/filter.ts）。 */
 function matches(attrs: Record<string, unknown>, filters: TileFilter[]): boolean {
-  return filters.every((f) => {
-    const raw = attrs[f.attribute];
-    const s = String(raw ?? "");
-    switch (f.op) {
-      case "ne": return s !== f.value;
-      case "contains": return s.includes(f.value);
-      // 数値として読めるなら数値で、読めないなら文字列で比べる。
-      // 日付（2026-08-31）は文字列比較で正しく前後関係が出るので、期間の絞り込みに使える。
-      case "gt": return cmp(raw, f.value) > 0;
-      case "lt": return cmp(raw, f.value) < 0;
-      case "gte": return cmp(raw, f.value) >= 0;
-      case "lte": return cmp(raw, f.value) <= 0;
-      default: return s === f.value;
-    }
-  });
+  return matchesAll(attrs, filters);
 }
 
 /** 集計値を出す。count は件数、それ以外は指定属性の数値集計。 */

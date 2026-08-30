@@ -699,6 +699,38 @@ export const printSettingsDef = z.object({
 });
 export type PrintSettingsDef = z.infer<typeof printSettingsDef>;
 
+/**
+ * データの妥当性検証ルール。
+ *
+ * 取り込んだ値・入力された値そのものが妥当かを疑うための宣言。
+ * 「貸借が一致するか」のような構造の検証は既にエンジンが持っているが、
+ * 「借方科目なのに残高が貸方に立っている」のような **内容の妥当性** は
+ * 業務ごとに違うので定義で足す（会計の知識をコードに入れない）。
+ *
+ * 見つけても自動では直さない。直すかどうかは人が決める ――
+ * システムが勝手に辻褄を合わせると、今度はシステムを信じすぎることになる。
+ */
+export const checkCondition = z.object({
+  attribute: z.string().min(1),
+  op: z
+    .enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte", "empty", "notEmpty"])
+    .default("eq"),
+  value: z.string().default(""),
+  /** value の代わりに別の属性と比べる（納期 < 受注日 のような属性間の整合性）。 */
+  valueAttribute: z.string().optional(),
+});
+
+export const checkDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  object: z.string().min(1), // 対象オブジェクト type
+  when: z.array(checkCondition).min(1), // 全部に当てはまるものを「疑わしい」とする
+  severity: z.enum(["warn", "error"]).default("warn"),
+  message: z.string().min(1), // 何がおかしいと考えられるか
+  hint: z.string().optional(), // 確認・対処の手がかり
+});
+export type CheckDef = z.infer<typeof checkDef>;
+
 export type OntologyRegistry = {
   objects: ObjectDef[];
   pipelines: PipelineDef[];
@@ -713,6 +745,7 @@ export type OntologyRegistry = {
   lineageViews: LineageViewDef[];
   editLocks: EditLockDef[];
   printSettings: PrintSettingsDef;
+  checks: CheckDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

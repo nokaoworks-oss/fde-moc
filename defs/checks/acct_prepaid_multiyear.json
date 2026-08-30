@@ -1,0 +1,19 @@
+{
+  "id": "acct_prepaid_multiyear",
+  "label": "期間の記載がある前払費用",
+  "object": "acct_journal",
+  "when": [
+    {
+      "attribute": "account_name",
+      "op": "eq",
+      "value": "前払費用"
+    },
+    {
+      "attribute": "description",
+      "op": "contains",
+      "value": "～"
+    }
+  ],
+  "severity": "warn",
+  "message": "摘要に期間が書かれた前払費用です。複数年にまたがる場合、当期分と翌期以降分の按分が必要なことがあります。"
+}

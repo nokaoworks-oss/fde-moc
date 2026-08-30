@@ -1,0 +1,19 @@
+{
+  "id": "acct_credit_negative",
+  "label": "貸方科目が借方残高",
+  "object": "acct_account",
+  "when": [
+    {
+      "attribute": "dc",
+      "op": "eq",
+      "value": "貸方"
+    },
+    {
+      "attribute": "balance",
+      "op": "lt",
+      "value": "0"
+    }
+  ],
+  "severity": "warn",
+  "message": "貸方の科目ですが残高が借方に立っています。計上の向きが逆になっていないか確認してください。"
+}

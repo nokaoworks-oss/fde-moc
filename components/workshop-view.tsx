@@ -14,7 +14,7 @@ import {
   Eye,
   Pencil,
 } from "lucide-react";
-import { StaleBanner } from "@/components/stale-banner";
+import { DataWarnings } from "@/components/data-warnings";
 import { ExportButtons } from "@/components/export-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -382,7 +382,7 @@ export function WorkshopView() {
 
       {/* 確定済みの数字が古い＝この画面の集計が信用できない状態。記帳する人の目に入る場所に出す */}
       <div className="pb-2 empty:pb-0">
-        <StaleBanner />
+        <DataWarnings />
       </div>
 
       {params.length > 0 && (
