@@ -13,6 +13,7 @@ import {
   contourDef,
   documentDef,
   lineageViewDef,
+  editLockDef,
   type ObjectDef,
   type PipelineDef,
   type ActionDef,
@@ -76,7 +77,7 @@ async function removeDef(sub: string, file: string, message: string): Promise<vo
 }
 
 export async function loadRegistry(): Promise<OntologyRegistry> {
-  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages] =
+  const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks] =
     await Promise.all([
       readJsonDir("objects"),
       readJsonDir("pipelines"),
@@ -89,6 +90,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
       readJsonDir("contours"),
       readJsonDir("documents"),
       readJsonDir("lineage"),
+      readJsonDir("locks"),
     ]);
   return {
     objects: objs.map((o) => objectDef.parse(o)),
@@ -102,6 +104,7 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     contours: contours.map((c) => contourDef.parse(c)),
     documents: docs.map((d) => documentDef.parse(d)),
     lineageViews: lineages.map((l) => lineageViewDef.parse(l)),
+    editLocks: locks.map((l) => editLockDef.parse(l)),
   };
 }
 
@@ -158,6 +161,26 @@ export async function setDashboard(input: {
 }
 
 /** 業務アプリを削除する。 */
+/**
+ * 編集ロック（締め）の設定。データセット 1 つにつき 1 件。
+ * until を空にすると締めを解除する（ロック定義ごと消す）。
+ */
+export async function setEditLock(input: {
+  dataset: string;
+  label: string;
+  column: string;
+  until: string;
+  reason?: string;
+}): Promise<void> {
+  const id = `lock_${input.dataset}`;
+  if (!input.until.trim()) {
+    await removeDef("locks", `${id}.json`, `締めを解除: ${input.label}`);
+    return;
+  }
+  const validated = editLockDef.parse({ ...input, id });
+  await writeDef("locks", `${id}.json`, validated, `締めを設定: ${input.label} ${input.until} まで`);
+}
+
 export async function deleteDashboard(id: string): Promise<void> {
   await removeDef("dashboards", `${id}.json`, `業務アプリ ${id} を削除`);
 }

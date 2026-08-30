@@ -670,6 +670,24 @@ export const lineageViewDef = z.object({
 export type LineageViewDef = z.infer<typeof lineageViewDef>;
 
 /** ロード済み・検証済みの全定義レジストリ（唯一の真実のメモリ表現） */
+/**
+ * 編集ロック（締め）。指定列の値が `until` 以下の行は追加・訂正・削除できない。
+ *
+ * 会計の月次・年次の締めが典型（entry_date が締め日以下なら動かせない）だが、
+ * 業務非依存: 確定した期間やスナップショット済みの範囲を守るのに使う。
+ * 締めた期を直したいときは、開いている期間に反対仕訳（赤伝）を立てる ――
+ * 「一度締めた数字は動かさない」という原則をシステム側で担保する。
+ */
+export const editLockDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  dataset: z.string().min(1), // 対象の取込元データセットID
+  column: z.string().min(1), // 判定に使う列（会計なら計上日）
+  until: z.string().min(1), // この値以下は編集不可（文字列比較。ISO日付・期番号など）
+  reason: z.string().optional(),
+});
+export type EditLockDef = z.infer<typeof editLockDef>;
+
 export type OntologyRegistry = {
   objects: ObjectDef[];
   pipelines: PipelineDef[];
@@ -682,6 +700,7 @@ export type OntologyRegistry = {
   contours: ContourDef[];
   documents: DocumentDef[];
   lineageViews: LineageViewDef[];
+  editLocks: EditLockDef[];
 };
 
 /** type → ObjectDef の索引を作る小ヘルパ（UI/ストア共通で使用） */

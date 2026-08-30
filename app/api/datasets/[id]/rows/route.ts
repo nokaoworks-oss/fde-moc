@@ -10,6 +10,19 @@ import {
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { updateRow, replaceGroup } from "@/lib/datasets/store";
 import { withValidation } from "@/lib/api/with-validation";
+import { loadRegistry } from "@/lib/defs/loader";
+import { lockFor, lockedRows, lockMessage } from "@/lib/datasets/locks";
+import { getDataset } from "@/lib/datasets/store";
+
+/** 締めた期間を守る。触れる行が 1 つでもロック内なら操作ごと拒否する。 */
+async function rejectIfLocked(
+  datasetId: string,
+  rows: (Record<string, unknown> | null | undefined)[],
+): Promise<NextResponse | null> {
+  const lock = lockFor(await loadRegistry(), datasetId);
+  if (!lock || lockedRows(lock, rows).length === 0) return null;
+  return NextResponse.json({ error: lockMessage(lock), locked: true }, { status: 409 });
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +63,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
     }
 
+    const denied = await rejectIfLocked(id, data.rows);
+    if (denied) return denied;
+
     try {
       const updated = await appendRows(id, data.rows);
       const recomputed = await recomputeDataset(id); // 下流の派生も主キー検証される
@@ -75,6 +91,10 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   const rowid = Number(new URL(req.url).searchParams.get("rowid"));
   if (!Number.isFinite(rowid))
     return NextResponse.json({ error: "rowid required" }, { status: 400 });
+
+  const target = (await getDataset(id, 100_000))?.rows.find((x) => x.__rowid === rowid);
+  const denied = await rejectIfLocked(id, [target]);
+  if (denied) return denied;
 
   await deleteRow(id, rowid);
   const recomputed = await recomputeDataset(id);
@@ -102,11 +122,20 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   try {
     if (typeof body.rowid === "number" && body.values) {
+      const current = (await getDataset(id, 100_000))?.rows.find((x) => x.__rowid === body.rowid);
+      const denied = await rejectIfLocked(id, [current, { ...current, ...body.values }]);
+      if (denied) return denied;
       const r = await updateRow(id, body.rowid, body.values);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({ ok: true, recomputed: await recomputeDataset(id) });
     }
     if (body.column && body.value !== undefined && Array.isArray(body.rows)) {
+      const col = body.column;
+      const before = (await getDataset(id, 100_000))?.rows.filter(
+        (x) => String(x[col] ?? "").trim() === body.value,
+      );
+      const denied = await rejectIfLocked(id, [...(before ?? []), ...body.rows]);
+      if (denied) return denied;
       const r = await replaceGroup(id, body.column, body.value, body.rows);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({

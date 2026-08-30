@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MaterializePanel } from "@/components/materialize-panel";
+import { LockPanel } from "@/components/lock-panel";
 import { Card, CardContent } from "@/components/ui/card";
 import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
@@ -397,6 +398,15 @@ export function DatasetsView() {
 
           {/* 確定（書き戻し）の宣言がある派生データセットにだけ出る */}
           <MaterializePanel datasetId={detail.meta.id} onDone={() => open(detail.meta.id)} />
+
+          {/* 締め（編集ロック）は元データ側にだけ掛ける */}
+          {detail.meta.pipelineId === undefined && (
+            <LockPanel
+              datasetId={detail.meta.id}
+              datasetName={detail.meta.name}
+              columns={detail.meta.columns}
+            />
+          )}
 
           <Card>
             <CardContent className="space-y-3 pt-5">
