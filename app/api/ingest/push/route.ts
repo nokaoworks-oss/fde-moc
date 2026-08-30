@@ -6,11 +6,10 @@ import {
   registerDataset,
   replaceImportedRows,
   appendRows,
-  DuplicateKeyError,
 } from "@/lib/datasets/store";
 import { inferColumnType } from "@/lib/ingest/table";
 import { recomputeDataset } from "@/lib/datasets/transform";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, errorResponse } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,12 +58,7 @@ export const POST = withValidation(body, async (data) => {
     const meta = await registerDataset({ name, columns, rows });
     return NextResponse.json({ ok: true, dataset: meta.id, created: true });
   } catch (e) {
-    // 主キー重複（取込データ内・既存との衝突・派生出力）は取込を拒否
-    if (e instanceof DuplicateKeyError)
-      return NextResponse.json({ error: e.message }, { status: 409 });
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "取込に失敗しました" },
-      { status: 422 },
-    );
+    // 主キー重複・締めた期への書き込みは取込を拒否（409）
+    return errorResponse(e);
   }
 });

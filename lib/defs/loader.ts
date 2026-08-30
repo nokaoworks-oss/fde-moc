@@ -26,6 +26,7 @@ import {
   type DashboardDef,
   type OntologyRegistry,
   type CheckDef,
+  type EditLockDef,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
 import { defsDir, commitDefs } from "@/lib/branches/git";
@@ -171,6 +172,14 @@ export async function setDashboard(input: {
 }
 
 /** 業務アプリを削除する。 */
+/**
+ * 締め（編集ロック）だけを読む。
+ * 書き込みは必ず締めを確認するので、そのたびに全定義を読み直さないための入口。
+ */
+export async function loadEditLocks(): Promise<EditLockDef[]> {
+  return (await readJsonDir("locks")).map((l) => editLockDef.parse(l));
+}
+
 /**
  * 編集ロック（締め）の設定。データセット 1 つにつき 1 件。
  * until を空にすると締めを解除する（ロック定義ごと消す）。

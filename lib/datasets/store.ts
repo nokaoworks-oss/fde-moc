@@ -1,8 +1,16 @@
 import { getConnection } from "@/lib/ontology/store";
 import { conditionsToSql, type Condition } from "@/lib/ontology/filter";
-import type { AttributeType } from "@/lib/ontology/schema";
+import type { AttributeType, EditLockDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import { recordChanges } from "@/lib/datasets/history";
+import { loadEditLocks } from "@/lib/defs/loader";
+import {
+  changedLockedRows,
+  lockConditions,
+  lockFor,
+  lockMessage,
+  lockedRows,
+} from "@/lib/datasets/locks";
 
 /**
  * データセット・ストア（DuckDB, server専用）。
@@ -44,6 +52,69 @@ export class DuplicateKeyError extends Error {
     super(`主キー「${keyColumn}」の値が重複しています: ${shown}${values.length > 5 ? " ほか" : ""}`);
     this.name = "DuplicateKeyError";
   }
+}
+
+/**
+ * 締め（編集ロック）に阻まれた書き込み。
+ * ルート側はこれを捕捉して 409 で返す（lib/api/with-validation.ts）。
+ */
+export class EditLockedError extends Error {
+  constructor(
+    readonly lock: EditLockDef,
+    readonly rows: Record<string, unknown>[],
+  ) {
+    super(`${lockMessage(lock)}（対象 ${rows.length} 件）`);
+    this.name = "EditLockedError";
+  }
+}
+
+/**
+ * 締めに触れる書き込みなら投げる。**書き込み関数は必ずこれを通すこと。**
+ *
+ * 判定をルート側に置くと、書き込み経路が増えたときに付け忘れる。
+ * 実際、行単位の API だけが締めを見ていて、取り込み直し・データセット削除・
+ * API 連携取込は素通りしていた。だからここ（＝唯一書き込む場所）に置く。
+ */
+async function assertNotLocked(id: string, touched: Record<string, unknown>[]): Promise<void> {
+  if (touched.length === 0) return;
+  const lock = lockFor({ editLocks: await loadEditLocks() }, id);
+  if (!lock) return;
+  const hit = lockedRows(lock, touched);
+  if (hit.length) throw new EditLockedError(lock, hit);
+}
+
+/**
+ * いま締めの中にある行。締めの範囲だけを SQL で取るので、全行は読まない。
+ * 判定条件は lockConditions が唯一の定義（JS と同じ意味で評価される）。
+ */
+async function currentLockedRows(
+  id: string,
+  lock: EditLockDef,
+): Promise<Record<string, unknown>[]> {
+  const { sql, params } = conditionsToSql(lockConditions(lock), qid);
+  const c = await ensure();
+  const p = await c.prepare(`select * from ${qid(tableOf(id))} where ${sql}`);
+  params.forEach((v, i) => p.bindVarchar(i + 1, v));
+  const r = await p.run();
+  return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+}
+
+/**
+ * 大量に書き換える操作（取り込み直し・差分マージ）の締め判定。
+ * 締めの中の内容が前後で変わらないなら通す ―― 変わらないものは触れていない。
+ */
+async function assertLockedPartUnchanged(
+  meta: DatasetMeta,
+  after: Record<string, unknown>[],
+  /** 影響を受ける既存行を絞る（差分マージは主キーが一致する行だけ触る）。 */
+  affects: (row: Record<string, unknown>) => boolean = () => true,
+): Promise<void> {
+  const lock = lockFor({ editLocks: await loadEditLocks() }, meta.id);
+  if (!lock) return;
+  const before = (await currentLockedRows(meta.id, lock)).filter(affects);
+  const columns = meta.columns.map((c) => c.name);
+  const changed = changedLockedRows(lock, before, after, columns);
+  if (changed.length) throw new EditLockedError(lock, changed);
 }
 
 /** rows 内で keyColumn の値が重複するもの（空値は無視）。 */
@@ -528,6 +599,7 @@ export async function deleteRowsByKey(
   for (const k of keys)
     for (const row of await readRowsByKey(id, column, k))
       removed.push({ key: k, op: "delete", before: row });
+  await assertNotLocked(id, removed.map((r) => r.before));
   const p = await c.prepare(
     `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
   );
@@ -551,6 +623,7 @@ export async function appendRows(
 ): Promise<DatasetMeta | null> {
   const meta = await getMeta(id);
   if (!meta || rows.length === 0) return meta;
+  await assertNotLocked(id, rows);
   const c = await ensure();
   // 主キー検証: バッチ内の重複＋既存行との重複を拒否
   const key = meta.keyColumn ?? meta.columns[0]?.name;
@@ -597,6 +670,7 @@ export async function deleteRow(id: string, rowid: number): Promise<boolean> {
   const c = await ensure();
   // 行は物理削除するので、消える中身を先に履歴へ写しておく
   const before = await readRow(id, rowid);
+  await assertNotLocked(id, before ? [before] : []);
   const keyCol = meta.keyColumn ?? meta.columns[0]?.name;
   await c.run(`delete from ${qid(tableOf(id))} where rowid = ${Number(rowid)}`);
   await recordChanges(id, meta.name, [
@@ -635,6 +709,9 @@ export async function updateRow(
 
   if (key && String(after[key] ?? "").trim() !== String(before[key] ?? "").trim())
     return { ok: false, error: `主キー「${key}」は変更できません` };
+
+  // 変更前・変更後のどちらかが締め内なら止める（締めをまたぐ移動も防ぐ）
+  await assertNotLocked(id, [before, after]);
 
   const c = await ensure();
   const sets = names.map((n, i) => `${qid(n)} = $${i + 1}`).join(", ");
@@ -675,6 +752,7 @@ export async function replaceGroup(
   }
 
   const before = await readRowsByKey(id, column, value);
+  await assertNotLocked(id, [...before, ...rows]);
   const c = await ensure();
   const del = await c.prepare(
     `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
@@ -732,6 +810,8 @@ export async function replaceImportedRows(
     const dup = internalDuplicates(rows, key);
     if (dup.length) throw new DuplicateKeyError(key, dup);
   }
+  // 全行入れ替えでも、締めた期の中身が同じなら触れていない
+  await assertLockedPartUnchanged(meta, rows);
   await writeTable(c, id, meta.columns, rows);
   // 取込のやり直しは行数が大きい。全行を写すと履歴が肥大するので要約 1 件にする
   await recordChanges(id, meta.name, [
@@ -765,6 +845,12 @@ export async function upsertRows(
   // 新データ内で主キー重複があれば拒否
   const dup = internalDuplicates(rows, key);
   if (dup.length) throw new DuplicateKeyError(key, dup);
+
+  // 差分マージが触るのは主キーが一致する行だけ。その範囲で締めを判定する
+  const incoming = new Set(rows.map((r) => String(r[key] ?? "").trim()));
+  await assertLockedPartUnchanged(meta, rows, (r) =>
+    incoming.has(String(r[key] ?? "").trim()),
+  );
 
   // 既存の主キー値を取得
   const existing = new Set<string>();
@@ -821,6 +907,9 @@ export async function upsertRows(
 export async function deleteDataset(id: string): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
+  // 締めた期が 1 行でも入っているなら、台帳ごと消すのも「動かす」こと
+  const lock = lockFor({ editLocks: await loadEditLocks() }, id);
+  if (lock) await assertNotLocked(id, await currentLockedRows(id, lock));
   const c = await ensure();
   await c.run(`drop table if exists ${qid(tableOf(id))}`);
   const p = await c.prepare("delete from datasets where id = $1");

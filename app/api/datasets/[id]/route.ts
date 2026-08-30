@@ -7,8 +7,8 @@ import {
   upsertRows,
   setFolder,
   renameDataset,
-  DuplicateKeyError,
 } from "@/lib/datasets/store";
+import { errorResponse } from "@/lib/api/with-validation";
 import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { deletePipelineDef, loadRegistry } from "@/lib/defs/loader";
@@ -75,12 +75,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     const recomputed = await recomputeDataset(id);
     return NextResponse.json({ ok: true, rowCount: rows.length, recomputed });
   } catch (e) {
-    if (e instanceof DuplicateKeyError)
-      return NextResponse.json({ error: e.message }, { status: 409 });
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "更新に失敗しました" },
-      { status: 422 },
-    );
+    // 締めた期を含む差し替え・マージはここで 409 になる
+    return errorResponse(e);
   }
 }
 
@@ -108,7 +104,12 @@ export async function DELETE(
 ) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
-  const ok = await deleteDataset(id);
+  let ok: boolean;
+  try {
+    ok = await deleteDataset(id); // 締めた期を含むデータセットは消せない
+  } catch (e) {
+    return errorResponse(e);
+  }
   if (ok && meta?.pipelineId) await deletePipelineDef(meta.pipelineId);
   if (ok) {
     // このデータセットを源泉とするオブジェクト化定義は孤児になるため連動削除する

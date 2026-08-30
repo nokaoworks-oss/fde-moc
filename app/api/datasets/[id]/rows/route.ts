@@ -5,24 +5,16 @@ import {
   appendRows,
   deleteRow,
   keyValues,
-  DuplicateKeyError,
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { updateRow, replaceGroup } from "@/lib/datasets/store";
-import { withValidation } from "@/lib/api/with-validation";
-import { loadRegistry } from "@/lib/defs/loader";
-import { lockFor, lockedRows, lockMessage } from "@/lib/datasets/locks";
-import { getDataset } from "@/lib/datasets/store";
+import { withValidation, errorResponse } from "@/lib/api/with-validation";
 
-/** 締めた期間を守る。触れる行が 1 つでもロック内なら操作ごと拒否する。 */
-async function rejectIfLocked(
-  datasetId: string,
-  rows: (Record<string, unknown> | null | undefined)[],
-): Promise<NextResponse | null> {
-  const lock = lockFor(await loadRegistry(), datasetId);
-  if (!lock || lockedRows(lock, rows).length === 0) return null;
-  return NextResponse.json({ error: lockMessage(lock), locked: true }, { status: 409 });
-}
+/**
+ * 締め（編集ロック）の判定はここには無い。
+ * ストアの書き込み関数が必ず確認し、EditLockedError を投げる（409 に写る）。
+ * ルートごとに書くと、経路が増えたときに付け忘れる。
+ */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,20 +55,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
     }
 
-    const denied = await rejectIfLocked(id, data.rows);
-    if (denied) return denied;
-
     try {
       const updated = await appendRows(id, data.rows);
       const recomputed = await recomputeDataset(id); // 下流の派生も主キー検証される
       return NextResponse.json({ ok: true, rowCount: updated?.rowCount, recomputed });
     } catch (e) {
-      if (e instanceof DuplicateKeyError)
-        return NextResponse.json({ error: e.message }, { status: 409 });
-      return NextResponse.json(
-        { error: e instanceof Error ? e.message : "追加に失敗しました" },
-        { status: 422 },
-      );
+      return errorResponse(e);
     }
   })(req);
 }
@@ -92,13 +76,13 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!Number.isFinite(rowid))
     return NextResponse.json({ error: "rowid required" }, { status: 400 });
 
-  const target = (await getDataset(id, 100_000))?.rows.find((x) => x.__rowid === rowid);
-  const denied = await rejectIfLocked(id, [target]);
-  if (denied) return denied;
-
-  await deleteRow(id, rowid);
-  const recomputed = await recomputeDataset(id);
-  return NextResponse.json({ ok: true, recomputed });
+  try {
+    await deleteRow(id, rowid);
+    const recomputed = await recomputeDataset(id);
+    return NextResponse.json({ ok: true, recomputed });
+  } catch (e) {
+    return errorResponse(e);
+  }
 }
 
 /**
@@ -122,20 +106,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   try {
     if (typeof body.rowid === "number" && body.values) {
-      const current = (await getDataset(id, 100_000))?.rows.find((x) => x.__rowid === body.rowid);
-      const denied = await rejectIfLocked(id, [current, { ...current, ...body.values }]);
-      if (denied) return denied;
       const r = await updateRow(id, body.rowid, body.values);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({ ok: true, recomputed: await recomputeDataset(id) });
     }
     if (body.column && body.value !== undefined && Array.isArray(body.rows)) {
-      const col = body.column;
-      const before = (await getDataset(id, 100_000))?.rows.filter(
-        (x) => String(x[col] ?? "").trim() === body.value,
-      );
-      const denied = await rejectIfLocked(id, [...(before ?? []), ...body.rows]);
-      if (denied) return denied;
       const r = await replaceGroup(id, body.column, body.value, body.rows);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({
@@ -145,9 +120,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "訂正に失敗しました" },
-      { status: 422 },
-    );
+    return errorResponse(e);
   }
 }

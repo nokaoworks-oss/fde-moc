@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadRegistry } from "@/lib/defs/loader";
 import { runConnection } from "@/lib/connections/engine";
+import { errorResponse } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,9 +16,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     const result = await runConnection(reg, def);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "同期に失敗しました" },
-      { status: 422 },
-    );
+    // 締めた期に書き込もうとした同期はここで 409 になる
+    return errorResponse(e);
   }
 }
