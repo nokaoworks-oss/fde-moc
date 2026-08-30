@@ -1,6 +1,7 @@
 import { getConnection } from "@/lib/ontology/store";
 import type { AttributeType } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
+import { recordChanges } from "@/lib/datasets/history";
 
 /**
  * データセット・ストア（DuckDB, server専用）。
@@ -396,6 +397,31 @@ export async function deleteFolder(path: string): Promise<{ ok: boolean; reason?
   return { ok: true };
 }
 
+/** rowid を指定して 1 行読む（履歴の変更前を取るため）。 */
+async function readRow(id: string, rowid: number): Promise<Record<string, unknown> | null> {
+  const c = await ensure();
+  const r = await c.run(
+    `select * from ${qid(tableOf(id))} where rowid = ${Number(rowid)} limit 1`,
+  );
+  const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+  return rows[0] ?? null;
+}
+
+/** 指定列の値が一致する行をすべて読む（履歴の変更前・グループ置換用）。 */
+async function readRowsByKey(
+  id: string,
+  column: string,
+  value: string,
+): Promise<Record<string, unknown>[]> {
+  const c = await ensure();
+  const p = await c.prepare(
+    `select rowid as __rowid, * from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
+  );
+  p.bindVarchar(1, value);
+  const r = await p.run();
+  return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+}
+
 /** 指定列の既存値の集合を返す（主キー重複チェック用）。 */
 export async function keyValues(id: string, column: string): Promise<Set<string>> {
   const c = await ensure();
@@ -418,6 +444,10 @@ export async function deleteRowsByKey(
   if (!meta || keys.length === 0) return 0;
   if (!meta.columns.some((c) => c.name === column)) return 0;
   const c = await ensure();
+  const removed: { key: string; op: "delete"; before: Record<string, unknown> }[] = [];
+  for (const k of keys)
+    for (const row of await readRowsByKey(id, column, k))
+      removed.push({ key: k, op: "delete", before: row });
   const p = await c.prepare(
     `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
   );
@@ -425,6 +455,7 @@ export async function deleteRowsByKey(
     p.bindVarchar(1, k);
     await p.run();
   }
+  await recordChanges(id, meta.name, removed);
   const rowCount = await countRows(c, id);
   const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
   up.bindInteger(1, rowCount);
@@ -466,6 +497,11 @@ export async function appendRows(
     });
     await p.run();
   }
+  await recordChanges(
+    id,
+    meta.name,
+    rows.map((r) => ({ key: key ? String(r[key] ?? "").trim() : "", op: "insert" as const, after: r })),
+  );
   const rowCount = await countRows(c, id);
   const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
   up.bindInteger(1, rowCount);
@@ -479,13 +515,127 @@ export async function deleteRow(id: string, rowid: number): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
   const c = await ensure();
+  // 行は物理削除するので、消える中身を先に履歴へ写しておく
+  const before = await readRow(id, rowid);
+  const keyCol = meta.keyColumn ?? meta.columns[0]?.name;
   await c.run(`delete from ${qid(tableOf(id))} where rowid = ${Number(rowid)}`);
+  await recordChanges(id, meta.name, [
+    {
+      key: keyCol && before ? String(before[keyCol] ?? "").trim() : String(rowid),
+      op: "delete",
+      before,
+    },
+  ]);
   const rowCount = await countRows(c, id);
   const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
   up.bindInteger(1, rowCount);
   up.bindVarchar(2, id);
   await up.run();
   return true;
+}
+
+/**
+ * 行を 1 件書き換える（訂正）。変更前後を履歴に残す。
+ * 主キーの変更は許さない（別の行にすり替わると履歴が追えなくなる）。
+ */
+export async function updateRow(
+  id: string,
+  rowid: number,
+  values: Record<string, unknown>,
+): Promise<{ ok: boolean; error?: string }> {
+  const meta = await getMeta(id);
+  if (!meta) return { ok: false, error: "データセットが見つかりません" };
+  const before = await readRow(id, rowid);
+  if (!before) return { ok: false, error: "対象の行がありません" };
+
+  const key = meta.keyColumn ?? meta.columns[0]?.name;
+  const names = meta.columns.map((c) => c.name);
+  const after: Record<string, unknown> = {};
+  for (const n of names) after[n] = n in values ? values[n] : before[n];
+
+  if (key && String(after[key] ?? "").trim() !== String(before[key] ?? "").trim())
+    return { ok: false, error: `主キー「${key}」は変更できません` };
+
+  const c = await ensure();
+  const sets = names.map((n, i) => `${qid(n)} = $${i + 1}`).join(", ");
+  const p = await c.prepare(
+    `update ${qid(tableOf(id))} set ${sets} where rowid = ${Number(rowid)}`,
+  );
+  names.forEach((n, i) => {
+    const v = after[n];
+    p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+  });
+  await p.run();
+  await recordChanges(id, meta.name, [
+    { key: key ? String(after[key] ?? "").trim() : String(rowid), op: "update", before, after },
+  ]);
+  return { ok: true };
+}
+
+/**
+ * ある列の値が一致する行のまとまりを、丸ごと差し替える（伝票 1 枚の訂正）。
+ * 明細の増減を伴う訂正は 1 行ずつでは表せないので、まとまり単位で置き換える。
+ * 履歴には「消えた行」と「入った行」を同じ操作として残す。
+ */
+export async function replaceGroup(
+  id: string,
+  column: string,
+  value: string,
+  rows: Record<string, unknown>[],
+): Promise<{ ok: boolean; error?: string; removed: number; added: number }> {
+  const meta = await getMeta(id);
+  if (!meta) return { ok: false, error: "データセットが見つかりません", removed: 0, added: 0 };
+  if (!meta.columns.some((c) => c.name === column))
+    return { ok: false, error: `列「${column}」がありません`, removed: 0, added: 0 };
+
+  const key = meta.keyColumn ?? meta.columns[0]?.name;
+  if (key) {
+    const dup = internalDuplicates(rows, key);
+    if (dup.length) throw new DuplicateKeyError(key, dup);
+  }
+
+  const before = await readRowsByKey(id, column, value);
+  const c = await ensure();
+  const del = await c.prepare(
+    `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
+  );
+  del.bindVarchar(1, value);
+  await del.run();
+
+  const names = meta.columns.map((col) => col.name);
+  if (rows.length) {
+    const placeholders = names.map((_, i) => `$${i + 1}`).join(", ");
+    const ins = await c.prepare(
+      `insert into ${qid(tableOf(id))} (${names.map(qid).join(", ")}) values (${placeholders})`,
+    );
+    for (const row of rows) {
+      names.forEach((n, i) => {
+        const v = row[n];
+        ins.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+      });
+      await ins.run();
+    }
+  }
+
+  await recordChanges(id, meta.name, [
+    ...before.map((b) => ({
+      key: key ? String(b[key] ?? "").trim() : value,
+      op: "delete" as const,
+      before: b,
+    })),
+    ...rows.map((r) => ({
+      key: key ? String(r[key] ?? "").trim() : value,
+      op: "insert" as const,
+      after: r,
+    })),
+  ]);
+
+  const rowCount = await countRows(c, id);
+  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  up.bindInteger(1, rowCount);
+  up.bindVarchar(2, id);
+  await up.run();
+  return { ok: true, removed: before.length, added: rows.length };
 }
 
 /** 取込元データセットの中身を差し替え（元データ更新）。列は既存のまま行を入れ替える。 */
@@ -503,6 +653,15 @@ export async function replaceImportedRows(
     if (dup.length) throw new DuplicateKeyError(key, dup);
   }
   await writeTable(c, id, meta.columns, rows);
+  // 取込のやり直しは行数が大きい。全行を写すと履歴が肥大するので要約 1 件にする
+  await recordChanges(id, meta.name, [
+    {
+      key: "(全行)",
+      op: "update",
+      before: { rowCount: meta.rowCount },
+      after: { rowCount: rows.length },
+    },
+  ]);
   const p = await c.prepare(`update datasets set row_count=$1 where id=$2`);
   p.bindInteger(1, rows.length);
   p.bindVarchar(2, id);

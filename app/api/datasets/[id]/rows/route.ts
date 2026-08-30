@@ -8,6 +8,7 @@ import {
   DuplicateKeyError,
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
+import { updateRow, replaceGroup } from "@/lib/datasets/store";
 import { withValidation } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
@@ -78,4 +79,46 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   await deleteRow(id, rowid);
   const recomputed = await recomputeDataset(id);
   return NextResponse.json({ ok: true, recomputed });
+}
+
+/**
+ * 行の訂正。
+ *  - { rowid, values }        … 1 行を書き換える
+ *  - { column, value, rows }  … その列の値が一致する行のまとまりを丸ごと差し替える
+ *                               （伝票 1 枚＝複数行の訂正。明細の増減も表せる）
+ * どちらも変更前後が履歴に残る。
+ */
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  const meta = await getDatasetMeta(id);
+  if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (meta.pipelineId !== undefined)
+    return NextResponse.json({ error: "派生データセットは編集できません" }, { status: 400 });
+
+  const body = (await req.json().catch(() => null)) as
+    | { rowid?: number; values?: Record<string, unknown>; column?: string; value?: string; rows?: Record<string, unknown>[] }
+    | null;
+  if (!body) return NextResponse.json({ error: "invalid input" }, { status: 400 });
+
+  try {
+    if (typeof body.rowid === "number" && body.values) {
+      const r = await updateRow(id, body.rowid, body.values);
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+      return NextResponse.json({ ok: true, recomputed: await recomputeDataset(id) });
+    }
+    if (body.column && body.value !== undefined && Array.isArray(body.rows)) {
+      const r = await replaceGroup(id, body.column, body.value, body.rows);
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+      return NextResponse.json({
+        ok: true, removed: r.removed, added: r.added,
+        recomputed: await recomputeDataset(id),
+      });
+    }
+    return NextResponse.json({ error: "invalid input" }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "訂正に失敗しました" },
+      { status: 422 },
+    );
+  }
 }

@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { BranchSwitcher } from "@/components/branch-switcher";
+import { UserSwitcher } from "@/components/user-switcher";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: Home },
@@ -149,7 +150,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <UserSwitcher />
             <BranchSwitcher />
           </div>
         </header>
