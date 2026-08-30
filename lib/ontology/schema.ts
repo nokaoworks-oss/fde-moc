@@ -384,6 +384,22 @@ export const tileFilter = z.object({
 export type TileFilter = z.infer<typeof tileFilter>;
 
 /**
+ * 1 つの条件（絞り込み・検証で共通）。意味は `lib/ontology/filter.ts` の compare が唯一の定義で、
+ * オブジェクト（JS）でもデータセット（SQL）でも同じ結果になるようにしてある。
+ * 同じ書式をどこでも使えることが狙いなので、用途ごとに似た型を増やさない。
+ */
+export const condition = z.object({
+  attribute: z.string().min(1),
+  op: z
+    .enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte", "empty", "notEmpty"])
+    .default("eq"),
+  value: z.string().default(""),
+  /** value の代わりに別の属性・列と比べる（納期 < 受注日 のような整合性）。 */
+  valueAttribute: z.string().optional(),
+});
+export type ConditionDef = z.infer<typeof condition>;
+
+/**
  * 伝票入力（親子フォーム）の1項目。書き込み先のデータセット列に対応する。
  * 選択肢は別データセット（マスタ）から引ける＝勘定科目・取引先などのコード選択。
  */
@@ -396,6 +412,12 @@ export const formField = z.object({
       dataset: z.string().min(1),
       valueColumn: z.string().min(1),
       labelColumn: z.string().min(1),
+      /**
+       * 選択肢に出す行の条件。マスタには「選ばせてはいけない行」が混ざる
+       * （小計行、廃止したコード）。それを定義で外すための宣言で、
+       * 業務ごとの事情をコードに持ち込まないための唯一の口。
+       */
+      where: z.array(condition).default([]),
     })
     .optional(),
   required: z.boolean().default(false),
@@ -710,21 +732,11 @@ export type PrintSettingsDef = z.infer<typeof printSettingsDef>;
  * 見つけても自動では直さない。直すかどうかは人が決める ――
  * システムが勝手に辻褄を合わせると、今度はシステムを信じすぎることになる。
  */
-export const checkCondition = z.object({
-  attribute: z.string().min(1),
-  op: z
-    .enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte", "empty", "notEmpty"])
-    .default("eq"),
-  value: z.string().default(""),
-  /** value の代わりに別の属性と比べる（納期 < 受注日 のような属性間の整合性）。 */
-  valueAttribute: z.string().optional(),
-});
-
 export const checkDef = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   object: z.string().min(1), // 対象オブジェクト type
-  when: z.array(checkCondition).min(1), // 全部に当てはまるものを「疑わしい」とする
+  when: z.array(condition).min(1), // 全部に当てはまるものを「疑わしい」とする
   severity: z.enum(["warn", "error"]).default("warn"),
   message: z.string().min(1), // 何がおかしいと考えられるか
   hint: z.string().optional(), // 確認・対処の手がかり

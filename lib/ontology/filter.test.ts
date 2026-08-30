@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cmp, compare, matchesAll } from "./filter";
+import { cmp, compare, matchesAll, conditionsToSql } from "./filter";
 
 /**
  * 絞り込みと検証で共有する比較。
@@ -58,5 +58,65 @@ describe("matchesAll", () => {
 
   it("条件が空なら誰でも通す（絞り込み無し）", () => {
     expect(matchesAll(acc, [])).toBe(true);
+  });
+});
+
+/**
+ * SQL への翻訳。JS 側（compare）と意味がずれると、画面に出る件数と
+ * 実際に取れる行が食い違う。値を SQL に埋め込んでいないことも併せて固定する。
+ */
+describe("conditionsToSql", () => {
+  const q = (c: string) => `"${c}"`;
+
+  it("条件が空なら全件通す", () => {
+    expect(conditionsToSql([], q)).toEqual({ sql: "true", params: [] });
+  });
+
+  it("値は SQL に埋め込まず、順番どおりパラメータにする", () => {
+    const r = conditionsToSql(
+      [
+        { attribute: "row_kind", op: "eq", value: "明細" },
+        { attribute: "in_use", op: "eq", value: "yes" },
+      ],
+      q,
+    );
+    expect(r.params).toEqual(["明細", "yes"]);
+    expect(r.sql).toContain("$1");
+    expect(r.sql).toContain("$2");
+    expect(r.sql).not.toContain("明細"); // 値が式に混ざっていない
+    expect(r.sql).toContain(" and ");
+  });
+
+  it("値を見ない演算子はパラメータを消費しない（番号がずれる）", () => {
+    const r = conditionsToSql(
+      [
+        { attribute: "description", op: "empty" },
+        { attribute: "in_use", op: "eq", value: "yes" },
+      ],
+      q,
+    );
+    expect(r.params).toEqual(["yes"]);
+    expect(r.sql).toContain("$1"); // 2 本目が $1 になる
+    expect(r.sql).not.toContain("$2");
+  });
+
+  it("大小比較は数値としても読む（cmp と同じ規則）", () => {
+    const r = conditionsToSql([{ attribute: "amount", op: "gt", value: "9" }], q);
+    expect(r.sql).toContain("try_cast");
+    expect(r.sql).toContain("case when");
+  });
+
+  it("別の列との比較は列名を引用し、パラメータを使わない", () => {
+    const r = conditionsToSql(
+      [{ attribute: "due", op: "lt", valueAttribute: "ordered" }],
+      q,
+    );
+    expect(r.params).toEqual([]);
+    expect(r.sql).toContain('"ordered"');
+  });
+
+  it("パラメータ番号の開始位置をずらせる（他の条件と併用するため）", () => {
+    const r = conditionsToSql([{ attribute: "in_use", op: "eq", value: "yes" }], q, 3);
+    expect(r.sql).toContain("$4");
   });
 });

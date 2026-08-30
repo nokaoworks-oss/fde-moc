@@ -77,3 +77,70 @@ export function matchesAll(
     ),
   );
 }
+
+/* ── SQL への翻訳 ──────────────────────────────────────────────
+ * 同じ条件を、オブジェクト（JS）だけでなくデータセット（SQL）でも評価できるようにする。
+ * データセットは大きくなるので、全行を読んでから matchesAll で絞ると破綻する。
+ *
+ * 上の compare / cmp と意味がずれると「画面に出る件数」と「実際に取れる行」が
+ * 食い違って誰も信用できなくなる。**必ず対で直すこと。**
+ */
+
+export type SqlFragment = { sql: string; params: string[] };
+
+/** 列はすべて VARCHAR 保持なので、比較のたびに読み替える（cmp と同じ規則）。 */
+const asNum = (e: string) => `try_cast(replace(trim(${e}), ',', '') as double)`;
+const asStr = (e: string) => `coalesce(${e}, '')`;
+
+/** 両方が数値として読めるなら数値で、そうでなければ文字列で比べる（= cmp）。 */
+function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">="): string {
+  return (
+    `case when ${asNum(l)} is not null and ${asNum(r)} is not null` +
+    ` then ${asNum(l)} ${op} ${asNum(r)}` +
+    ` else trim(${asStr(l)}) ${op} trim(${asStr(r)}) end`
+  );
+}
+
+/**
+ * 条件列を SQL の真偽式に翻訳する（AND。条件が空なら true）。
+ * 列名は quote で引用し、値は $(offset+1) から順のパラメータにする＝SQL に値を埋め込まない。
+ */
+export function conditionsToSql(
+  conditions: readonly Condition[],
+  quote: (column: string) => string,
+  offset = 0,
+): SqlFragment {
+  const params: string[] = [];
+  /** 比較の右辺。別列との比較でなければパラメータを 1 つ使う。 */
+  const rightOf = (c: Condition): string => {
+    if (c.valueAttribute) return quote(c.valueAttribute);
+    params.push(c.value ?? "");
+    return `$${offset + params.length}`;
+  };
+
+  const parts = conditions.map((c) => {
+    const op = c.op ?? "eq";
+    const l = quote(c.attribute);
+    // 値を見ない演算子はパラメータを使わない（番号がずれる）
+    if (op === "empty") return `trim(${asStr(l)}) = ''`;
+    if (op === "notEmpty") return `trim(${asStr(l)}) <> ''`;
+    const r = rightOf(c);
+    switch (op) {
+      case "ne":
+        return `${asStr(l)} <> ${asStr(r)}`;
+      case "contains":
+        return `contains(${asStr(l)}, ${asStr(r)})`;
+      case "gt":
+        return cmpSql(l, r, ">");
+      case "lt":
+        return cmpSql(l, r, "<");
+      case "gte":
+        return cmpSql(l, r, ">=");
+      case "lte":
+        return cmpSql(l, r, "<=");
+      default:
+        return `${asStr(l)} = ${asStr(r)}`;
+    }
+  });
+  return { sql: parts.length ? parts.join(" and ") : "true", params };
+}

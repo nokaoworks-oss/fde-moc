@@ -53,7 +53,19 @@
             "optionsFrom": {
               "dataset": "x_60dggc",
               "valueColumn": "account_code",
-              "labelColumn": "account_name"
+              "labelColumn": "account_name",
+              "where": [
+                {
+                  "attribute": "row_kind",
+                  "op": "eq",
+                  "value": "明細"
+                },
+                {
+                  "attribute": "in_use",
+                  "op": "eq",
+                  "value": "yes"
+                }
+              ]
             },
             "required": true
           },
@@ -82,7 +94,8 @@
             "optionsFrom": {
               "dataset": "x_ob3k9n",
               "valueColumn": "tax_code",
-              "labelColumn": "tax_label"
+              "labelColumn": "tax_label",
+              "where": []
             },
             "required": false
           }

@@ -1,4 +1,5 @@
 import { getConnection } from "@/lib/ontology/store";
+import { conditionsToSql, type Condition } from "@/lib/ontology/filter";
 import type { AttributeType } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import { recordChanges } from "@/lib/datasets/history";
@@ -296,10 +297,18 @@ export async function getDatasetMeta(id: string): Promise<DatasetMeta | null> {
   return getMeta(id);
 }
 
-/** データセットのメタ＋行（既定で先頭 limit 件）。 */
+/**
+ * データセットのメタ＋先頭 limit 件。
+ *
+ * limit は必須。既定値を持たせると「表示用の 200 件」のまま集計や採番に使われ、
+ * 黙って足りない答えを返す（勘定科目マスタ 243 件のうち 200 件しか選択肢に出ず、
+ * 伝票番号の採番も先頭 200 行の最大値で決まっていた）。
+ * 全行を JS に載せずに済む用途は、下の distinctOptions / maxNumberSuffix のように
+ * SQL 側で答えを出すこと。
+ */
 export async function getDataset(
   id: string,
-  limit = 200,
+  limit: number,
 ): Promise<{ meta: DatasetMeta; rows: Record<string, unknown>[] } | null> {
   const meta = await getMeta(id);
   if (!meta) return null;
@@ -311,6 +320,77 @@ export async function getDataset(
   );
   const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
   return { meta, rows };
+}
+
+/**
+ * 選択肢（値・表示名の組）を SQL で取り出す。マスタ全体を JS に載せない。
+ *
+ * where は定義で宣言された絞り込み条件で、意味は画面の絞り込み・検証ルールと同じ
+ * （lib/ontology/filter.ts）。マスタには小計行や廃止コードのように
+ * 「選ばせてはいけない行」が混ざるので、それを外すのはここの役目。
+ * 並びはマスタの登録順のまま返す（コードの文字列順にすると 1399 が 171 より前に来る）。
+ *
+ * 列が見つからないときは投げる。空の選択肢を黙って返すと、定義の書き間違いに気づけない。
+ */
+export async function distinctOptions(
+  id: string,
+  valueColumn: string,
+  labelColumn: string,
+  where: readonly Condition[] = [],
+): Promise<{ value: string; label: string }[]> {
+  const meta = await getMeta(id);
+  if (!meta) throw new Error(`データセット ${id} がありません`);
+  const known = new Set(meta.columns.map((col) => col.name));
+  const referenced = [
+    valueColumn,
+    labelColumn,
+    ...where.flatMap((c) => [c.attribute, ...(c.valueAttribute ? [c.valueAttribute] : [])]),
+  ];
+  const missing = [...new Set(referenced)].filter((n) => !known.has(n));
+  if (missing.length)
+    throw new Error(`「${meta.name}」に列がありません: ${missing.join("、")}`);
+
+  const { sql: cond, params } = conditionsToSql(where, qid);
+  const val = qid(valueColumn);
+  const c = await ensure();
+  const p = await c.prepare(
+    `select ${val} as v, min(${qid(labelColumn)}) as l, min(rowid) as ord ` +
+      `from ${qid(tableOf(id))} ` +
+      `where (${cond}) and trim(coalesce(${val}, '')) <> '' ` +
+      `group by v order by ord`,
+  );
+  params.forEach((v, i) => p.bindVarchar(i + 1, v));
+  const r = await p.run();
+  return ((await r.getRowObjects()) as { v: unknown; l: unknown }[]).map((row) => ({
+    value: String(row.v ?? ""),
+    label: String(row.l ?? ""),
+  }));
+}
+
+/**
+ * 「接頭辞＋数字」形式の値の最大値と桁数を SQL で求める（伝票番号の採番）。
+ * 全行を読んで走査すると台帳が育つほど遅くなり、件数で打ち切ると
+ * 使用済みの番号を採番して主キー重複で登録できなくなる。
+ */
+export async function maxNumberSuffix(
+  id: string,
+  column: string,
+  prefix: string,
+): Promise<{ max: number; width: number } | null> {
+  const meta = await getMeta(id);
+  if (!meta || !meta.columns.some((col) => col.name === column)) return null;
+  const c = await ensure();
+  const q = `coalesce(${qid(column)}, '')`;
+  const rest = `substr(${q}, ${prefix.length + 1})`;
+  const p = await c.prepare(
+    `select max(try_cast(${rest} as bigint)) as mx, max(length(${rest})) as w ` +
+      `from ${qid(tableOf(id))} ` +
+      `where starts_with(${q}, $1) and regexp_matches(${rest}, '^[0-9]+$')`,
+  );
+  p.bindVarchar(1, prefix);
+  const r = await p.run();
+  const row = ((await r.getRowObjects()) as { mx: unknown; w: unknown }[])[0];
+  return { max: Number(row?.mx ?? 0), width: Number(row?.w ?? 0) };
 }
 
 /** 派生データセットを SQL から再構築（再計算）。列・行数メタも更新する。 */

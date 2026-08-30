@@ -9,7 +9,7 @@ import type {
 import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
 import { getObjects, type StoredObject } from "@/lib/ontology/store";
-import { getDataset } from "@/lib/datasets/store";
+import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
 import { matchesAll } from "@/lib/ontology/filter";
 
 /**
@@ -31,6 +31,8 @@ export type ComputedTile = DashboardTile & {
   total?: number; // table の集計対象列の合計（会計の合計行など）
   /** form: 選択肢をサーバで解決して渡す（クライアントが追加取得しなくて済む） */
   formOptions?: Record<string, { value: string; label: string }[]>;
+  /** form: 選択肢を作れなかった項目とその理由（黙って空にしない） */
+  formOptionErrors?: Record<string, string>;
   /** form: 次の伝票番号の候補（採番の衝突を避ける） */
   nextGroupNo?: string;
 };
@@ -80,38 +82,36 @@ function measureLabelOf(m: TileMeasure | undefined, labels: Map<string, string>)
  */
 async function computeForm(form: TileForm | undefined): Promise<{
   formOptions?: Record<string, { value: string; label: string }[]>;
+  formOptionErrors?: Record<string, string>;
   nextGroupNo?: string;
 }> {
   if (!form) return {};
-  const ds = await getDataset(form.dataset);
-  if (!ds) return {};
 
   const formOptions: Record<string, { value: string; label: string }[]> = {};
+  const formOptionErrors: Record<string, string> = {};
   for (const f of [...form.header, ...form.lines]) {
-    if (!f.optionsFrom) continue;
-    const master = await getDataset(f.optionsFrom.dataset);
-    if (!master) continue;
-    const seen = new Set<string>();
-    formOptions[f.column] = master.rows
-      .map((r) => ({
-        value: String(r[f.optionsFrom!.valueColumn] ?? ""),
-        label: String(r[f.optionsFrom!.labelColumn] ?? ""),
-      }))
-      .filter((o) => o.value !== "" && !seen.has(o.value) && seen.add(o.value) !== undefined);
-  }
-
-  // 既存の伝票番号 <prefix><数字> の最大値 +1 を候補にする
-  const re = new RegExp(`^${form.groupPrefix}(\\d+)$`);
-  let max = 0;
-  let width = 3;
-  for (const r of ds.rows) {
-    const m = re.exec(String(r[form.groupColumn] ?? ""));
-    if (m) {
-      max = Math.max(max, Number(m[1]));
-      width = Math.max(width, m[1].length);
+    const src = f.optionsFrom;
+    if (!src) continue;
+    try {
+      // 選択肢はマスタ全体ではなく、条件に合う行だけを SQL で取る
+      formOptions[f.column] = await distinctOptions(
+        src.dataset,
+        src.valueColumn,
+        src.labelColumn,
+        src.where,
+      );
+    } catch (e) {
+      // 選択肢が空のまま黙って開くと、定義の間違いに誰も気づけない
+      formOptionErrors[f.column] = e instanceof Error ? e.message : "選択肢を作れませんでした";
     }
   }
-  return { formOptions, nextGroupNo: `${form.groupPrefix}${String(max + 1).padStart(width, "0")}` };
+
+  // 既存の伝票番号 <prefix><数字> の最大値 +1 を候補にする（SQL で求める＝件数に依らない）
+  const found = await maxNumberSuffix(form.dataset, form.groupColumn, form.groupPrefix);
+  if (!found) return { formOptions, formOptionErrors };
+  const width = Math.max(found.width, 3);
+  const nextGroupNo = `${form.groupPrefix}${String(found.max + 1).padStart(width, "0")}`;
+  return { formOptions, formOptionErrors, nextGroupNo };
 }
 
 export async function computeTile(

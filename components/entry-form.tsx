@@ -46,11 +46,14 @@ const blank = (fields: FormField[]): Row =>
 export function EntryForm({
   config,
   options,
+  optionErrors,
   nextGroupNo,
   onSaved,
 }: {
   config: FormConfig;
   options?: Record<string, { value: string; label: string }[]>;
+  /** 選択肢を作れなかった項目とその理由。空の選択肢を黙って出さないために表示する。 */
+  optionErrors?: Record<string, string>;
   nextGroupNo?: string;
   onSaved?: () => void;
 }) {
@@ -77,7 +80,7 @@ export function EntryForm({
   }, [rows, config.balance]);
 
   const labelOf = (col: string) =>
-    config.lines.find((f) => f.column === col)?.label ?? col;
+    [...config.lines, ...config.header].find((f) => f.column === col)?.label ?? col;
 
   /** 入力済みの明細（すべて空の行は無視する）。 */
   const filled = rows.filter((r) => Object.values(r).some((v) => String(v).trim() !== ""));
@@ -349,6 +352,12 @@ export function EntryForm({
         </p>
       )}
       {missing && !unbalanced && <p className="text-xs text-muted-foreground">{missing === "明細を入力してください" ? missing : `${missing} は必須です`}</p>}
+      {Object.entries(optionErrors ?? {}).map(([col, msg]) => (
+        <p key={col} className="text-xs text-destructive inline-flex items-center gap-1">
+          <AlertTriangle className="size-3.5" />
+          「{labelOf(col)}」の選択肢を作れませんでした: {msg}
+        </p>
+      ))}
       {error && <p className="text-xs text-destructive">{error}</p>}
       {saved && <p className="text-xs text-primary inline-flex items-center gap-1"><Check className="size-3.5" />{saved}</p>}
 

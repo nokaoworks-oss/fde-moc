@@ -74,6 +74,7 @@ type Computed = {
   measureLabel?: string;
   total?: number;
   formOptions?: Record<string, { value: string; label: string }[]>;
+  formOptionErrors?: Record<string, string>;
   nextGroupNo?: string;
 };
 
@@ -682,7 +683,7 @@ function WidgetPreview({
         <div className="text-xs text-muted-foreground">計算中…</div>
       ) : viz === "form" ? (
         form ? (
-          <EntryForm config={form} options={c.formOptions} nextGroupNo={c.nextGroupNo} onSaved={onSaved} />
+          <EntryForm config={form} options={c.formOptions} optionErrors={c.formOptionErrors} nextGroupNo={c.nextGroupNo} onSaved={onSaved} />
         ) : (
           <div className="text-xs text-muted-foreground">入力設定がありません</div>
         )
