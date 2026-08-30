@@ -11,6 +11,8 @@ import {
   X,
   GripVertical,
   Printer,
+  Eye,
+  Pencil,
 } from "lucide-react";
 import { StaleBanner } from "@/components/stale-banner";
 import { ExportButtons } from "@/components/export-buttons";
@@ -102,6 +104,12 @@ export function WorkshopView() {
   const [dropTarget, setDropTarget] = useState<number | null>(null);
   const [params, setParams] = useState<ResolvedParam[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  /**
+   * 既定は閲覧モード。記帳中にウィジェット設定を触って集計条件を壊すと、
+   * 気づかないまま数字だけが変わるため、編集は明示的に切り替えて入る。
+   * 認証が無いので「事故を防ぐ」ためのもので、権限による制限ではない。
+   */
+  const [editing, setEditing] = useState(false);
 
   /** 取得した業務アプリをエディタに載せる。 */
   function applyApp(dash: Record<string, unknown>) {
@@ -131,6 +139,17 @@ export function WorkshopView() {
     const c: Record<string, Computed> = {};
     for (const t of tiles) c[t.id as string] = t as Computed;
     setComputed(c);
+    syncUrl((dash.id as string) ?? "", editing);
+  }
+
+  /** URL にアプリと編集モードを残す（ブックマーク・共有できるようにする）。 */
+  function syncUrl(id: string, edit: boolean) {
+    if (typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search);
+    if (id) q.set("id", id); else q.delete("id");
+    if (edit) q.set("edit", "1"); else q.delete("edit");
+    const qs = q.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
   }
 
   /** 業務アプリを1つ読み込む（タブ切替・パラメータ変更・削除後の再読込）。 */
@@ -152,11 +171,16 @@ export function WorkshopView() {
   }
 
   useEffect(() => {
+    // URL で開くアプリとモードを指定できる（毎日使う画面をブックマークできる）
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("id");
+    const edit = q.get("edit") === "1";
     Promise.all([
-      fetch("/api/dashboard").then((r) => r.json()),
+      fetch(`/api/dashboard${id ? `?id=${encodeURIComponent(id)}` : ""}`).then((r) => r.json()),
       fetch("/api/registry").then((r) => r.json()),
     ]).then(([dash, reg]) => {
       setObjects(reg.objects ?? []);
+      setEditing(edit);
       applyApp(dash);
     });
     // 初期表示のみ。以後の切替は loadApp から行う
@@ -379,11 +403,15 @@ export function WorkshopView() {
       )}
 
       <div className="flex items-center gap-2 pb-3">
-        <Input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          className="h-9 max-w-xs font-medium"
-        />
+        {editing ? (
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="h-9 max-w-xs font-medium"
+          />
+        ) : (
+          <h2 className="text-base font-medium">{title}</h2>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {savedAt && <span className="text-xs text-muted-foreground">保存: {savedAt}</span>}
           {error && <span className="text-xs text-destructive">{error}</span>}
@@ -400,21 +428,44 @@ export function WorkshopView() {
                 target={{ dashboard: appId, params: paramValues }}
                 className="rounded-md border px-1.5 h-8"
               />
-              <Button size="sm" variant="ghost" onClick={removeApp} title="このアプリを削除">
-                <Trash2 className="size-4" />
-              </Button>
+              {editing && (
+                <Button size="sm" variant="ghost" onClick={removeApp} title="このアプリを削除">
+                  <Trash2 className="size-4" />
+                </Button>
+              )}
             </>
           )}
-          <Button size="sm" onClick={save} disabled={saving}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            保存
-          </Button>
+          {editing ? (
+            <>
+              <Button size="sm" onClick={save} disabled={saving}>
+                {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                保存
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setEditing(false); setSelected(null); syncUrl(appId, false); }}
+                title="ウィジェットの設定を触れない状態に戻します"
+              >
+                <Eye className="size-4" /> 閲覧に戻る
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => { setEditing(true); syncUrl(appId, true); }}
+              title="ウィジェットの追加・設定・削除ができるようになります"
+            >
+              <Pencil className="size-4" /> 編集
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-[220px_1fr_260px] gap-3 min-h-0">
-        {/* 左: ウィジェット追加ドロップダウン＋データソース */}
-        <div className="rounded-lg border overflow-auto p-3 space-y-4">
+      <div className={"flex-1 grid gap-3 min-h-0 " + (editing ? "grid-cols-[220px_1fr_260px]" : "grid-cols-1")}>
+        {/* 左: ウィジェット追加ドロップダウン＋データソース（編集時のみ） */}
+        <div className={"rounded-lg border overflow-auto p-3 space-y-4 " + (editing ? "" : "hidden")}>
           <div>
             <div className="text-xs font-medium text-muted-foreground mb-1.5">ウィジェット</div>
             <WidgetAddPicker onAdd={addWidget} />
@@ -442,14 +493,14 @@ export function WorkshopView() {
 
         {/* 中央: プレビュー（ドラッグ&ドロップ対応） */}
         <div
-          className="rounded-lg border bg-muted/30 overflow-auto p-4"
+          className={"overflow-auto " + (editing ? "rounded-lg border bg-muted/30 p-4" : "p-1")}
           onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (widgets.length === 0) setDropTarget(0); }}
           onDragLeave={() => setDropTarget(null)}
           onDrop={widgets.length === 0 ? (e) => handleDropOnEnd(e) : undefined}
         >
           {widgets.length === 0 ? (
             <div className={"h-full flex items-center justify-center text-center text-sm text-muted-foreground rounded-lg border-2 border-dashed transition-colors " + (dropTarget != null ? "border-primary bg-primary/5" : "border-transparent")}>
-              ウィジェットを追加、またはここにドラッグ&ドロップしてください。
+              {editing ? "ウィジェットを追加、またはここにドラッグ&ドロップしてください。" : "このアプリにはまだウィジェットがありません。「編集」から追加できます。"}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
@@ -462,7 +513,7 @@ export function WorkshopView() {
                     <div className="h-1 rounded bg-primary mb-2 transition-all" />
                   )}
                   <div
-                    draggable
+                    draggable={editing}
                     onDragStart={(e) => {
                       setDragId(w.id);
                       e.dataTransfer.effectAllowed = "move";
@@ -470,11 +521,11 @@ export function WorkshopView() {
                     onDragEnd={() => { setDragId(null); setDropTarget(null); }}
                     onDragOver={(e) => handleDragOverPreview(e, i)}
                     onDrop={(e) => handleDropOnPreview(e, i)}
-                    onClick={() => setSelected(w.id)}
+                    onClick={editing ? () => setSelected(w.id) : undefined}
                     className={
                       "rounded-lg border bg-card p-3 cursor-grab active:cursor-grabbing transition-colors group " +
                       (dragId === w.id ? "opacity-40 " : "") +
-                      (selected === w.id ? "ring-1 ring-primary border-primary" : "hover:border-primary/50")
+                      (!editing ? "" : selected === w.id ? "ring-1 ring-primary border-primary" : "hover:border-primary/50")
                     }
                   >
                     <div className="flex items-start gap-1">
@@ -502,8 +553,8 @@ export function WorkshopView() {
           )}
         </div>
 
-        {/* 右: 設定 */}
-        <div className="rounded-lg border overflow-auto p-3">
+        {/* 右: 設定（編集時のみ） */}
+        <div className={"rounded-lg border overflow-auto p-3 " + (editing ? "" : "hidden")}>
           {!sel ? (
             <p className="text-sm text-muted-foreground">ウィジェットを選択すると設定を編集できます。</p>
           ) : (
