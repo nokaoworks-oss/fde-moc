@@ -1,8 +1,8 @@
 {
   "kind": "steps",
-  "id": "pl_l79ody",
+  "id": "pl_tw2e7y",
   "label": "科目別残高",
-  "source": "ds_jw93xo",
+  "source": "ds_qs21zi",
   "steps": [
     {
       "op": "aggregate",
@@ -12,8 +12,7 @@
         "account_name",
         "category",
         "sub_category",
-        "bs_pl",
-        "normal_balance",
+        "dc",
         "display_order"
       ],
       "aggregations": [
@@ -28,16 +27,6 @@
           "name": "credit_total"
         },
         {
-          "fn": "sum",
-          "column": "balance_amount",
-          "name": "balance"
-        },
-        {
-          "fn": "sum",
-          "column": "tax_amount",
-          "name": "tax_total"
-        },
-        {
           "fn": "count",
           "name": "line_count"
         }
@@ -45,25 +34,45 @@
     },
     {
       "op": "addColumn",
-      "name": "balance_key",
-      "expr": "fiscal_year || '-' || account_code"
+      "name": "balance",
+      "expr": "case when dc = '貸方' then cast(credit_total as bigint) - cast(debit_total as bigint) else cast(debit_total as bigint) - cast(credit_total as bigint) end"
+    },
+    {
+      "op": "addColumn",
+      "name": "key",
+      "expr": "cast(fiscal_year as varchar) || '-' || account_code"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "balance",
+          "type": "number"
+        },
+        {
+          "column": "debit_total",
+          "type": "number"
+        },
+        {
+          "column": "credit_total",
+          "type": "number"
+        }
+      ]
     },
     {
       "op": "select",
       "columns": [
-        "balance_key",
+        "key",
         "fiscal_year",
         "account_code",
         "account_name",
         "category",
         "sub_category",
-        "bs_pl",
-        "normal_balance",
+        "dc",
         "display_order",
         "debit_total",
         "credit_total",
         "balance",
-        "tax_total",
         "line_count"
       ]
     },
@@ -71,13 +80,17 @@
       "op": "sort",
       "by": [
         {
-          "column": "balance_key",
+          "column": "fiscal_year",
+          "order": "asc"
+        },
+        {
+          "column": "display_order",
           "order": "asc"
         }
       ]
     }
   ],
   "output": {
-    "dataset": "ds_gkbqr4"
+    "dataset": "ds_k5gnym"
   }
 }

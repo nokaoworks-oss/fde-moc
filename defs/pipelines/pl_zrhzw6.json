@@ -1,0 +1,117 @@
+{
+  "kind": "steps",
+  "id": "pl_zrhzw6",
+  "label": "仕訳_統合",
+  "source": "d_tkvarx",
+  "steps": [
+    {
+      "op": "join",
+      "dataset": "x_60dggc",
+      "kind": "left",
+      "on": [
+        {
+          "left": "account_code",
+          "right": "account_code"
+        }
+      ]
+    },
+    {
+      "op": "join",
+      "dataset": "x_ob3k9n",
+      "kind": "left",
+      "on": [
+        {
+          "left": "tax_code",
+          "right": "tax_code"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "fiscal_year",
+      "expr": "greatest(case when month(try_cast(entry_date as date)) >= 4 then year(try_cast(entry_date as date)) else year(try_cast(entry_date as date)) - 1 end, 2026)"
+    },
+    {
+      "op": "addColumn",
+      "name": "fiscal_period",
+      "expr": "case when month(try_cast(entry_date as date)) >= 4 then month(try_cast(entry_date as date)) - 3 else month(try_cast(entry_date as date)) + 9 end"
+    },
+    {
+      "op": "addColumn",
+      "name": "amount",
+      "expr": "(cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint))"
+    },
+    {
+      "op": "addColumn",
+      "name": "tax_amount",
+      "expr": "case when cast(coalesce(try_cast(rate as bigint),0) as bigint) = 0 then 0 else ((cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) * cast(coalesce(try_cast(rate as bigint),0) as bigint)) // (100 + cast(coalesce(try_cast(rate as bigint),0) as bigint)) end"
+    },
+    {
+      "op": "addColumn",
+      "name": "net_amount",
+      "expr": "(cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) - (case when cast(coalesce(try_cast(rate as bigint),0) as bigint) = 0 then 0 else ((cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) * cast(coalesce(try_cast(rate as bigint),0) as bigint)) // (100 + cast(coalesce(try_cast(rate as bigint),0) as bigint)) end)"
+    },
+    {
+      "op": "addColumn",
+      "name": "ym",
+      "expr": "strftime(try_cast(entry_date as date), '%Y-%m')"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "fiscal_year",
+          "type": "number"
+        },
+        {
+          "column": "fiscal_period",
+          "type": "number"
+        },
+        {
+          "column": "amount",
+          "type": "number"
+        },
+        {
+          "column": "tax_amount",
+          "type": "number"
+        },
+        {
+          "column": "net_amount",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "line_id",
+        "entry_no",
+        "line_no",
+        "entry_date",
+        "ym",
+        "fiscal_year",
+        "fiscal_period",
+        "declare_type",
+        "account_code",
+        "account_name",
+        "category",
+        "sub_category",
+        "dc",
+        "display_order",
+        "sub_account",
+        "department",
+        "debit",
+        "credit",
+        "amount",
+        "tax_code",
+        "tax_kind",
+        "tax_amount",
+        "net_amount",
+        "description"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_qs21zi"
+  }
+}

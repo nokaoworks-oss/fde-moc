@@ -1,26 +1,36 @@
 {
   "kind": "objectify",
-  "id": "pl_9y90sb",
+  "id": "pl_6hgsg1",
   "label": "仕訳明細オブジェクト化",
-  "source": "ds_jw93xo",
+  "source": "ds_qs21zi",
   "target": "acct_journal",
   "targetLabel": "仕訳明細",
   "idColumn": "line_id",
   "map": [
+    {
+      "attribute": "line_id",
+      "column": "line_id",
+      "label": "明細ID"
+    },
     {
       "attribute": "entry_no",
       "column": "entry_no",
       "label": "伝票番号"
     },
     {
-      "attribute": "entry_date",
-      "column": "entry_date",
-      "label": "日付"
+      "attribute": "line_no",
+      "column": "line_no",
+      "label": "行番号"
     },
     {
-      "attribute": "declare_type",
-      "column": "declare_type",
-      "label": "区分"
+      "attribute": "entry_date",
+      "column": "entry_date",
+      "label": "計上日"
+    },
+    {
+      "attribute": "ym",
+      "column": "ym",
+      "label": "年月"
     },
     {
       "attribute": "fiscal_year",
@@ -30,12 +40,7 @@
     {
       "attribute": "fiscal_period",
       "column": "fiscal_period",
-      "label": "月度"
-    },
-    {
-      "attribute": "ym",
-      "column": "ym",
-      "label": "年月"
+      "label": "会計期"
     },
     {
       "attribute": "account_code",
@@ -53,29 +58,19 @@
       "label": "区分"
     },
     {
-      "attribute": "bs_pl",
-      "column": "bs_pl",
-      "label": "BS/PL"
+      "attribute": "sub_category",
+      "column": "sub_category",
+      "label": "小区分"
+    },
+    {
+      "attribute": "sub_account",
+      "column": "sub_account",
+      "label": "補助科目"
     },
     {
       "attribute": "department",
       "column": "department",
       "label": "部門"
-    },
-    {
-      "attribute": "tax_code",
-      "column": "tax_code",
-      "label": "税区分コード"
-    },
-    {
-      "attribute": "tax_name",
-      "column": "tax_name",
-      "label": "消費税区分"
-    },
-    {
-      "attribute": "tax_group",
-      "column": "tax_group",
-      "label": "課税区分"
     },
     {
       "attribute": "debit",
@@ -88,6 +83,11 @@
       "label": "貸方金額"
     },
     {
+      "attribute": "tax_code",
+      "column": "tax_code",
+      "label": "消費税区分"
+    },
+    {
       "attribute": "tax_amount",
       "column": "tax_amount",
       "label": "消費税額"
@@ -98,35 +98,11 @@
       "label": "税抜金額"
     },
     {
-      "attribute": "signed_amount",
-      "column": "signed_amount",
-      "label": "増減額"
-    },
-    {
-      "attribute": "balance_amount",
-      "column": "balance_amount",
-      "label": "残高影響額"
-    },
-    {
       "attribute": "description",
       "column": "description",
       "label": "摘要"
-    },
-    {
-      "attribute": "partner",
-      "column": "partner",
-      "label": "取引先"
     }
   ],
-  "linkMap": [
-    {
-      "link": "account",
-      "column": "account_code"
-    },
-    {
-      "link": "voucher",
-      "column": "entry_no"
-    }
-  ],
+  "linkMap": [],
   "replace": true
 }

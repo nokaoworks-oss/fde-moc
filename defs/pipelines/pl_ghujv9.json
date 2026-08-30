@@ -1,8 +1,8 @@
 {
   "kind": "objectify",
-  "id": "pl_33huhm",
+  "id": "pl_ghujv9",
   "label": "伝票オブジェクト化",
-  "source": "ds_ra3gwf",
+  "source": "ds_01decg",
   "target": "acct_voucher",
   "targetLabel": "伝票",
   "idColumn": "entry_no",
@@ -15,12 +15,7 @@
     {
       "attribute": "entry_date",
       "column": "entry_date",
-      "label": "日付"
-    },
-    {
-      "attribute": "declare_type",
-      "column": "declare_type",
-      "label": "区分"
+      "label": "計上日"
     },
     {
       "attribute": "fiscal_year",
@@ -28,29 +23,19 @@
       "label": "会計年度"
     },
     {
-      "attribute": "fiscal_period",
-      "column": "fiscal_period",
-      "label": "月度"
-    },
-    {
-      "attribute": "description",
-      "column": "description",
+      "attribute": "entry_description",
+      "column": "entry_description",
       "label": "摘要"
-    },
-    {
-      "attribute": "partner",
-      "column": "partner",
-      "label": "取引先"
     },
     {
       "attribute": "debit_total",
       "column": "debit_total",
-      "label": "借方計"
+      "label": "借方合計"
     },
     {
       "attribute": "credit_total",
       "column": "credit_total",
-      "label": "貸方計"
+      "label": "貸方合計"
     },
     {
       "attribute": "diff",

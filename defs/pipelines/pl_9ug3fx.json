@@ -1,17 +1,12 @@
 {
   "kind": "objectify",
-  "id": "pl_so6jvg",
+  "id": "pl_9ug3fx",
   "label": "勘定科目オブジェクト化",
-  "source": "ds_gkbqr4",
+  "source": "ds_k5gnym",
   "target": "acct_account",
-  "targetLabel": "科目残高（年度別）",
-  "idColumn": "balance_key",
+  "targetLabel": "勘定科目",
+  "idColumn": "key",
   "map": [
-    {
-      "attribute": "fiscal_year",
-      "column": "fiscal_year",
-      "label": "会計年度"
-    },
     {
       "attribute": "account_code",
       "column": "account_code",
@@ -33,19 +28,19 @@
       "label": "小区分"
     },
     {
-      "attribute": "bs_pl",
-      "column": "bs_pl",
-      "label": "BS/PL"
-    },
-    {
-      "attribute": "normal_balance",
-      "column": "normal_balance",
-      "label": "正常残高"
+      "attribute": "dc",
+      "column": "dc",
+      "label": "貸借"
     },
     {
       "attribute": "display_order",
       "column": "display_order",
       "label": "表示順"
+    },
+    {
+      "attribute": "fiscal_year",
+      "column": "fiscal_year",
+      "label": "会計年度"
     },
     {
       "attribute": "debit_total",
@@ -61,11 +56,6 @@
       "attribute": "balance",
       "column": "balance",
       "label": "残高"
-    },
-    {
-      "attribute": "tax_total",
-      "column": "tax_total",
-      "label": "消費税額"
     },
     {
       "attribute": "line_count",

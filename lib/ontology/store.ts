@@ -205,6 +205,28 @@ export async function upsertObject(
 }
 
 /**
+ * ある型のインスタンスとリンクを全部消す（型そのものの削除に使う）。
+ * リンクは両方向（この型から出るもの・この型へ入るもの）を消す ―― 片方だけ残すと
+ * 存在しない相手を指す壊れたリンクになる。
+ */
+export async function deleteObjectsOfType(type: string): Promise<number> {
+  const c = await db();
+  const p = await c.prepare("select count(*) as n from objects where type = $1");
+  p.bindVarchar(1, type);
+  const n = Number(((await (await p.run()).getRowObjects())[0] as { n: unknown }).n ?? 0);
+  for (const sql of [
+    "delete from objects where type = $1",
+    "delete from links where from_type = $1",
+    "delete from links where to_type = $1",
+  ]) {
+    const d = await c.prepare(sql);
+    d.bindVarchar(1, type);
+    await d.run();
+  }
+  return n;
+}
+
+/**
  * 指定型のうち、渡した ID 群に含まれないインスタンスを削除する（洗い替え）。
  * パイプラインが唯一の生成元である型（仕訳・伝票など）で、元データから消えた行を
  * オントロジー側にも反映するために使う。リンクも併せて落とす。

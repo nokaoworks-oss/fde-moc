@@ -1,17 +1,14 @@
 {
   "kind": "steps",
-  "id": "pl_cca6iz",
+  "id": "pl_cucib4",
   "label": "伝票別貸借チェック",
-  "source": "ds_jw93xo",
+  "source": "ds_qs21zi",
   "steps": [
     {
       "op": "aggregate",
       "groupBy": [
-        "entry_no",
-        "entry_date",
-        "declare_type",
         "fiscal_year",
-        "fiscal_period"
+        "entry_no"
       ],
       "aggregations": [
         {
@@ -32,7 +29,7 @@
     },
     {
       "op": "join",
-      "dataset": "ds_4k599q",
+      "dataset": "ds_wpfetv",
       "kind": "left",
       "on": [
         {
@@ -44,12 +41,12 @@
     {
       "op": "addColumn",
       "name": "diff",
-      "expr": "cast(try_cast(debit_total as double) - try_cast(credit_total as double) as bigint)"
+      "expr": "cast(debit_total as bigint) - cast(credit_total as bigint)"
     },
     {
       "op": "addColumn",
       "name": "balanced",
-      "expr": "case when try_cast(debit_total as double) = try_cast(credit_total as double) then '一致' else '不一致' end"
+      "expr": "case when cast(debit_total as bigint) = cast(credit_total as bigint) then '一致' else '不一致' end"
     },
     {
       "op": "cast",
@@ -57,20 +54,42 @@
         {
           "column": "diff",
           "type": "number"
+        },
+        {
+          "column": "debit_total",
+          "type": "number"
+        },
+        {
+          "column": "credit_total",
+          "type": "number"
         }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "entry_no",
+        "fiscal_year",
+        "entry_date",
+        "entry_description",
+        "debit_total",
+        "credit_total",
+        "diff",
+        "balanced",
+        "line_count"
       ]
     },
     {
       "op": "sort",
       "by": [
         {
-          "column": "entry_date",
+          "column": "entry_no",
           "order": "asc"
         }
       ]
     }
   ],
   "output": {
-    "dataset": "ds_ra3gwf"
+    "dataset": "ds_01decg"
   }
 }

@@ -196,6 +196,35 @@ export async function setPrintSettings(input: {
   await writeDef("settings", "print.json", validated, "帳票の見出しを更新");
 }
 
+/**
+ * オブジェクト型の定義を消す。
+ *
+ * 消す前に「他の定義がこの型を参照していないか」を確かめる。参照を残したまま
+ * 型を消すと、パイプライン・業務アプリ・ルールが存在しない型を指したまま壊れる。
+ * 参照が残っていれば消さずに一覧を返し、先に片づけてもらう。
+ */
+export async function deleteObjectDef(
+  type: string,
+): Promise<{ ok: boolean; references: string[] }> {
+  const reg = await loadRegistry();
+  const refs: string[] = [];
+  for (const p of reg.pipelines)
+    if (p.kind === "objectify" && p.target === type) refs.push(`パイプライン「${p.label}」`);
+  for (const d of reg.dashboards)
+    for (const t of d.tiles) if (t.object === type) refs.push(`業務アプリ「${d.title}」`);
+  for (const r of reg.rules) if (r.target === type) refs.push(`ルール「${r.label}」`);
+  for (const a of reg.actions) if (a.object === type) refs.push(`アクション「${a.label}」`);
+  for (const t of reg.triggers) if (t.on.object === type) refs.push(`トリガー「${t.label}」`);
+  for (const o of reg.objects)
+    for (const l of o.links ?? [])
+      if (l.to === type && o.type !== type) refs.push(`型「${o.label}」のリンク「${l.label}」`);
+
+  const unique = [...new Set(refs)];
+  if (unique.length) return { ok: false, references: unique };
+  await removeDef("objects", `${type}.json`, `オブジェクト型を削除: ${type}`);
+  return { ok: true, references: [] };
+}
+
 export async function deleteDashboard(id: string): Promise<void> {
   await removeDef("dashboards", `${id}.json`, `業務アプリ ${id} を削除`);
 }

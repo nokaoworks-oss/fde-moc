@@ -3,20 +3,32 @@
   "label": "仕訳明細",
   "attributes": [
     {
+      "name": "line_id",
+      "label": "明細ID",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
       "name": "entry_no",
       "label": "伝票番号",
       "type": "string",
       "origin": "pipeline"
     },
     {
-      "name": "entry_date",
-      "label": "日付",
-      "type": "date",
+      "name": "line_no",
+      "label": "行番号",
+      "type": "string",
       "origin": "pipeline"
     },
     {
-      "name": "declare_type",
-      "label": "区分",
+      "name": "entry_date",
+      "label": "計上日",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "ym",
+      "label": "年月",
       "type": "string",
       "origin": "pipeline"
     },
@@ -28,14 +40,8 @@
     },
     {
       "name": "fiscal_period",
-      "label": "月度",
+      "label": "会計期",
       "type": "number",
-      "origin": "pipeline"
-    },
-    {
-      "name": "ym",
-      "label": "年月",
-      "type": "string",
       "origin": "pipeline"
     },
     {
@@ -57,32 +63,20 @@
       "origin": "pipeline"
     },
     {
-      "name": "bs_pl",
-      "label": "BS/PL",
+      "name": "sub_category",
+      "label": "小区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sub_account",
+      "label": "補助科目",
       "type": "string",
       "origin": "pipeline"
     },
     {
       "name": "department",
       "label": "部門",
-      "type": "string",
-      "origin": "pipeline"
-    },
-    {
-      "name": "tax_code",
-      "label": "税区分コード",
-      "type": "string",
-      "origin": "pipeline"
-    },
-    {
-      "name": "tax_name",
-      "label": "消費税区分",
-      "type": "string",
-      "origin": "pipeline"
-    },
-    {
-      "name": "tax_group",
-      "label": "課税区分",
       "type": "string",
       "origin": "pipeline"
     },
@@ -99,6 +93,12 @@
       "origin": "pipeline"
     },
     {
+      "name": "tax_code",
+      "label": "消費税区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
       "name": "tax_amount",
       "label": "消費税額",
       "type": "number",
@@ -111,42 +111,11 @@
       "origin": "pipeline"
     },
     {
-      "name": "signed_amount",
-      "label": "増減額",
-      "type": "number",
-      "origin": "pipeline"
-    },
-    {
-      "name": "balance_amount",
-      "label": "残高影響額",
-      "type": "number",
-      "origin": "pipeline"
-    },
-    {
       "name": "description",
       "label": "摘要",
       "type": "string",
       "origin": "pipeline"
-    },
-    {
-      "name": "partner",
-      "label": "取引先",
-      "type": "string",
-      "origin": "pipeline"
     }
   ],
-  "links": [
-    {
-      "name": "account",
-      "label": "勘定科目",
-      "to": "acct_account",
-      "cardinality": "one"
-    },
-    {
-      "name": "voucher",
-      "label": "伝票",
-      "to": "acct_voucher",
-      "cardinality": "one"
-    }
-  ]
+  "links": []
 }

@@ -10,13 +10,7 @@
     },
     {
       "name": "entry_date",
-      "label": "日付",
-      "type": "date",
-      "origin": "pipeline"
-    },
-    {
-      "name": "declare_type",
-      "label": "区分",
+      "label": "計上日",
       "type": "string",
       "origin": "pipeline"
     },
@@ -27,32 +21,20 @@
       "origin": "pipeline"
     },
     {
-      "name": "fiscal_period",
-      "label": "月度",
-      "type": "number",
-      "origin": "pipeline"
-    },
-    {
-      "name": "description",
+      "name": "entry_description",
       "label": "摘要",
       "type": "string",
       "origin": "pipeline"
     },
     {
-      "name": "partner",
-      "label": "取引先",
-      "type": "string",
-      "origin": "pipeline"
-    },
-    {
       "name": "debit_total",
-      "label": "借方計",
+      "label": "借方合計",
       "type": "number",
       "origin": "pipeline"
     },
     {
       "name": "credit_total",
-      "label": "貸方計",
+      "label": "貸方合計",
       "type": "number",
       "origin": "pipeline"
     },
@@ -73,17 +55,6 @@
       "label": "明細数",
       "type": "number",
       "origin": "pipeline"
-    },
-    {
-      "name": "approval",
-      "label": "承認状況",
-      "type": "enum",
-      "options": [
-        "未承認",
-        "承認済",
-        "差戻し"
-      ],
-      "origin": "manual"
     }
   ],
   "links": []

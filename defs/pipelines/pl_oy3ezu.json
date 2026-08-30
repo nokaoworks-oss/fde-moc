@@ -1,0 +1,53 @@
+{
+  "kind": "objectify",
+  "id": "pl_oy3ezu",
+  "label": "補助科目オブジェクト化",
+  "source": "ds_gheqai",
+  "target": "acct_sub_account",
+  "targetLabel": "補助科目残高",
+  "idColumn": "key",
+  "map": [
+    {
+      "attribute": "account_code",
+      "column": "account_code",
+      "label": "科目コード"
+    },
+    {
+      "attribute": "account_name",
+      "column": "account_name",
+      "label": "勘定科目"
+    },
+    {
+      "attribute": "sub_account",
+      "column": "sub_account",
+      "label": "補助科目"
+    },
+    {
+      "attribute": "fiscal_year",
+      "column": "fiscal_year",
+      "label": "会計年度"
+    },
+    {
+      "attribute": "balance",
+      "column": "balance",
+      "label": "残高"
+    },
+    {
+      "attribute": "debit_total",
+      "column": "debit_total",
+      "label": "借方合計"
+    },
+    {
+      "attribute": "credit_total",
+      "column": "credit_total",
+      "label": "貸方合計"
+    },
+    {
+      "attribute": "line_count",
+      "column": "line_count",
+      "label": "件数"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}

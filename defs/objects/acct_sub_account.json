@@ -1,0 +1,55 @@
+{
+  "type": "acct_sub_account",
+  "label": "補助科目残高",
+  "attributes": [
+    {
+      "name": "account_code",
+      "label": "科目コード",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "account_name",
+      "label": "勘定科目",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sub_account",
+      "label": "補助科目",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_year",
+      "label": "会計年度",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "balance",
+      "label": "残高",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "debit_total",
+      "label": "借方合計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "credit_total",
+      "label": "貸方合計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "line_count",
+      "label": "件数",
+      "type": "number",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

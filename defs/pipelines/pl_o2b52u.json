@@ -1,52 +1,64 @@
 {
   "kind": "steps",
-  "id": "pl_0d8a0e",
+  "id": "pl_o2b52u",
   "label": "月次推移",
-  "source": "ds_jw93xo",
+  "source": "ds_qs21zi",
   "steps": [
     {
       "op": "aggregate",
       "groupBy": [
         "fiscal_year",
-        "fiscal_period",
         "ym",
         "category"
       ],
       "aggregations": [
         {
           "fn": "sum",
-          "column": "balance_amount",
-          "name": "amount"
+          "column": "amount",
+          "name": "total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
         }
       ]
     },
     {
       "op": "addColumn",
-      "name": "period_key",
-      "expr": "ym || '_' || category"
+      "name": "key",
+      "expr": "ym || '-' || category"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "total",
+          "type": "number"
+        }
+      ]
     },
     {
       "op": "select",
       "columns": [
-        "period_key",
+        "key",
         "fiscal_year",
-        "fiscal_period",
         "ym",
         "category",
-        "amount"
+        "total",
+        "line_count"
       ]
     },
     {
       "op": "sort",
       "by": [
         {
-          "column": "period_key",
+          "column": "ym",
           "order": "asc"
         }
       ]
     }
   ],
   "output": {
-    "dataset": "ds_axbly5"
+    "dataset": "ds_vrogec"
   }
 }

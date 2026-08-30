@@ -1,0 +1,52 @@
+{
+  "kind": "steps",
+  "id": "pl_unjd67",
+  "label": "伝票代表行",
+  "source": "ds_qs21zi",
+  "steps": [
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "entry_no",
+          "order": "asc"
+        },
+        {
+          "column": "line_no",
+          "order": "asc"
+        }
+      ]
+    },
+    {
+      "op": "deduplicate",
+      "columns": [
+        "entry_no"
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "entry_no",
+        "entry_date",
+        "description",
+        "sub_account"
+      ]
+    },
+    {
+      "op": "rename",
+      "renames": [
+        {
+          "from": "description",
+          "to": "entry_description"
+        },
+        {
+          "from": "sub_account",
+          "to": "entry_sub"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_wpfetv"
+  }
+}

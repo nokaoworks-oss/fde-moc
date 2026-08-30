@@ -1,0 +1,48 @@
+{
+  "kind": "objectify",
+  "id": "pl_uwgp0q",
+  "label": "消費税区分オブジェクト化",
+  "source": "ds_edys6h",
+  "target": "acct_tax",
+  "targetLabel": "消費税区分",
+  "idColumn": "key",
+  "map": [
+    {
+      "attribute": "tax_code",
+      "column": "tax_code",
+      "label": "消費税区分"
+    },
+    {
+      "attribute": "tax_kind",
+      "column": "tax_kind",
+      "label": "種別"
+    },
+    {
+      "attribute": "fiscal_year",
+      "column": "fiscal_year",
+      "label": "会計年度"
+    },
+    {
+      "attribute": "gross",
+      "column": "gross",
+      "label": "税込金額"
+    },
+    {
+      "attribute": "tax_total",
+      "column": "tax_total",
+      "label": "消費税額"
+    },
+    {
+      "attribute": "net_total",
+      "column": "net_total",
+      "label": "税抜金額"
+    },
+    {
+      "attribute": "line_count",
+      "column": "line_count",
+      "label": "件数"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}

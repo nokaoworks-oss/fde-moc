@@ -1,0 +1,75 @@
+{
+  "kind": "steps",
+  "id": "pl_rcpivt",
+  "label": "消費税区分別集計",
+  "source": "ds_qs21zi",
+  "steps": [
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "fiscal_year",
+        "tax_code",
+        "tax_kind"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "amount",
+          "name": "gross"
+        },
+        {
+          "fn": "sum",
+          "column": "tax_amount",
+          "name": "tax_total"
+        },
+        {
+          "fn": "sum",
+          "column": "net_amount",
+          "name": "net_total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "key",
+      "expr": "cast(fiscal_year as varchar) || '-' || tax_code"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "gross",
+          "type": "number"
+        },
+        {
+          "column": "tax_total",
+          "type": "number"
+        },
+        {
+          "column": "net_total",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "key",
+        "fiscal_year",
+        "tax_code",
+        "tax_kind",
+        "gross",
+        "tax_total",
+        "net_total",
+        "line_count"
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_edys6h"
+  }
+}

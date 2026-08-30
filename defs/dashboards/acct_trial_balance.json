@@ -5,14 +5,14 @@
     {
       "name": "year",
       "label": "会計年度",
-      "object": "acct_account",
+      "object": "acct_journal",
       "attribute": "fiscal_year",
       "order": "desc"
     }
   ],
   "tiles": [
     {
-      "id": "tb1",
+      "id": "t1",
       "title": "借方合計",
       "viz": "stat",
       "object": "acct_account",
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "id": "tb2",
+      "id": "t2",
       "title": "貸方合計",
       "viz": "stat",
       "object": "acct_account",
@@ -50,27 +50,7 @@
       ]
     },
     {
-      "id": "tb3",
-      "title": "区分別 残高",
-      "viz": "bar",
-      "object": "acct_account",
-      "groupBy": "category",
-      "columns": [],
-      "width": "full",
-      "measure": {
-        "fn": "sum",
-        "attribute": "balance"
-      },
-      "filter": [
-        {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        }
-      ]
-    },
-    {
-      "id": "tb4",
+      "id": "t3",
       "title": "合計残高試算表",
       "viz": "table",
       "object": "acct_account",
@@ -93,8 +73,7 @@
       "sort": {
         "attribute": "display_order",
         "order": "asc"
-      },
-      "limit": 100
+      }
     }
   ]
 }

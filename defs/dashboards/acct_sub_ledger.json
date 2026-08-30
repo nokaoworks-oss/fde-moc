@@ -1,0 +1,72 @@
+{
+  "id": "acct_sub_ledger",
+  "title": "⑤ 補助科目残高",
+  "params": [
+    {
+      "name": "year",
+      "label": "会計年度",
+      "object": "acct_journal",
+      "attribute": "fiscal_year",
+      "order": "desc"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "s1",
+      "title": "補助科目の件数",
+      "viz": "stat",
+      "object": "acct_sub_account",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "補助科目別 残高",
+      "viz": "bar",
+      "object": "acct_sub_account",
+      "groupBy": "sub_account",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "balance"
+      },
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "補助科目別 残高明細",
+      "viz": "table",
+      "object": "acct_sub_account",
+      "columns": [
+        "account_name",
+        "sub_account",
+        "debit_total",
+        "credit_total",
+        "balance",
+        "line_count"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    }
+  ]
+}

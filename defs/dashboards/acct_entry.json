@@ -1,11 +1,11 @@
 {
   "id": "acct_entry",
-  "title": "⓪ 複合仕訳入力",
+  "title": "⓪ 仕訳入力",
   "params": [
     {
       "name": "year",
       "label": "会計年度",
-      "object": "acct_account",
+      "object": "acct_journal",
       "attribute": "fiscal_year",
       "order": "desc"
     }
@@ -18,23 +18,17 @@
       "object": "acct_journal",
       "columns": [],
       "width": "full",
-      "filter": [
-        {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        }
-      ],
+      "filter": [],
       "form": {
-        "dataset": "ds_86qpr1",
+        "dataset": "d_tkvarx",
         "idColumn": "line_id",
         "groupColumn": "entry_no",
-        "groupPrefix": "V",
+        "groupPrefix": "",
         "lineColumn": "line_no",
         "header": [
           {
             "column": "entry_date",
-            "label": "年月日",
+            "label": "計上日",
             "input": "date",
             "required": true
           },
@@ -49,12 +43,6 @@
             "label": "摘要",
             "input": "text",
             "required": true
-          },
-          {
-            "column": "partner",
-            "label": "取引先",
-            "input": "text",
-            "required": false
           }
         ],
         "lines": [
@@ -63,11 +51,17 @@
             "label": "科目",
             "input": "select",
             "optionsFrom": {
-              "dataset": "ds_pxqf9h",
+              "dataset": "x_60dggc",
               "valueColumn": "account_code",
               "labelColumn": "account_name"
             },
             "required": true
+          },
+          {
+            "column": "sub_account",
+            "label": "補助科目",
+            "input": "text",
+            "required": false
           },
           {
             "column": "debit",
@@ -86,16 +80,10 @@
             "label": "消費税区分",
             "input": "select",
             "optionsFrom": {
-              "dataset": "ds_31ghb7",
+              "dataset": "x_ob3k9n",
               "valueColumn": "tax_code",
-              "labelColumn": "tax_name"
+              "labelColumn": "tax_label"
             },
-            "required": false
-          },
-          {
-            "column": "department",
-            "label": "部門",
-            "input": "text",
             "required": false
           }
         ],
@@ -114,10 +102,9 @@
         "entry_date",
         "entry_no",
         "account_name",
+        "sub_account",
         "debit",
         "credit",
-        "tax_name",
-        "department",
         "description"
       ],
       "width": "full",
@@ -143,20 +130,20 @@
       "width": "half",
       "filter": [
         {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        },
-        {
           "attribute": "balanced",
           "op": "eq",
           "value": "不一致"
+        },
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
         }
       ]
     },
     {
       "id": "e4",
-      "title": "未承認の伝票",
+      "title": "伝票枚数",
       "viz": "stat",
       "object": "acct_voucher",
       "columns": [],
@@ -166,11 +153,6 @@
           "attribute": "fiscal_year",
           "op": "eq",
           "value": "$year"
-        },
-        {
-          "attribute": "approval",
-          "op": "eq",
-          "value": "未承認"
         }
       ]
     }

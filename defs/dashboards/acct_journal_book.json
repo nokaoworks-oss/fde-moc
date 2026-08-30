@@ -5,7 +5,7 @@
     {
       "name": "year",
       "label": "会計年度",
-      "object": "acct_account",
+      "object": "acct_journal",
       "attribute": "fiscal_year",
       "order": "desc"
     }
@@ -13,6 +13,21 @@
   "tiles": [
     {
       "id": "j1",
+      "title": "仕訳件数",
+      "viz": "stat",
+      "object": "acct_journal",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "fiscal_year",
+          "op": "eq",
+          "value": "$year"
+        }
+      ]
+    },
+    {
+      "id": "j2",
       "title": "借方合計",
       "viz": "stat",
       "object": "acct_journal",
@@ -31,79 +46,22 @@
       ]
     },
     {
-      "id": "j2",
-      "title": "貸方合計",
-      "viz": "stat",
-      "object": "acct_journal",
-      "columns": [],
-      "width": "half",
-      "measure": {
-        "fn": "sum",
-        "attribute": "credit"
-      },
-      "filter": [
-        {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        }
-      ]
-    },
-    {
       "id": "j3",
-      "title": "月度別 仕訳金額（借方）",
-      "viz": "bar",
-      "object": "acct_journal",
-      "groupBy": "ym",
-      "columns": [],
-      "width": "half",
-      "measure": {
-        "fn": "sum",
-        "attribute": "debit"
-      },
-      "filter": [
-        {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        }
-      ]
-    },
-    {
-      "id": "j4",
-      "title": "部門別 発生額",
-      "viz": "pie",
-      "object": "acct_journal",
-      "groupBy": "department",
-      "columns": [],
-      "width": "half",
-      "measure": {
-        "fn": "sum",
-        "attribute": "balance_amount"
-      },
-      "filter": [
-        {
-          "attribute": "fiscal_year",
-          "op": "eq",
-          "value": "$year"
-        }
-      ]
-    },
-    {
-      "id": "j5",
-      "title": "仕訳一覧（日付順）",
+      "title": "仕訳帳",
       "viz": "table",
       "object": "acct_journal",
       "columns": [
         "entry_date",
         "entry_no",
-        "declare_type",
+        "line_no",
+        "account_code",
         "account_name",
+        "sub_account",
         "debit",
         "credit",
-        "tax_name",
-        "description",
-        "partner"
+        "tax_code",
+        "tax_amount",
+        "description"
       ],
       "width": "full",
       "filter": [
@@ -114,10 +72,9 @@
         }
       ],
       "sort": {
-        "attribute": "entry_date",
+        "attribute": "line_id",
         "order": "asc"
-      },
-      "limit": 200
+      }
     }
   ]
 }

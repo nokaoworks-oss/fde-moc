@@ -1,0 +1,97 @@
+{
+  "kind": "steps",
+  "id": "pl_115sla",
+  "label": "補助科目別残高",
+  "source": "ds_qs21zi",
+  "steps": [
+    {
+      "op": "filter",
+      "where": [
+        {
+          "column": "sub_account",
+          "op": "ne",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "op": "aggregate",
+      "groupBy": [
+        "fiscal_year",
+        "account_code",
+        "account_name",
+        "sub_account",
+        "dc"
+      ],
+      "aggregations": [
+        {
+          "fn": "sum",
+          "column": "debit",
+          "name": "debit_total"
+        },
+        {
+          "fn": "sum",
+          "column": "credit",
+          "name": "credit_total"
+        },
+        {
+          "fn": "count",
+          "name": "line_count"
+        }
+      ]
+    },
+    {
+      "op": "addColumn",
+      "name": "balance",
+      "expr": "case when dc = '貸方' then cast(credit_total as bigint) - cast(debit_total as bigint) else cast(debit_total as bigint) - cast(credit_total as bigint) end"
+    },
+    {
+      "op": "addColumn",
+      "name": "key",
+      "expr": "cast(fiscal_year as varchar) || '-' || account_code || '-' || sub_account"
+    },
+    {
+      "op": "cast",
+      "casts": [
+        {
+          "column": "balance",
+          "type": "number"
+        },
+        {
+          "column": "debit_total",
+          "type": "number"
+        },
+        {
+          "column": "credit_total",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "columns": [
+        "key",
+        "fiscal_year",
+        "account_code",
+        "account_name",
+        "sub_account",
+        "balance",
+        "debit_total",
+        "credit_total",
+        "line_count"
+      ]
+    },
+    {
+      "op": "sort",
+      "by": [
+        {
+          "column": "balance",
+          "order": "desc"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "dataset": "ds_gheqai"
+  }
+}

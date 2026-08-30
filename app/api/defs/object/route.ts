@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createObjectDef } from "@/lib/defs/loader";
 import { withValidation } from "@/lib/api/with-validation";
+import { deleteObjectDef } from "@/lib/defs/loader";
+import { deleteObjectsOfType } from "@/lib/ontology/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,3 +34,24 @@ export const POST = withValidation(body, async (data) => {
     );
   }
 });
+
+/**
+ * オブジェクト型を削除する（?type=）。
+ * 参照が残っていれば消さずに 409 で一覧を返す ―― 参照を残したまま型を消すと、
+ * パイプラインや業務アプリが存在しない型を指したまま壊れるため。
+ */
+export async function DELETE(req: Request) {
+  const type = new URL(req.url).searchParams.get("type");
+  if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
+  const r = await deleteObjectDef(type);
+  if (!r.ok)
+    return NextResponse.json(
+      {
+        error: "この型を参照している定義が残っています。先にそちらを削除してください",
+        references: r.references,
+      },
+      { status: 409 },
+    );
+  const removed = await deleteObjectsOfType(type);
+  return NextResponse.json({ ok: true, removedInstances: removed });
+}
