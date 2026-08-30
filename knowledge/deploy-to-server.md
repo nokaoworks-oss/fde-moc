@@ -1,31 +1,34 @@
 ---
 type: runbook
-title: Oracle Cloud + Cloudflare へのデプロイ
-description: 3名で使う会計アプリを、受信ポートを一つも開けずに常時稼働させる手順
+title: 他の人にも使ってもらうとき
+description: 認証を前に立てて、受信ポートを一つも開けずに公開する
 resource: docker-compose.yml
-tags: [運用, デプロイ, oracle-cloud, cloudflare, 認証]
+tags: [運用, デプロイ, cloudflare, 認証]
 timestamp: 2026-08-23
 ---
 
-# Oracle Cloud + Cloudflare へのデプロイ
+# 他の人にも使ってもらうとき
+
+自分ひとりで使う間は [手元の PC で動かす](/run-on-local-pc.md) で足りる。
+**利用者が増えたらこの手順に移る。** ホスト（手元の PC でも VPS でも）は問わない。
 
 ## 構成
 
 ```
 [利用者のブラウザ]
       │ HTTPS
-[Cloudflare Access]      ← Google ログインで許可した人だけ通す
-      │ Tunnel（VM から外向きに張る接続）
-[Oracle Cloud VM]
+[Cloudflare Access]      ← ログインで許可した人だけ通す
+      │ Tunnel（ホストから外向きに張る接続）
+[ホスト]
       └ docker compose
           ├ app         Next.js（127.0.0.1:3000 のみ）
           └ cloudflared トンネル
         永続ボリューム /data … DuckDB・defs・ブランチ用Git・スナップショット
 ```
 
-**VM の受信ポートは SSH 以外ひとつも開けない。** `cloudflared` が VM 側から Cloudflare へ
-外向きに接続するため、グローバル IP をスキャンされても何も見えない。TLS 証明書も
-Cloudflare 側が持つので更新運用が発生しない。
+**受信ポートを一つも開けない。** `cloudflared` がホスト側から Cloudflare へ外向きに
+接続するので、ルーターのポート開放も固定 IP も要らない。TLS 証明書も Cloudflare が持つ
+ため更新運用が発生しない。手元の PC をそのままホストにしてもよい。
 
 ## なぜサーバーレス（Vercel / Render 無料枠）では動かないか
 
@@ -33,28 +36,32 @@ Cloudflare 側が持つので更新運用が発生しない。
 2. 型や業務アプリを作ると **`defs/` にファイルを書く**（サーバーレスは読み取り専用）
 3. DuckDB は**ネイティブモジュール＋ファイル 1 個**（環境が使い捨てだとデータが消える）
 
-必要なのは「常駐プロセス＋消えないディスク」。逆にこれさえあれば、3 名程度なら
+必要なのは「常駐プロセス＋消えないディスク」。逆にこれさえあれば、数名程度なら
 DuckDB のままで足りる（Postgres への移行は複数インスタンス化＝SaaS 展開時の話）。
 
 ## 費用
 
-Oracle Cloud Always Free と Cloudflare Zero Trust 無料枠（50ユーザーまで）で運用費は 0 円。
+Cloudflare Zero Trust の無料枠は 50 ユーザーまで。
 **ドメインだけ 1 つ必要**（Cloudflare Access は `trycloudflare.com` の使い捨て URL には掛けられない）。
 Cloudflare Registrar は原価販売で `.com` が年 1,500 円前後。既存ドメインがあれば不要。
 
+ホストを別に借りる場合の目安:
+
+| | 費用 | 備考 |
+|---|---|---|
+| 手元の PC / ミニ PC | 0 円 | その PC が起動している間だけ |
+| 国内 VPS（さくら・ConoHa・Xserver） | 月 500〜900 円 | 請求書が出るので法人の経費処理が素直 |
+| Fly.io / Railway | 月 2〜5 ドル | OS 管理が不要。ドル建て |
+
 ## 手順
 
-### 1. Oracle Cloud に VM を作る
+### 1. ホストを用意する
 
-- リージョンは東京か大阪
-- シェイプ **VM.Standard.A1.Flex（Ampere / ARM64）** で **2 OCPU / 12GB**
-  （Always Free 枠は合計 4 OCPU / 24GB まで）
-- イメージ **Ubuntu 24.04**、ブートボリューム 50GB
-- SSH 公開鍵を登録
+Docker が動く常時起動のマシンであれば何でもよい。手元の PC を使う場合は
+Docker Desktop（または WSL2 上の Docker）を入れる。VPS の場合は Ubuntu 24.04 を選ぶ。
 
-> Ampere は人気で在庫切れになることがある。その場合は
-> `VM.Standard.E2.1.Micro`（AMD / 1GB RAM）でも動くが、**メモリ 1GB ではイメージのビルドが落ちる**。
-> その場合は下の「ビルドを GitHub Actions に逃がす」を使う。
+> メモリ 1GB のプランでは**イメージのビルドが落ちる**。その場合は下の
+> 「ビルドを GitHub Actions に逃がす」を使う。
 
 ### 2. Docker を入れる
 
@@ -95,9 +102,9 @@ docker compose up -d --build
 データセットがまだ無いだけで、データを入れれば解消する。
 
 1. 手元の `/backups` で「今すぐバックアップ」を取る
-2. `%LOCALAPPDATA%\fdemoc\snapshots\<取得ID>` フォルダごと VM へ転送する
+2. `%LOCALAPPDATA%\fdemoc\snapshots\<取得ID>` フォルダごとホストへ転送する
    ```bash
-   scp -r "<取得ID>" ubuntu@<VMのIP>:/tmp/
+   scp -r "<取得ID>" ubuntu@<ホスト>:/tmp/
    ```
 3. コンテナのボリュームへ入れる
    ```bash
@@ -110,7 +117,7 @@ docker compose up -d --build
 ### 6. オフサイトバックアップ
 
 アプリは `/data/snapshots` に世代バックアップを自動で作るが、**同じディスク上にある**。
-VM ごと失う事態に備えて、夜間に外へ送る。
+ホストごと失う事態に備えて、夜間に外へ送る。
 
 ```bash
 # /etc/cron.daily/fdemoc-backup
@@ -119,11 +126,11 @@ docker run --rm -v fdemoc_fdemoc-data:/data -v /var/backups:/out alpine \
 # 続けて rclone なり scp なりで外部ストレージへ
 ```
 
-## ビルドを GitHub Actions に逃がす（メモリの小さい VM の場合）
+## ビルドを GitHub Actions に逃がす（メモリの小さいホストの場合）
 
-VM 上で `docker compose build` せず、GitHub Actions で ARM64 イメージを作って
-GitHub Container Registry（プライベート無料）に置き、VM は `docker compose pull` するだけにする。
-VM のメモリ制約を完全に回避できる。必要になったら `.github/workflows/` を足す。
+ホスト上で `docker compose build` せず、GitHub Actions で ARM64 イメージを作って
+GitHub Container Registry（プライベート無料）に置き、ホストは `docker compose pull` するだけにする。
+メモリ制約を完全に回避できる。必要になったら `.github/workflows/` を足す。
 
 ## 運用上の注意
 

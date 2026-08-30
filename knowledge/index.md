@@ -13,5 +13,6 @@ Open Knowledge Format (OKF v0.1) に倣い、YAML フロントマター＋Markdo
 
 ## 目次
 
-- [Oracle Cloud + Cloudflare へのデプロイ](/deploy-oracle-cloudflare.md) — 3名で使う会計アプリを常時稼働させる手順
+- [手元の PC で動かす](/run-on-local-pc.md) — 現在の運用。外に出さずに会計アプリを常時使う
+- [他の人にも使ってもらうとき](/deploy-to-server.md) — Cloudflare Tunnel + Access で認証を前に立てて公開する
 - [データの永続化とバックアップ](/data-durability.md) — どこに何が保存され、何をどう戻すか

@@ -61,7 +61,7 @@ Git の利点がひとつも効かず、リポジトリだけが膨らむ。
 `<data>` フォルダを別の場所へ複製する運用が別途要る。
 
 - 手元 PC … クラウド同期フォルダ（OneDrive 等）配下を `FDEMOC_DATA_DIR` に指定するのが最も簡単
-- サーバ … 夜間に `/data` を tar して外部ストレージへ送る（[デプロイ手順](/deploy-oracle-cloudflare.md) 参照）
+- サーバ … 夜間に `/data` を tar して外部ストレージへ送る（[デプロイ手順](/deploy-to-server.md) 参照）
 
 ## 未対応
 

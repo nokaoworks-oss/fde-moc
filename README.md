@@ -66,8 +66,9 @@ components/  shadcn/ui ベースのスキーマ駆動UI
 （既定は Windows `%LOCALAPPDATA%\fdemoc` / Linux `~/.local/share/fdemoc`、`FDEMOC_DATA_DIR` で変更可）。
 `/backups` 画面から世代バックアップの取得・復元ができる。
 
+- [手元の PC で動かす](knowledge/run-on-local-pc.md)（日常利用は `scripts/start-local.ps1`）
 - [データの永続化とバックアップ](knowledge/data-durability.md)
-- [Oracle Cloud + Cloudflare へのデプロイ](knowledge/deploy-oracle-cloudflare.md)
+- [他の人にも使ってもらうとき](knowledge/deploy-to-server.md)
 
 `git` バイナリと永続ディスクが要るため、サーバーレス（Vercel 等）では動かない。
 
