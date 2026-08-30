@@ -2,6 +2,7 @@
 
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StaleBanner } from "@/components/stale-banner";
 
 /**
  * 業務アプリを「帳票」として出力する汎用ビュー（決算報告書・試算表・元帳などに共通）。
@@ -53,6 +54,11 @@ export function ReportView({
         <span className="text-xs text-muted-foreground">
           ブラウザの印刷ダイアログで「PDFとして保存」を選ぶと帳票ファイルになります
         </span>
+      </div>
+
+      {/* 古い数字のまま決算書を配るのが最悪なので、印刷面にも残す（print:hidden にしない） */}
+      <div className="mb-3 empty:mb-0">
+        <StaleBanner />
       </div>
 
       <div id="print-doc" className="rounded-lg border bg-white p-8 text-black">

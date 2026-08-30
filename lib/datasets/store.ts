@@ -405,6 +405,34 @@ export async function keyValues(id: string, column: string): Promise<Set<string>
   return new Set(rows.map((x) => String(x.k ?? "").trim()));
 }
 
+/**
+ * 指定列の値が一致する行をまとめて削除する。
+ * 確定（書き戻し）のやり直しで、古い確定行を捨ててから入れ直すのに使う。
+ */
+export async function deleteRowsByKey(
+  id: string,
+  column: string,
+  keys: string[],
+): Promise<number> {
+  const meta = await getMeta(id);
+  if (!meta || keys.length === 0) return 0;
+  if (!meta.columns.some((c) => c.name === column)) return 0;
+  const c = await ensure();
+  const p = await c.prepare(
+    `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
+  );
+  for (const k of keys) {
+    p.bindVarchar(1, k);
+    await p.run();
+  }
+  const rowCount = await countRows(c, id);
+  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  up.bindInteger(1, rowCount);
+  up.bindVarchar(2, id);
+  await up.run();
+  return keys.length;
+}
+
 /** 取込元データセットに行を追記（手入力・API受信）。 */
 export async function appendRows(
   id: string,

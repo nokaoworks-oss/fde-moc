@@ -12,6 +12,7 @@ import {
   GripVertical,
   Printer,
 } from "lucide-react";
+import { StaleBanner } from "@/components/stale-banner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -352,6 +353,11 @@ export function WorkshopView() {
         >
           <Plus className="size-3.5" /> 新しいアプリ
         </button>
+      </div>
+
+      {/* 確定済みの数字が古い＝この画面の集計が信用できない状態。記帳する人の目に入る場所に出す */}
+      <div className="pb-2 empty:pb-0">
+        <StaleBanner />
       </div>
 
       {params.length > 0 && (

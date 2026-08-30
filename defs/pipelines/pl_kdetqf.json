@@ -19,6 +19,7 @@
     }
   ],
   "output": {
-    "dataset": "ds_hjull5"
+    "dataset": "ds_hjull5",
+    "materializeInto": "ds_86qpr1"
   }
 }

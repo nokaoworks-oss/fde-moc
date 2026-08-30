@@ -19,6 +19,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MaterializePanel } from "@/components/materialize-panel";
 import { Card, CardContent } from "@/components/ui/card";
 import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
@@ -393,6 +394,9 @@ export function DatasetsView() {
               onClose={() => setShowObjectify(false)}
             />
           )}
+
+          {/* 確定（書き戻し）の宣言がある派生データセットにだけ出る */}
+          <MaterializePanel datasetId={detail.meta.id} onDone={() => open(detail.meta.id)} />
 
           <Card>
             <CardContent className="space-y-3 pt-5">

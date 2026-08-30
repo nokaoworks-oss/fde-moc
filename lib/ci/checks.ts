@@ -6,6 +6,7 @@ import { search } from "@/lib/ontology/store";
 import { listDatasets } from "@/lib/datasets/store";
 import { referencedIds } from "@/lib/datasets/transform";
 import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
+import { materializeStatuses } from "@/lib/datasets/materialize";
 
 /**
  * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
@@ -299,6 +300,29 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
     ok: pIssues.length === 0,
     detail: pIssues.length ? `${pIssues.length}件の問題` : "全パイプラインの参照OK",
     issues: pIssues.length ? pIssues : undefined,
+  });
+
+  // 確定（書き戻し）済みの行が、今の計算結果と食い違っていないか。
+  // 年次繰越のあとに前期を修正すると、繰越済みの行だけが古いまま残る ――
+  // これを黙って見逃すと帳簿が信用できなくなるので、デプロイゲートで検出する。
+  const mats = await materializeStatuses(reg);
+  const mIssues: CIIssue[] = mats
+    .filter((m) => m.stale > 0)
+    .map((m) => ({
+      message: `${m.targetName}: 確定済みの ${m.stale} 件が「${m.sourceName}」の計算結果と食い違っています`,
+      cause:
+        "確定（書き戻し）したあとに元データが変わりました。書き戻した行は実データなので自動では追従しません",
+      fix: `「データセット」画面で「${m.sourceName}」を開き、「上書きして再確定」で確定し直してください`,
+    }));
+  results.push({
+    name: "確定済みデータの整合性",
+    ok: mIssues.length === 0,
+    detail: mats.length === 0
+      ? "確定の宣言なし"
+      : mIssues.length
+        ? `${mIssues.length}件の食い違い`
+        : `${mats.length}件の確定すべて一致`,
+    issues: mIssues.length ? mIssues : undefined,
   });
 
   const vIssues = await checkVisionSamples(reg);

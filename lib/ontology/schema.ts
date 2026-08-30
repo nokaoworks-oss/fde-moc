@@ -293,20 +293,33 @@ export const transformStep = z.discriminatedUnion("op", [
 ]);
 export type TransformStep = z.infer<typeof transformStep>;
 
+/**
+ * パイプラインの出力先。
+ *
+ * materializeInto を書くと「この計算結果を、その取込元データセットへ確定として
+ * 書き戻す」関係を宣言したことになる（年次繰越・締め処理・スナップショット確定）。
+ * 書き戻した行は実データになりパイプラインの管理から外れるため、以後に上流が
+ * 変わると内容が古くなる。この宣言を手がかりに汎用の整合チェックが働く。
+ */
+const pipelineOutput = z.object({
+  dataset: z.string().min(1), // 出力データセットID
+  materializeInto: z.string().min(1).optional(), // 確定の書き戻し先（取込元データセットID）
+});
+
 export const pipelineDef = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("transform"),
     id: z.string().min(1),
     label: z.string().min(1),
     spec: transformSpec,
-    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+    output: pipelineOutput,
   }),
   z.object({
     kind: z.literal("graph"),
     id: z.string().min(1),
     label: z.string().min(1),
     graph: pipelineGraph,
-    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+    output: pipelineOutput,
   }),
   z.object({
     kind: z.literal("objectify"),
@@ -342,7 +355,7 @@ export const pipelineDef = z.discriminatedUnion("kind", [
     label: z.string().min(1),
     source: z.string().min(1), // 起点データセットID
     steps: z.array(transformStep).default([]), // 線形の加工ステップ
-    output: z.object({ dataset: z.string().min(1) }), // 出力データセットID
+    output: pipelineOutput,
   }),
 ]);
 export type PipelineDef = z.infer<typeof pipelineDef>;

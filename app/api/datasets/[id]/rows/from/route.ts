@@ -5,6 +5,7 @@ import {
   getDatasetMeta,
   appendRows,
   keyValues,
+  deleteRowsByKey,
   DuplicateKeyError,
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
@@ -18,6 +19,11 @@ const body = z.object({
   source: z.string().min(1),
   /** 事前確認だけして書き込まない（件数と主キー重複を返す）。 */
   dryRun: z.boolean().default(false),
+  /**
+   * append   … 既に確定済みの主キーは触らない（既定・冪等）
+   * reconcile… 確定済みの行を捨てて計算結果で入れ直す（上流が変わったときのやり直し）
+   */
+  mode: z.enum(["append", "reconcile"]).default("append"),
 });
 
 const MAX_ROWS = 100_000;
@@ -56,21 +62,28 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const seen = new Set<string>();
     const rows: Record<string, unknown>[] = [];
     const skipped: string[] = [];
+    const replaced: string[] = [];
     for (const r of src.rows) {
       const row: Record<string, unknown> = {};
       for (const c of cols) row[c] = r[c] ?? "";
       const k = key ? String(row[key] ?? "").trim() : "";
       if (key) {
         if (k === "") continue; // 主キーが空の行は取り込まない
-        if (existing.has(k) || seen.has(k)) { skipped.push(k); continue; }
+        if (seen.has(k)) { skipped.push(k); continue; }
+        if (existing.has(k)) {
+          // やり直しでは確定済みの行を捨てて入れ直す（追記のままだと古い値が残る）
+          if (data.mode !== "reconcile") { skipped.push(k); continue; }
+          replaced.push(k);
+        }
         seen.add(k);
       }
       rows.push(row);
     }
 
     const summary = {
-      target: target.name, source: src.meta.name,
+      target: target.name, source: src.meta.name, mode: data.mode,
       appendable: rows.length, skippedDuplicates: skipped.length,
+      replaced: replaced.length,
       missingColumns: missing,
     };
     if (data.dryRun) return NextResponse.json({ ok: true, dryRun: true, ...summary });
@@ -78,6 +91,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ error: "追記できる行がありません", ...summary }, { status: 409 });
 
     try {
+      if (key && replaced.length) await deleteRowsByKey(id, key, replaced);
       const updated = await appendRows(id, rows);
       const recomputed = await recomputeDataset(id);
       return NextResponse.json({ ok: true, ...summary, rowCount: updated?.rowCount, recomputed });
