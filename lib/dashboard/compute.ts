@@ -1,16 +1,15 @@
 import type {
   DashboardTile,
   ObjectDef,
-  TileFilter,
   TileForm,
   TileMeasure,
   DashboardParam,
 } from "@/lib/ontology/schema";
 import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
-import { getObjects, type StoredObject } from "@/lib/ontology/store";
+import { queryObjects } from "@/lib/ontology/store";
 import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
-import { matchesAll } from "@/lib/ontology/filter";
+import { groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
 
 /**
  * ワークショップのウィジェットを実データで計算する（server専用）。
@@ -40,35 +39,36 @@ export type ComputedTile = DashboardTile & {
 const LABELS = (o: ObjectDef | undefined) =>
   new Map((o?.attributes ?? []).map((a) => [a.name, a.label]));
 
-const num = (v: unknown): number => {
-  const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/,/g, ""));
-  return Number.isFinite(n) ? n : 0;
-};
-
-/** 絞り込み条件を1件のオブジェクトに適用する。 */
-/** ウィジェットの絞り込み。比較の意味は検証ルールと共通（lib/ontology/filter.ts）。 */
-function matches(attrs: Record<string, unknown>, filters: TileFilter[]): boolean {
-  return matchesAll(attrs, filters);
-}
-
-/** 集計値を出す。count は件数、それ以外は指定属性の数値集計。 */
-function measureOf(objs: StoredObject[], m: TileMeasure | undefined): number {
-  const fn = m?.fn ?? "count";
-  if (fn === "count" || !m?.attribute) return objs.length;
-  const vals = objs.map((o) => num(o.attrs[m.attribute as string]));
-  if (!vals.length) return 0;
-  switch (fn) {
-    case "sum": return vals.reduce((a, b) => a + b, 0);
-    case "avg": return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    case "min": return Math.min(...vals);
-    case "max": return Math.max(...vals);
-    default: return objs.length;
-  }
-}
-
 const FN_LABEL: Record<string, string> = {
   count: "件数", sum: "合計", avg: "平均", min: "最小", max: "最大",
 };
+
+/**
+ * 表のセルを、保存されている型に戻す。
+ *
+ * SQL は文字列で返すが、属性は定義された型で保存されている（数値は数値、真偽は真偽）。
+ * 文字列のまま返すと、Excel 書き出しの数値セルや画面の桁区切りが崩れる。
+ * 数値として読めない値は文字列のまま残す ―― 勝手に 0 にすると、
+ * 入力の誤りを画面が握りつぶすことになる。
+ */
+function restoreTypes(
+  row: Record<string, unknown>,
+  names: readonly string[],
+  types: Map<string, string | undefined>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { __id: row.__id };
+  for (const n of names) {
+    const raw = String(row[n] ?? "");
+    const t = types.get(n);
+    if (raw === "") out[n] = "";
+    else if (t === "number") {
+      const v = Number(raw);
+      out[n] = Number.isFinite(v) ? v : raw;
+    } else if (t === "boolean") out[n] = raw === "true" ? true : raw === "false" ? false : raw;
+    else out[n] = raw;
+  }
+  return out;
+}
 
 function measureLabelOf(m: TileMeasure | undefined, labels: Map<string, string>): string {
   const fn = m?.fn ?? "count";
@@ -122,16 +122,19 @@ export async function computeTile(
   const objectLabel = objDef?.label ?? tile.object;
   const labels = LABELS(objDef);
   const filters = tile.filter ?? [];
-  const all = await getObjects(tile.object);
-  const objs = filters.length ? all.filter((o) => matches(o.attrs, filters)) : all;
   const measureLabel = measureLabelOf(tile.measure, labels);
 
   if (tile.viz === "form") {
     return { ...tile, objectLabel, ...(await computeForm(tile.form)) };
   }
 
+  // 以下はすべて DB 側で絞り込み・集計する。全件を JS へ運ぶと件数に比例して遅くなる。
+  const one = async (frag: { sql: string; params: string[] }) =>
+    (await queryObjects(frag.sql, frag.params))[0];
+
   if (tile.viz === "stat") {
-    return { ...tile, objectLabel, measureLabel, value: measureOf(objs, tile.measure) };
+    const row = await one(measureSql(tile.object, filters, tile.measure));
+    return { ...tile, objectLabel, measureLabel, value: Number(row?.v ?? 0) };
   }
 
   if (tile.viz === "table") {
@@ -143,43 +146,26 @@ export async function computeTile(
     const types = new Map((objDef?.attributes ?? []).map((a) => [a.name, a.type]));
     const cols = names.map((n) => ({ name: n, label: labels.get(n) ?? n, type: types.get(n) }));
 
-    const sorted = [...objs];
-    if (tile.sort) {
-      const { attribute, order } = tile.sort;
-      const numeric = objDef?.attributes.find((a) => a.name === attribute)?.type === "number";
-      sorted.sort((a, b) => {
-        const av = a.attrs[attribute], bv = b.attrs[attribute];
-        const c = numeric
-          ? num(av) - num(bv)
-          : String(av ?? "").localeCompare(String(bv ?? ""));
-        return order === "desc" ? -c : c;
-      });
-    }
-    const rows = sorted.slice(0, tile.limit ?? 50).map((o) => {
-      const r: Record<string, unknown> = { __id: o.id };
-      for (const c of names) r[c] = o.attrs[c] ?? "";
-      return r;
-    });
+    const numericSort = tile.sort ? types.get(tile.sort.attribute) === "number" : false;
+    const q = tableSql(tile.object, filters, names, tile.sort, numericSort, tile.limit ?? 50);
+    // 絞り込み・並び替え・件数制限は DB 側で済んでいる。ここで触るのは表示する分だけ
+    // （既定 50 件・最大 500 件）なので、件数が増えても重くならない。
+    const rows = (await queryObjects(q.sql, q.params)).map((r) => restoreTypes(r, names, types));
     // 集計指定があれば合計行の値も返す（試算表の「合計」など）
-    const total = tile.measure && tile.measure.fn !== "count" ? measureOf(objs, tile.measure) : undefined;
+    const total =
+      tile.measure && tile.measure.fn !== "count"
+        ? Number((await one(measureSql(tile.object, filters, tile.measure)))?.v ?? 0)
+        : undefined;
     return { ...tile, objectLabel, measureLabel, cols, rows, total };
   }
 
   // bar / pie: グループごとに集計値を出す
   const attrLabel = tile.groupBy ? (labels.get(tile.groupBy) ?? tile.groupBy) : "";
-  const groups = new Map<string, StoredObject[]>();
-  if (tile.groupBy)
-    for (const o of objs) {
-      const v = o.attrs[tile.groupBy];
-      const key = v === undefined || v === null || v === "" ? "(未設定)" : String(v);
-      (groups.get(key) ?? groups.set(key, []).get(key)!).push(o);
-    }
-  let data = [...groups.entries()].map(([key, list]) => ({
-    key,
-    count: measureOf(list, tile.measure),
-  }));
-  if (tile.sort?.attribute === "__value") data.sort((a, b) => (tile.sort!.order === "desc" ? b.count - a.count : a.count - b.count));
-  else data = data.sort((a, b) => a.key.localeCompare(b.key));
+  if (!tile.groupBy) return { ...tile, objectLabel, attrLabel, measureLabel, data: [] };
+  const byValue = tile.sort?.attribute === "__value" ? { order: tile.sort.order } : undefined;
+  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue);
+  const grouped = await queryObjects(g.sql, g.params);
+  const data = grouped.map((g) => ({ key: String(g.k ?? ""), count: Number(g.v ?? 0) }));
   return { ...tile, objectLabel, attrLabel, measureLabel, data };
 }
 
@@ -197,9 +183,14 @@ async function resolveParams(
 ): Promise<ResolvedParam[]> {
   const out: ResolvedParam[] = [];
   for (const p of params) {
-    const objs = await getObjects(p.object);
-    const values = [...new Set(objs.map((o) => String(o.attrs[p.attribute] ?? "")).filter(Boolean))]
-      .sort((a, b) => (p.order === "asc" ? a.localeCompare(b) : b.localeCompare(a)));
+    // 選択肢は DISTINCT で取る（年度を出すために仕訳を全件運ぶ必要はない）
+    const rows = await queryObjects(
+      `select distinct ${textExpr(p.attribute)} as v from objects
+       where type = $1 and ${textExpr(p.attribute)} <> ''
+       order by v collate ja ${p.order === "asc" ? "asc" : "desc"}`,
+      [p.object],
+    );
+    const values = rows.map((r) => String(r.v ?? ""));
     const picked = chosen[p.name] && values.includes(chosen[p.name])
       ? chosen[p.name]
       : (p.defaultValue && values.includes(p.defaultValue) ? p.defaultValue : values[0] ?? "");

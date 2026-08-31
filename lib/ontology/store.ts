@@ -418,6 +418,28 @@ export async function getLinksFrom(
   return (await r.getRowObjects()) as unknown as StoredLink[];
 }
 
+/**
+ * objects テーブルへの問い合わせを実行する（SQL は呼び出し側が組み立てる）。
+ *
+ * 集計を全件 JS へ運んでから行うと件数に比例して遅くなるので、DB に計算させるための口。
+ * 値はすべてパラメータで渡す（SQL に埋め込まない）。
+ * 組み立ては純関数側（lib/dashboard/sql.ts）にあり、ここは実行だけを受け持つ。
+ */
+export async function queryObjects(
+  sql: string,
+  params: string[],
+): Promise<Record<string, unknown>[]> {
+  const c = await db();
+  const p = await c.prepare(sql);
+  params.forEach((v, i) => p.bindVarchar(i + 1, v));
+  const r = await p.run();
+  return ((await r.getRowObjects()) as Record<string, unknown>[]).map((row) => {
+    const o: Record<string, unknown> = {};
+    for (const k in row) o[k] = typeof row[k] === "bigint" ? Number(row[k]) : row[k];
+    return o;
+  });
+}
+
 /** ある型から出る、その名前のリンクを全部返す（多数の起点をまとめて辿るため）。 */
 export async function getLinksByName(
   from_type: string,
