@@ -25,6 +25,7 @@ import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardContent } from "@/components/ui/card";
 import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
+import { ColumnMappingDialog, type ColumnMismatch } from "@/components/column-mapping-dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -74,6 +75,9 @@ export function DatasetsView() {
   const [menu, setMenu] = useState<{ x: number; y: number; kind: "dataset" | "folder" | "root"; target: string } | null>(null);
   const [creating, setCreating] = useState<string | null>(null); // 新規フォルダ作成中の親パス（""=ルート, null=非作成）
   const [editingName, setEditingName] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState<{ id: string; file: File; info: ColumnMismatch } | null>(
+    null,
+  );
   const replaceInput = useRef<HTMLInputElement>(null);
   const pendingReplaceId = useRef<string>("");
   const detailRef = useRef<HTMLDivElement>(null);
@@ -236,12 +240,31 @@ export function DatasetsView() {
     }
   }
 
-  async function replaceSource(id: string, file: File) {
+  /**
+   * 取込ファイルでデータを差し替える。列名が一致しないときは黙って順番に倒さず、
+   * 対応表を出して人に決めてもらう（mapping を付けて送り直す）。
+   */
+  async function replaceSource(id: string, file: File, mapping?: Record<string, string>) {
     setActing("差し替え・再計算中…");
+    setNotice("");
     try {
       const fd = new FormData();
       fd.append("file", file);
-      await fetch(`/api/datasets/${id}`, { method: "PUT", body: fd });
+      if (mapping) fd.append("mapping", JSON.stringify(mapping));
+      const res = await fetch(`/api/datasets/${id}`, { method: "PUT", body: fd });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        mismatch?: ColumnMismatch;
+      };
+      if (!res.ok) {
+        if (data.mismatch) {
+          setMismatch({ id, file, info: data.mismatch });
+          return;
+        }
+        setNotice(data.error ?? "差し替えに失敗しました");
+        return;
+      }
+      setMismatch(null);
       await loadList();
       await open(id);
     } finally {
@@ -352,6 +375,16 @@ export function DatasetsView() {
           onRemove={remove}
           onNewFolder={(parent) => setCreating(parent)}
           onDeleteFolder={deleteFolder}
+        />
+      )}
+
+      {mismatch && (
+        <ColumnMappingDialog
+          mismatch={mismatch.info}
+          fileName={mismatch.file.name}
+          busy={acting !== ""}
+          onApply={(m) => replaceSource(mismatch.id, mismatch.file, m)}
+          onClose={() => setMismatch(null)}
         />
       )}
 

@@ -72,12 +72,14 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (meta.pipelineId !== undefined)
     return NextResponse.json({ error: "派生データセットは編集できません" }, { status: 400 });
-  const rowid = Number(new URL(req.url).searchParams.get("rowid"));
+  const url = new URL(req.url);
+  const rowid = Number(url.searchParams.get("rowid"));
   if (!Number.isFinite(rowid))
     return NextResponse.json({ error: "rowid required" }, { status: 400 });
+  const revision = url.searchParams.get("revision") ?? undefined;
 
   try {
-    await deleteRow(id, rowid);
+    await deleteRow(id, rowid, revision);
     const recomputed = await recomputeDataset(id);
     return NextResponse.json({ ok: true, recomputed });
   } catch (e) {
@@ -100,18 +102,26 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ error: "派生データセットは編集できません" }, { status: 400 });
 
   const body = (await req.json().catch(() => null)) as
-    | { rowid?: number; values?: Record<string, unknown>; column?: string; value?: string; rows?: Record<string, unknown>[] }
+    | {
+        rowid?: number;
+        values?: Record<string, unknown>;
+        column?: string;
+        value?: string;
+        rows?: Record<string, unknown>[];
+        /** 呼び出したときの姿（lib/datasets/revision）。付いていれば後勝ちを止める。 */
+        revision?: string;
+      }
     | null;
   if (!body) return NextResponse.json({ error: "invalid input" }, { status: 400 });
 
   try {
     if (typeof body.rowid === "number" && body.values) {
-      const r = await updateRow(id, body.rowid, body.values);
+      const r = await updateRow(id, body.rowid, body.values, body.revision);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({ ok: true, recomputed: await recomputeDataset(id) });
     }
     if (body.column && body.value !== undefined && Array.isArray(body.rows)) {
-      const r = await replaceGroup(id, body.column, body.value, body.rows);
+      const r = await replaceGroup(id, body.column, body.value, body.rows, body.revision);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
       return NextResponse.json({
         ok: true, removed: r.removed, added: r.added,

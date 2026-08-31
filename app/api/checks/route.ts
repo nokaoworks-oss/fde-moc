@@ -3,6 +3,7 @@ import { z } from "zod";
 import { checkDef } from "@/lib/ontology/schema";
 import { loadRegistry, setCheck, deleteCheck } from "@/lib/defs/loader";
 import { runChecks } from "@/lib/checks/engine";
+import { unackAll } from "@/lib/checks/acks";
 import { withValidation } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
@@ -24,5 +25,6 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   await deleteCheck(id);
+  await unackAll(id); // ルールが消えたら確認の記録も残さない（孤児を作らない）
   return NextResponse.json({ ok: true });
 }

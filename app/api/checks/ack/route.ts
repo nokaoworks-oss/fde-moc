@@ -1,0 +1,49 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { loadRegistry } from "@/lib/defs/loader";
+import { getObject } from "@/lib/ontology/store";
+import { ack, acksFor, unack } from "@/lib/checks/acks";
+import { withValidation } from "@/lib/api/with-validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * 検証の警告を「確認した」と記録する／取り消す。
+ *
+ * 直すのではなく、直さないという判断を残す入口。確認は「そのときの値」に
+ * 結びつくので、値が変われば警告はまた出る（lib/checks/acks.ts）。
+ */
+
+const body = z.object({
+  checkId: z.string().min(1),
+  objectId: z.string().min(1),
+  note: z.string().max(500).default(""),
+});
+
+/** 指定ルールの確認済み一覧（?id=）。 */
+export async function GET(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  return NextResponse.json({ acks: [...(await acksFor(id)).values()] });
+}
+
+export const POST = withValidation(body, async (data) => {
+  const reg = await loadRegistry();
+  const def = reg.checks.find((c) => c.id === data.checkId);
+  if (!def) return NextResponse.json({ error: "検証ルールが見つかりません" }, { status: 404 });
+  const obj = await getObject(def.object, data.objectId);
+  if (!obj) return NextResponse.json({ error: "対象が見つかりません" }, { status: 404 });
+  return NextResponse.json({ ok: true, ack: await ack(def, obj.id, obj.attrs, data.note) });
+});
+
+/** 確認の取り消し（?id=ルール&objectId=対象）。 */
+export async function DELETE(req: Request) {
+  const url = new URL(req.url);
+  const id = url.searchParams.get("id");
+  const objectId = url.searchParams.get("objectId");
+  if (!id || !objectId)
+    return NextResponse.json({ error: "id and objectId required" }, { status: 400 });
+  await unack(id, objectId);
+  return NextResponse.json({ ok: true });
+}

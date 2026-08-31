@@ -8,6 +8,7 @@ import {
   appendRows,
 } from "@/lib/datasets/store";
 import { inferColumnType } from "@/lib/ingest/table";
+import { applyMapping, describeMismatch, matchColumns } from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { withValidation, errorResponse } from "@/lib/api/with-validation";
 
@@ -38,8 +39,19 @@ export const POST = withValidation(body, async (data) => {
           { error: "同名の派生データセットがあります（取込先にできません）" },
           { status: 400 },
         );
-      if (mode === "append") await appendRows(existing.id, rows);
-      else await replaceImportedRows(existing.id, rows);
+      // 送られてきた項目名が既存の列を満たしているか。満たさないなら受け取らない
+      // ―― 足りない列を空欄で埋めて成功を返すと、欠けたことが誰にも分からなくなる。
+      const names: string[] = [];
+      for (const r of rows) for (const k of Object.keys(r)) if (!names.includes(k)) names.push(k);
+      const match = matchColumns(existing.columns.map((c) => c.name), names);
+      if (match.missing.length)
+        return NextResponse.json(
+          { error: `項目が「${name}」の列と一致しません。${describeMismatch(match)}` },
+          { status: 409 },
+        );
+      const mapped = applyMapping(rows, match.pairs);
+      if (mode === "append") await appendRows(existing.id, mapped);
+      else await replaceImportedRows(existing.id, mapped);
       const recomputed = await recomputeDataset(existing.id);
       return NextResponse.json({ ok: true, dataset: existing.id, mode, recomputed });
     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CircleAlert } from "lucide-react";
+import { AlertTriangle, CircleAlert, Check } from "lucide-react";
 
 /**
  * 「この画面の数字は疑わしいかもしれない」を、作業する場所に出す。
@@ -14,6 +14,9 @@ import { AlertTriangle, CircleAlert } from "lucide-react";
  *
  * 自動では直さない。何が疑わしいかを示すだけで、判断は人がする。
  * 帳票にも出す（print:hidden にしない）―― 疑わしい数字のまま配るのが一番まずい。
+ *
+ * 「見たうえで直さない」と決めたものは確認済みにできる。消せない警告が積み上がると
+ * 誰も読まなくなるため。確認はそのときの値に結びつくので、値が変われば また出る。
  */
 
 type Stale = { pipelineId: string; sourceId: string; sourceName: string; stale: number };
@@ -26,12 +29,21 @@ type Hit = {
   objectLabel: string;
   object: string;
   count: number;
+  acknowledged: number;
   examples: { id: string; title: string }[];
 };
 
 export function DataWarnings() {
   const [stale, setStale] = useState<Stale[]>([]);
   const [hits, setHits] = useState<Hit[]>([]);
+  const [acking, setAcking] = useState("");
+
+  function loadHits() {
+    return fetch("/api/checks")
+      .then((r) => r.json())
+      .then((d: { hits?: Hit[] }) => setHits((d.hits ?? []).filter((h) => h.count > 0)))
+      .catch(() => setHits([]));
+  }
 
   useEffect(() => {
     fetch("/api/materializations")
@@ -42,9 +54,25 @@ export function DataWarnings() {
       .catch(() => setStale([]));
     fetch("/api/checks")
       .then((r) => r.json())
-      .then((d: { hits?: Hit[] }) => setHits(d.hits ?? []))
+      .then((d: { hits?: Hit[] }) => setHits((d.hits ?? []).filter((h) => h.count > 0)))
       .catch(() => setHits([]));
   }, []);
+
+  /** 見たうえで直さないと判断したものを確認済みにする。理由は任意で残す。 */
+  async function acknowledge(checkId: string, objectId: string) {
+    const note = prompt("確認した内容を残せます（任意）。例: 内容を確認、訂正不要") ?? "";
+    setAcking(objectId);
+    try {
+      await fetch("/api/checks/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkId, objectId, note }),
+      });
+      await loadHits();
+    } finally {
+      setAcking("");
+    }
+  }
 
   if (stale.length === 0 && hits.length === 0) return null;
   const worst = hits.some((h) => h.severity === "error") || stale.length > 0;
@@ -90,20 +118,28 @@ export function DataWarnings() {
               {h.message}
               {h.hint && <span className="ml-1">{h.hint}</span>}
             </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              例:{" "}
-              {h.examples.map((e, i) => (
-                <span key={e.id}>
-                  {i > 0 && "、"}
+            <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
+              {h.examples.map((e) => (
+                <div key={e.id} className="flex items-center gap-2">
                   <Link
                     href={`/ontology/${h.object}/${encodeURIComponent(e.id)}`}
                     className="underline underline-offset-2 hover:text-foreground print:no-underline"
                   >
                     {e.title}
                   </Link>
-                </span>
+                  <button
+                    onClick={() => acknowledge(h.id, e.id)}
+                    disabled={acking === e.id}
+                    className="inline-flex items-center gap-0.5 hover:text-foreground print:hidden"
+                    title="見たうえで直さないと判断した、を記録する"
+                  >
+                    <Check className="size-3" />
+                    確認済みにする
+                  </button>
+                </div>
               ))}
-              {h.count > h.examples.length && ` ほか${h.count - h.examples.length}件`}
+              {h.count > h.examples.length && <div>ほか{h.count - h.examples.length}件</div>}
+              {h.acknowledged > 0 && <div>確認済み {h.acknowledged}件（出していません）</div>}
             </div>
           </div>
         </div>

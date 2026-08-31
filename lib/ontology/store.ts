@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { AsyncLocalStorage } from "async_hooks";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { currentBranch, DEFAULT_BRANCH } from "@/lib/branches/context";
 import { dbDir } from "@/lib/storage/paths";
@@ -107,9 +108,71 @@ export async function getControlConnection(): Promise<DuckDBConnection> {
   return (await cached("control", CONTROL_DB())).conn;
 }
 
+/**
+ * トランザクション中の専用接続。中にいる間は getConnection() がこれを返すので、
+ * 下流のストア（datasets / history / rules …）は無改修でトランザクションに乗る。
+ */
+const txConn = new AsyncLocalStorage<DuckDBConnection>();
+
 /** 現在ブランチのデータDB接続。datasets ストア等が同一DBを使うため共有する。server専用。 */
 export async function getConnection(): Promise<DuckDBConnection> {
+  const tx = txConn.getStore();
+  if (tx) return tx;
   return getDataConnection(await currentBranch());
+}
+
+/** いまトランザクションの中か（呼び出し側の判定用。入れ子を数えない）。 */
+export function inTransaction(): boolean {
+  return txConn.getStore() !== undefined;
+}
+
+// トランザクションは直列化する。1 本の接続で BEGIN/COMMIT を重ねると、
+// 別のリクエストの書き込みまで巻き込んで戻してしまう。
+let txQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * ひとまとまりの書き込みを「全部通るか、何も残らないか」にする（server専用）。
+ *
+ * 行の書き込み・履歴の記録・件数の更新は 3 つの文に分かれている。途中で落ちると
+ * 「行は入ったが履歴が無い」「件数だけずれた」状態が残り、しかも誰も気づかない。
+ * 帳簿で一番まずいのは、壊れたことが分からないまま使われることなので、
+ * **書き込み関数は必ずこれで包む**。
+ *
+ * 実装上の約束:
+ *  - 専用接続を取り、その中の getConnection() は全部その接続を返す（ALS）。
+ *  - 入れ子は外側に合流する（内側で commit しない）。
+ *  - 同時に走らないよう直列化する。DuckDB は 1 プロセス 1 書き手なので、
+ *    ここで待たせるほうが競合エラーより扱いやすい。
+ */
+export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  if (txConn.getStore()) return fn(); // 入れ子は外側のトランザクションに合流
+
+  const branch = await currentBranch();
+  const run = async (): Promise<T> => {
+    const h = await cached(`data:${branch}`, dataDbPath(branch), initData);
+    const c = await h.instance.connect();
+    try {
+      await c.run("begin transaction");
+      let out: T;
+      try {
+        out = await txConn.run(c, fn);
+      } catch (e) {
+        await c.run("rollback").catch(() => {});
+        throw e;
+      }
+      await c.run("commit");
+      return out;
+    } finally {
+      c.closeSync();
+    }
+  };
+
+  const next = txQueue.then(run, run);
+  txQueue = next.then(
+    () => {},
+    () => {},
+  );
+  return next;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   type DatasetColumn,
 } from "@/lib/datasets/store";
 import { inferColumnType } from "@/lib/ingest/table";
+import { applyMapping, describeMismatch, matchColumns } from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { fireDatasetUpdated, type TriggerFireResult } from "@/lib/triggers/engine";
 
@@ -120,8 +121,15 @@ export async function runConnection(
     if (existing.pipelineId !== undefined) {
       throw new Error("同名の派生データセットがあります（取込先にできません）");
     }
-    if (def.transaction === "append") await appendRows(existing.id, rows);
-    else await replaceImportedRows(existing.id, rows);
+    // 受信側の項目名が変わったら、黙って空欄で埋めずに同期を止める。
+    // ファイル取込と同じ規則（lib/ingest/columns）で名前合わせをする。
+    const target = existing.columns.map((c) => c.name);
+    const match = matchColumns(target, columns.map((c) => c.name));
+    if (match.missing.length)
+      throw new Error(`受信データの項目が「${def.dataset}」と一致しません。${describeMismatch(match)}`);
+    const mapped = applyMapping(rows, match.pairs);
+    if (def.transaction === "append") await appendRows(existing.id, mapped);
+    else await replaceImportedRows(existing.id, mapped);
     datasetId = existing.id;
   } else {
     const meta = await registerDataset({ name: def.dataset, columns, rows });

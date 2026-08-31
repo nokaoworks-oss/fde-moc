@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Loader2, AlertTriangle, CircleAlert, Pencil, Check, X } from "lucide-react";
+import { Plus, Trash2, Loader2, AlertTriangle, CircleAlert, Pencil, Check, X, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,7 +23,8 @@ import type { CheckDef, ConditionDef } from "@/lib/ontology/schema";
 
 type Attr = { name: string; label: string };
 type ObjType = { type: string; label: string; attributes: Attr[] };
-type Hit = { id: string; count: number };
+type Hit = { id: string; count: number; acknowledged: number };
+type Ack = { objectId: string; actor: string; at: string; note: string };
 
 const SEVERITY: [string, string][] = [
   ["warn", "要確認（黄色）"],
@@ -45,6 +46,8 @@ export function ChecksPanel() {
   const [objects, setObjects] = useState<ObjType[]>([]);
   const [editing, setEditing] = useState<CheckDef | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 確認済みの中身を開いているルール（取り消しはここから）。 */
+  const [openAcks, setOpenAcks] = useState<{ id: string; acks: Ack[] } | null>(null);
 
   async function load() {
     const [c, reg] = await Promise.all([
@@ -82,7 +85,30 @@ export function ChecksPanel() {
     }
   }
 
+  async function fetchAcks(id: string): Promise<Ack[]> {
+    const d = (await (await fetch(`/api/checks/ack?id=${encodeURIComponent(id)}`)).json()) as {
+      acks?: Ack[];
+    };
+    return d.acks ?? [];
+  }
+
+  async function toggleAcks(id: string) {
+    if (openAcks?.id === id) return setOpenAcks(null);
+    setOpenAcks({ id, acks: await fetchAcks(id) });
+  }
+
+  /** 確認を取り消す（また「要確認」に戻る）。 */
+  async function undoAck(checkId: string, objectId: string) {
+    await fetch(
+      `/api/checks/ack?id=${encodeURIComponent(checkId)}&objectId=${encodeURIComponent(objectId)}`,
+      { method: "DELETE" },
+    );
+    setOpenAcks({ id: checkId, acks: await fetchAcks(checkId) });
+    await load();
+  }
+
   const hitOf = (id: string) => hits.find((h) => h.id === id)?.count ?? 0;
+  const ackedOf = (id: string) => hits.find((h) => h.id === id)?.acknowledged ?? 0;
   const labelOfType = (t: string) => objects.find((o) => o.type === t)?.label ?? t;
 
   return (
@@ -118,8 +144,10 @@ export function ChecksPanel() {
         <div className="divide-y rounded border">
           {checks.map((c) => {
             const n = hitOf(c.id);
+            const acked = ackedOf(c.id);
             return (
-              <div key={c.id} className="px-3 py-2 flex items-start gap-2.5 text-sm">
+              <div key={c.id} className="px-3 py-2 text-sm">
+              <div className="flex items-start gap-2.5">
                 {c.severity === "error" ? (
                   <AlertTriangle className="size-4 mt-0.5 shrink-0 text-destructive" />
                 ) : (
@@ -160,6 +188,36 @@ export function ChecksPanel() {
                 >
                   <Trash2 className="size-3.5" />
                 </button>
+              </div>
+
+              {acked > 0 && (
+                <div className="mt-1 pl-6.5 text-xs">
+                  <button
+                    onClick={() => toggleAcks(c.id)}
+                    className="text-muted-foreground hover:text-foreground underline underline-offset-2"
+                  >
+                    確認済み {acked}件
+                  </button>
+                  {openAcks?.id === c.id && (
+                    <div className="mt-1 space-y-0.5">
+                      {openAcks.acks.map((a) => (
+                        <div key={a.objectId} className="flex items-center gap-2 text-muted-foreground">
+                          <span className="truncate">{a.objectId}</span>
+                          {a.note && <span className="truncate">「{a.note}」</span>}
+                          <span className="shrink-0">{a.actor}</span>
+                          <button
+                            onClick={() => undoAck(c.id, a.objectId)}
+                            className="inline-flex items-center gap-0.5 shrink-0 hover:text-foreground"
+                          >
+                            <Undo2 className="size-3" />
+                            取り消す
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               </div>
             );
           })}

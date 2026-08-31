@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
-import { DuplicateKeyError, EditLockedError } from "@/lib/datasets/store";
+import { DuplicateKeyError, EditLockedError, StaleWriteError } from "@/lib/datasets/store";
 
 /**
  * 書き込みが業務ルールで止まったときの応答。
  *
- * 締め・主キー重複はどちらも「入力が悪いのではなく、その操作が今は成立しない」
+ * 締め・主キー重複・後勝ちはどれも「入力が悪いのではなく、その操作が今は成立しない」
  * ので 409（衝突）で返す。判定はストア側の 1 か所で行い、ここはそれを HTTP に
  * 写すだけ ―― ルートごとに条件を書くと、経路が増えたときに付け忘れる。
  */
@@ -14,6 +14,9 @@ export function errorResponse(e: unknown): NextResponse {
     return NextResponse.json({ error: e.message, locked: true }, { status: 409 });
   if (e instanceof DuplicateKeyError)
     return NextResponse.json({ error: e.message }, { status: 409 });
+  // 読んだあとに先を越された。画面は読み直しを促す（黙って上書きさせない）
+  if (e instanceof StaleWriteError)
+    return NextResponse.json({ error: e.message, stale: true }, { status: 409 });
   return NextResponse.json(
     { error: e instanceof Error ? e.message : "処理に失敗しました" },
     { status: 422 },

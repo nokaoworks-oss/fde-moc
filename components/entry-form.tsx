@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2, Loader2, Check, AlertTriangle, Search, Save, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { revisionOf } from "@/lib/datasets/revision";
 
 /**
  * 汎用の伝票入力（親子フォーム）。1伝票＝N明細を1画面で入力し、指定した2列の合計が
@@ -16,6 +17,9 @@ import { Input } from "@/components/ui/input";
  * 登録だけでなく **訂正** もここで行う。既存の伝票を番号で呼び出し、明細の増減を
  * 含めて差し替える／削除する。変更前後はすべて履歴に残る（lib/datasets/history.ts）。
  * 締めた期間のものは呼び出せても保存できず、代わりに「反対仕訳を作る」を案内する。
+ *
+ * 訂正のときは **呼び出したときの姿** を添えて送る。同じ伝票を 2 人が開いて直すと、
+ * あとから保存したほうが黙って勝ち、先の訂正が痕跡なく消えるため（lib/datasets/revision.ts）。
  */
 
 export type FormField = {
@@ -70,6 +74,10 @@ export function EntryForm({
   const [saved, setSaved] = useState("");
   /** 呼び出し中の伝票番号。空なら新規入力。 */
   const [editing, setEditing] = useState("");
+  /** 呼び出した時点の内容の印。訂正・削除に添えて後勝ちを防ぐ。 */
+  const [baseRevision, setBaseRevision] = useState("");
+  /** 後勝ちで弾かれた直後だけ true（読み直しの導線を出す）。 */
+  const [stale, setStale] = useState(false);
   const [lookup, setLookup] = useState("");
 
   const totals = useMemo(() => {
@@ -105,6 +113,8 @@ export function EntryForm({
     setHeader(initialHeader());
     setRows([blank(config.lines), blank(config.lines)]);
     setEditing("");
+    setBaseRevision("");
+    setStale(false);
     setError("");
   }
 
@@ -114,10 +124,14 @@ export function EntryForm({
     if (!target) return;
     setBusy(true);
     setError("");
+    setStale(false);
     setSaved("");
     try {
       const res = await fetch(`/api/datasets/${config.dataset}?limit=100000`);
-      const data = (await res.json()) as { rows?: Row[] };
+      const data = (await res.json()) as {
+        rows?: Row[];
+        meta?: { columns?: { name: string }[] };
+      };
       const found = (data.rows ?? []).filter(
         (r) => String(r[config.groupColumn] ?? "").trim() === target,
       );
@@ -125,6 +139,9 @@ export function EntryForm({
         setError(`${target} は見つかりませんでした`);
         return;
       }
+      // 呼び出した姿を覚えておく（反対仕訳は新規登録なので印は要らない）
+      const cols = (data.meta?.columns ?? []).map((c) => c.name);
+      setBaseRevision(invert ? "" : revisionOf(found, cols));
       const h = blank(config.header);
       for (const f of config.header) h[f.column] = String(found[0][f.column] ?? "");
       // 反対仕訳は「今日の日付」で立てる（締めた期は動かせないため）
@@ -162,10 +179,16 @@ export function EntryForm({
       const res = await fetch(`/api/datasets/${config.dataset}/rows`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ column: config.groupColumn, value: editing, rows: [] }),
+        body: JSON.stringify({
+          column: config.groupColumn,
+          value: editing,
+          rows: [],
+          revision: baseRevision || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
+        setStale(Boolean(data.stale));
         setError(data.error ?? "削除に失敗しました");
         return;
       }
@@ -196,7 +219,12 @@ export function EntryForm({
         ? await fetch(`/api/datasets/${config.dataset}/rows`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ column: config.groupColumn, value: editing, rows: payload }),
+            body: JSON.stringify({
+              column: config.groupColumn,
+              value: editing,
+              rows: payload,
+              revision: baseRevision || undefined,
+            }),
           })
         : await fetch(`/api/datasets/${config.dataset}/rows`, {
             method: "POST",
@@ -205,6 +233,7 @@ export function EntryForm({
           });
       const data = await res.json();
       if (!res.ok) {
+        setStale(Boolean(data.stale));
         setError(data.error ?? (editing ? "更新に失敗しました" : "登録に失敗しました"));
         return;
       }
@@ -358,7 +387,19 @@ export function EntryForm({
           「{labelOf(col)}」の選択肢を作れませんでした: {msg}
         </p>
       ))}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && (
+        <p className="text-xs text-destructive">
+          {error}
+          {stale && editing && (
+            <button
+              onClick={() => recall(editing)}
+              className="ml-2 underline underline-offset-2 hover:opacity-70"
+            >
+              いまの内容を読み直す
+            </button>
+          )}
+        </p>
+      )}
       {saved && <p className="text-xs text-primary inline-flex items-center gap-1"><Check className="size-3.5" />{saved}</p>}
 
       <div className="flex flex-wrap items-center gap-2">

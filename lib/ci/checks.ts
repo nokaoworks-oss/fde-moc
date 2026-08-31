@@ -328,7 +328,11 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
 
   // データの妥当性（defs/checks の宣言）。構造は正しくても中身が疑わしいことがある。
   // 自動では直さないので、ここは失敗にせず「確認してほしい件数」として出す。
-  const dataHits = await runDataChecks(reg);
+  // 「見たうえで直さない」と判断済みのものは要確認から外れている（count が未確認数）。
+  // 確認済みの件数は detail に出す ―― 黙って減らすと、隠したのか直したのか分からない。
+  const allHits = await runDataChecks(reg);
+  const dataHits = allHits.filter((h) => h.count > 0);
+  const acked = allHits.reduce((a, h) => a + h.acknowledged, 0);
   const errors = dataHits.filter((h) => h.severity === "error");
   results.push({
     name: "データの妥当性",
@@ -336,8 +340,9 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
     detail: reg.checks.length === 0
       ? "検証ルール未設定"
       : dataHits.length === 0
-        ? `${reg.checks.length}件のルールすべて問題なし`
-        : `${dataHits.reduce((a, h) => a + h.count, 0)}件が要確認`,
+        ? `${reg.checks.length}件のルールすべて問題なし` + (acked ? `（確認済み ${acked}件）` : "")
+        : `${dataHits.reduce((a, h) => a + h.count, 0)}件が要確認` +
+          (acked ? `（ほかに確認済み ${acked}件）` : ""),
     issues: dataHits.length
       ? dataHits.map((h) => ({
           message: `${h.label}: ${h.objectLabel} ${h.count}件`,

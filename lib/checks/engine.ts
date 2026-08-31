@@ -1,6 +1,7 @@
 import { getObjects } from "@/lib/ontology/store";
 import { indexObjects, type CheckDef, type OntologyRegistry } from "@/lib/ontology/schema";
 import { matchesAll } from "@/lib/ontology/filter";
+import { acksFor, fingerprintOf } from "@/lib/checks/acks";
 
 /**
  * データの妥当性検証（server専用）。
@@ -12,6 +13,10 @@ import { matchesAll } from "@/lib/ontology/filter";
  * システムが辻褄を合わせにいくと、今度はその結果を誰も検証しなくなる。
  *
  * 判定条件は defs（`defs/checks/*.json`）にあり、ここには業務の知識を持たない。
+ *
+ * 「見たうえで直さないと判断した」ものは、確認済みとして数から外す（lib/checks/acks.ts）。
+ * 消せない警告が積み上がると、やがて誰も読まなくなるため。ただし外れるのは
+ * **確認したときの値のまま** のあいだだけで、値が変われば黙って戻ってくる。
  */
 
 export type CheckHit = {
@@ -22,8 +27,11 @@ export type CheckHit = {
   hint?: string;
   object: string;
   objectLabel: string;
+  /** まだ確認していない件数。画面が「要確認」として出すのはこの数。 */
   count: number;
-  /** 画面に出す代表例（全部出しても読めない）。 */
+  /** 確認済みとして数から外した件数。 */
+  acknowledged: number;
+  /** 画面に出す代表例（全部出しても読めない）。未確認のものだけ。 */
   examples: { id: string; title: string }[];
 };
 
@@ -53,6 +61,15 @@ export async function runOne(
 
   const hits = objs.filter((o) => matchesAll(o.attrs, def.when));
   if (hits.length === 0) return null;
+
+  // 確認済みは数から外す。ただし確認したときの値と違っていれば失効させる
+  // ―― でないと「確認済み」が、あとから入った誤りを隠す蓋になる。
+  const acks = await acksFor(def.id);
+  const open = hits.filter((o) => {
+    const a = acks.get(o.id);
+    return !a || a.fingerprint !== fingerprintOf(def, o.attrs);
+  });
+
   return {
     id: def.id,
     label: def.label,
@@ -61,8 +78,9 @@ export async function runOne(
     hint: def.hint,
     object: def.object,
     objectLabel: objDef.label,
-    count: hits.length,
-    examples: hits.slice(0, MAX_EXAMPLES).map((o) => ({
+    count: open.length,
+    acknowledged: hits.length - open.length,
+    examples: open.slice(0, MAX_EXAMPLES).map((o) => ({
       id: o.id,
       title: titleOf(o.id, o.attrs, order),
     })),

@@ -1,8 +1,9 @@
-import { getConnection } from "@/lib/ontology/store";
+import { getConnection, withTransaction } from "@/lib/ontology/store";
 import { conditionsToSql, type Condition } from "@/lib/ontology/filter";
 import type { AttributeType, EditLockDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import { recordChanges } from "@/lib/datasets/history";
+import { revisionOf } from "@/lib/datasets/revision";
 import { loadEditLocks } from "@/lib/defs/loader";
 import {
   changedLockedRows,
@@ -66,6 +67,34 @@ export class EditLockedError extends Error {
     super(`${lockMessage(lock)}（対象 ${rows.length} 件）`);
     this.name = "EditLockedError";
   }
+}
+
+/**
+ * 読んだあとに別の人が先に書き換えていた（後勝ちの防止）。
+ * ルート側はこれを捕捉して 409 で返す（lib/api/with-validation.ts）。
+ */
+export class StaleWriteError extends Error {
+  constructor(
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super(
+      "この内容は、あなたが開いたあとに別の操作で変更されています。" +
+        "上書きすると先の変更が消えるため、いったん読み直してから訂正してください。",
+    );
+    this.name = "StaleWriteError";
+  }
+}
+
+/** 読んだときの印と今の姿が違えば止める。印が無ければ何もしない（既存経路は素通り）。 */
+function assertFresh(
+  baseRevision: string | undefined,
+  rows: Record<string, unknown>[],
+  columns: string[],
+): void {
+  if (baseRevision === undefined) return;
+  const now = revisionOf(rows, columns);
+  if (now !== baseRevision) throw new StaleWriteError(baseRevision, now);
 }
 
 /**
@@ -161,21 +190,11 @@ async function ensure() {
        key_column varchar
      )`,
   );
-  try {
-    await c.run(`alter table datasets add column pipeline_id varchar`);
-  } catch {
-    /* 既に存在 */
-  }
-  try {
-    await c.run(`alter table datasets add column key_column varchar`);
-  } catch {
-    /* 既に存在 */
-  }
-  try {
-    await c.run(`alter table datasets add column folder varchar`);
-  } catch {
-    /* 既に存在 */
-  }
+  // 後付けの列は「無ければ足す」。例外に頼って足すと、トランザクションの中で
+  // 呼ばれたときにその失敗が取引全体を巻き添えにする（DuckDB は abort する）。
+  const have = new Set(await physicalColumns(c, "datasets"));
+  for (const col of ["pipeline_id", "key_column", "folder"])
+    if (!have.has(col)) await c.run(`alter table datasets add column ${qid(col)} varchar`);
   // 整理用フォルダ（空フォルダも保持できるよう独立テーブルにする）
   await c.run(`create table if not exists dataset_folders (path varchar primary key)`);
   return c;
@@ -214,7 +233,7 @@ function newId(name: string): string {
 
 const tableOf = (id: string) => `ds_${id}`;
 
-type Conn = Awaited<ReturnType<typeof ensure>>;
+type Conn = Awaited<ReturnType<typeof getConnection>>;
 
 async function insertMeta(c: Conn, meta: DatasetMeta): Promise<void> {
   const pm = await c.prepare(
@@ -308,14 +327,12 @@ export async function registerDataset(input: {
   columns: DatasetColumn[];
   rows: Record<string, unknown>[];
 }): Promise<DatasetMeta> {
-  const c = await ensure();
   const key = input.columns[0]?.name; // 既定の主キーは先頭列
   if (key) {
     const dup = internalDuplicates(input.rows, key);
     if (dup.length) throw new DuplicateKeyError(key, dup);
   }
   const id = newId(input.name);
-  await writeTable(c, id, input.columns, input.rows);
   const meta: DatasetMeta = {
     id,
     name: input.name,
@@ -324,8 +341,13 @@ export async function registerDataset(input: {
     createdAt: new Date().toISOString(),
     keyColumn: key,
   };
-  await insertMeta(c, meta);
-  return meta;
+  // テーブルだけ出来てメタが無い（＝画面に出ない幽霊）を作らない
+  return withTransaction(async () => {
+    const c = await ensure();
+    await writeTable(c, id, input.columns, input.rows);
+    await insertMeta(c, meta);
+    return meta;
+  });
 }
 
 /**
@@ -361,6 +383,16 @@ export async function createDatasetFromQuery(input: {
 async function countRows(c: Conn, id: string): Promise<number> {
   const r = await c.run(`select count(*)::int as n from ${qid(tableOf(id))}`);
   return Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n);
+}
+
+/** 実テーブルを数え直してメタの行数を合わせる。書き込みのたびに必ず通す。 */
+async function setRowCount(c: Conn, id: string): Promise<number> {
+  const rowCount = await countRows(c, id);
+  const p = await c.prepare(`update datasets set row_count=$1 where id=$2`);
+  p.bindInteger(1, rowCount);
+  p.bindVarchar(2, id);
+  await p.run();
+  return rowCount;
 }
 
 function parseMeta(row: Record<string, unknown>): DatasetMeta {
@@ -626,26 +658,24 @@ export async function deleteRowsByKey(
   const meta = await getMeta(id);
   if (!meta || keys.length === 0) return 0;
   if (!meta.columns.some((c) => c.name === column)) return 0;
-  const c = await ensure();
-  const removed: { key: string; op: "delete"; before: Record<string, unknown> }[] = [];
-  for (const k of keys)
-    for (const row of await readRowsByKey(id, column, k))
-      removed.push({ key: k, op: "delete", before: row });
-  await assertNotLocked(id, removed.map((r) => r.before));
-  const p = await c.prepare(
-    `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
-  );
-  for (const k of keys) {
-    p.bindVarchar(1, k);
-    await p.run();
-  }
-  await recordChanges(id, meta.name, removed);
-  const rowCount = await countRows(c, id);
-  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  up.bindInteger(1, rowCount);
-  up.bindVarchar(2, id);
-  await up.run();
-  return keys.length;
+  return withTransaction(async () => {
+    const c = await ensure();
+    const removed: { key: string; op: "delete"; before: Record<string, unknown> }[] = [];
+    for (const k of keys)
+      for (const row of await readRowsByKey(id, column, k))
+        removed.push({ key: k, op: "delete", before: row });
+    await assertNotLocked(id, removed.map((r) => r.before));
+    const p = await c.prepare(
+      `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
+    );
+    for (const k of keys) {
+      p.bindVarchar(1, k);
+      await p.run();
+    }
+    await recordChanges(id, meta.name, removed);
+    await setRowCount(c, id);
+    return keys.length;
+  });
 }
 
 /** 取込元データセットに行を追記（手入力・API受信）。 */
@@ -655,58 +685,62 @@ export async function appendRows(
 ): Promise<DatasetMeta | null> {
   const meta = await getMeta(id);
   if (!meta || rows.length === 0) return meta;
-  await assertNotLocked(id, rows);
-  const c = await ensure();
-  // 主キー検証: バッチ内の重複＋既存行との重複を拒否
-  const key = meta.keyColumn ?? meta.columns[0]?.name;
-  if (key) {
-    const dupIn = internalDuplicates(rows, key);
-    if (dupIn.length) throw new DuplicateKeyError(key, dupIn);
-    const existing = await keyValues(id, key);
-    const clash = [
-      ...new Set(
-        rows.map((r) => String(r[key] ?? "").trim()).filter((v) => v && existing.has(v)),
-      ),
-    ];
-    if (clash.length) throw new DuplicateKeyError(key, clash);
-  }
-  await appendAll(c, tableOf(id), rows);
-  await recordChanges(
-    id,
-    meta.name,
-    rows.map((r) => ({ key: key ? String(r[key] ?? "").trim() : "", op: "insert" as const, after: r })),
-  );
-  const rowCount = await countRows(c, id);
-  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  up.bindInteger(1, rowCount);
-  up.bindVarchar(2, id);
-  await up.run();
-  return { ...meta, rowCount };
+  return withTransaction(async () => {
+    await assertNotLocked(id, rows);
+    const c = await ensure();
+    // 主キー検証: バッチ内の重複＋既存行との重複を拒否
+    const key = meta.keyColumn ?? meta.columns[0]?.name;
+    if (key) {
+      const dupIn = internalDuplicates(rows, key);
+      if (dupIn.length) throw new DuplicateKeyError(key, dupIn);
+      const existing = await keyValues(id, key);
+      const clash = [
+        ...new Set(
+          rows.map((r) => String(r[key] ?? "").trim()).filter((v) => v && existing.has(v)),
+        ),
+      ];
+      if (clash.length) throw new DuplicateKeyError(key, clash);
+    }
+    await appendAll(c, tableOf(id), rows);
+    await recordChanges(
+      id,
+      meta.name,
+      rows.map((r) => ({
+        key: key ? String(r[key] ?? "").trim() : "",
+        op: "insert" as const,
+        after: r,
+      })),
+    );
+    return { ...meta, rowCount: await setRowCount(c, id) };
+  });
 }
 
 /** 取込元データセットの1行を削除（rowid 指定）。 */
-export async function deleteRow(id: string, rowid: number): Promise<boolean> {
+export async function deleteRow(
+  id: string,
+  rowid: number,
+  baseRevision?: string,
+): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
-  const c = await ensure();
-  // 行は物理削除するので、消える中身を先に履歴へ写しておく
-  const before = await readRow(id, rowid);
-  await assertNotLocked(id, before ? [before] : []);
-  const keyCol = meta.keyColumn ?? meta.columns[0]?.name;
-  await c.run(`delete from ${qid(tableOf(id))} where rowid = ${Number(rowid)}`);
-  await recordChanges(id, meta.name, [
-    {
-      key: keyCol && before ? String(before[keyCol] ?? "").trim() : String(rowid),
-      op: "delete",
-      before,
-    },
-  ]);
-  const rowCount = await countRows(c, id);
-  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  up.bindInteger(1, rowCount);
-  up.bindVarchar(2, id);
-  await up.run();
-  return true;
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 行は物理削除するので、消える中身を先に履歴へ写しておく
+    const before = await readRow(id, rowid);
+    assertFresh(baseRevision, before ? [before] : [], meta.columns.map((x) => x.name));
+    await assertNotLocked(id, before ? [before] : []);
+    const keyCol = meta.keyColumn ?? meta.columns[0]?.name;
+    await c.run(`delete from ${qid(tableOf(id))} where rowid = ${Number(rowid)}`);
+    await recordChanges(id, meta.name, [
+      {
+        key: keyCol && before ? String(before[keyCol] ?? "").trim() : String(rowid),
+        op: "delete",
+        before,
+      },
+    ]);
+    await setRowCount(c, id);
+    return true;
+  });
 }
 
 /**
@@ -717,37 +751,42 @@ export async function updateRow(
   id: string,
   rowid: number,
   values: Record<string, unknown>,
+  baseRevision?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const meta = await getMeta(id);
   if (!meta) return { ok: false, error: "データセットが見つかりません" };
-  const before = await readRow(id, rowid);
-  if (!before) return { ok: false, error: "対象の行がありません" };
+  return withTransaction(async () => {
+    const before = await readRow(id, rowid);
+    if (!before) return { ok: false, error: "対象の行がありません" };
 
-  const key = meta.keyColumn ?? meta.columns[0]?.name;
-  const names = meta.columns.map((c) => c.name);
-  const after: Record<string, unknown> = {};
-  for (const n of names) after[n] = n in values ? values[n] : before[n];
+    const key = meta.keyColumn ?? meta.columns[0]?.name;
+    const names = meta.columns.map((c) => c.name);
+    // 読んだあとに誰かが直していないか（後勝ちの防止）
+    assertFresh(baseRevision, [before], names);
+    const after: Record<string, unknown> = {};
+    for (const n of names) after[n] = n in values ? values[n] : before[n];
 
-  if (key && String(after[key] ?? "").trim() !== String(before[key] ?? "").trim())
-    return { ok: false, error: `主キー「${key}」は変更できません` };
+    if (key && String(after[key] ?? "").trim() !== String(before[key] ?? "").trim())
+      return { ok: false, error: `主キー「${key}」は変更できません` };
 
-  // 変更前・変更後のどちらかが締め内なら止める（締めをまたぐ移動も防ぐ）
-  await assertNotLocked(id, [before, after]);
+    // 変更前・変更後のどちらかが締め内なら止める（締めをまたぐ移動も防ぐ）
+    await assertNotLocked(id, [before, after]);
 
-  const c = await ensure();
-  const sets = names.map((n, i) => `${qid(n)} = $${i + 1}`).join(", ");
-  const p = await c.prepare(
-    `update ${qid(tableOf(id))} set ${sets} where rowid = ${Number(rowid)}`,
-  );
-  names.forEach((n, i) => {
-    const v = after[n];
-    p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+    const c = await ensure();
+    const sets = names.map((n, i) => `${qid(n)} = $${i + 1}`).join(", ");
+    const p = await c.prepare(
+      `update ${qid(tableOf(id))} set ${sets} where rowid = ${Number(rowid)}`,
+    );
+    names.forEach((n, i) => {
+      const v = after[n];
+      p.bindVarchar(i + 1, v === undefined || v === null ? "" : String(v));
+    });
+    await p.run();
+    await recordChanges(id, meta.name, [
+      { key: key ? String(after[key] ?? "").trim() : String(rowid), op: "update", before, after },
+    ]);
+    return { ok: true };
   });
-  await p.run();
-  await recordChanges(id, meta.name, [
-    { key: key ? String(after[key] ?? "").trim() : String(rowid), op: "update", before, after },
-  ]);
-  return { ok: true };
 }
 
 /**
@@ -760,6 +799,7 @@ export async function replaceGroup(
   column: string,
   value: string,
   rows: Record<string, unknown>[],
+  baseRevision?: string,
 ): Promise<{ ok: boolean; error?: string; removed: number; added: number }> {
   const meta = await getMeta(id);
   if (!meta) return { ok: false, error: "データセットが見つかりません", removed: 0, added: 0 };
@@ -772,36 +812,37 @@ export async function replaceGroup(
     if (dup.length) throw new DuplicateKeyError(key, dup);
   }
 
-  const before = await readRowsByKey(id, column, value);
-  await assertNotLocked(id, [...before, ...rows]);
-  const c = await ensure();
-  const del = await c.prepare(
-    `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
-  );
-  del.bindVarchar(1, value);
-  await del.run();
+  return withTransaction(async () => {
+    const before = await readRowsByKey(id, column, value);
+    // 呼び出したときの姿と違えば止める。伝票 1 枚を 2 人で直すと
+    // あとから保存したほうが黙って勝ち、先の訂正が痕跡なく消える。
+    assertFresh(baseRevision, before, meta.columns.map((x) => x.name));
+    await assertNotLocked(id, [...before, ...rows]);
+    const c = await ensure();
+    const del = await c.prepare(
+      `delete from ${qid(tableOf(id))} where trim(${qid(column)}) = $1`,
+    );
+    del.bindVarchar(1, value);
+    await del.run();
 
-  await appendAll(c, tableOf(id), rows);
+    await appendAll(c, tableOf(id), rows);
 
-  await recordChanges(id, meta.name, [
-    ...before.map((b) => ({
-      key: key ? String(b[key] ?? "").trim() : value,
-      op: "delete" as const,
-      before: b,
-    })),
-    ...rows.map((r) => ({
-      key: key ? String(r[key] ?? "").trim() : value,
-      op: "insert" as const,
-      after: r,
-    })),
-  ]);
+    await recordChanges(id, meta.name, [
+      ...before.map((b) => ({
+        key: key ? String(b[key] ?? "").trim() : value,
+        op: "delete" as const,
+        before: b,
+      })),
+      ...rows.map((r) => ({
+        key: key ? String(r[key] ?? "").trim() : value,
+        op: "insert" as const,
+        after: r,
+      })),
+    ]);
 
-  const rowCount = await countRows(c, id);
-  const up = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  up.bindInteger(1, rowCount);
-  up.bindVarchar(2, id);
-  await up.run();
-  return { ok: true, removed: before.length, added: rows.length };
+    await setRowCount(c, id);
+    return { ok: true, removed: before.length, added: rows.length };
+  });
 }
 
 /** 取込元データセットの中身を差し替え（元データ更新）。列は既存のまま行を入れ替える。 */
@@ -811,30 +852,28 @@ export async function replaceImportedRows(
 ): Promise<DatasetMeta | null> {
   const meta = await getMeta(id);
   if (!meta) return null;
-  const c = await ensure();
   // 主キー検証: 差し替えデータ内での重複を拒否
   const key = meta.keyColumn ?? meta.columns[0]?.name;
   if (key) {
     const dup = internalDuplicates(rows, key);
     if (dup.length) throw new DuplicateKeyError(key, dup);
   }
-  // 全行入れ替えでも、締めた期の中身が同じなら触れていない
-  await assertLockedPartUnchanged(meta, rows);
-  await writeTable(c, id, meta.columns, rows);
-  // 取込のやり直しは行数が大きい。全行を写すと履歴が肥大するので要約 1 件にする
-  await recordChanges(id, meta.name, [
-    {
-      key: "(全行)",
-      op: "update",
-      before: { rowCount: meta.rowCount },
-      after: { rowCount: rows.length },
-    },
-  ]);
-  const p = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  p.bindInteger(1, rows.length);
-  p.bindVarchar(2, id);
-  await p.run();
-  return { ...meta, rowCount: rows.length };
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 全行入れ替えでも、締めた期の中身が同じなら触れていない
+    await assertLockedPartUnchanged(meta, rows);
+    await writeTable(c, id, meta.columns, rows);
+    // 取込のやり直しは行数が大きい。全行を写すと履歴が肥大するので要約 1 件にする
+    await recordChanges(id, meta.name, [
+      {
+        key: "(全行)",
+        op: "update",
+        before: { rowCount: meta.rowCount },
+        after: { rowCount: rows.length },
+      },
+    ]);
+    return { ...meta, rowCount: await setRowCount(c, id) };
+  });
 }
 
 /** 差分マージ（upsert）: 主キーで照合し、一致する行は上書き・不一致の行は追加する。 */
@@ -844,7 +883,6 @@ export async function upsertRows(
 ): Promise<{ inserted: number; updated: number } | null> {
   const meta = await getMeta(id);
   if (!meta) return null;
-  const c = await ensure();
   const key = meta.keyColumn ?? meta.columns[0]?.name;
   if (!key) return null;
   const names = meta.columns.map((col) => col.name);
@@ -854,56 +892,106 @@ export async function upsertRows(
   const dup = internalDuplicates(rows, key);
   if (dup.length) throw new DuplicateKeyError(key, dup);
 
-  // 差分マージが触るのは主キーが一致する行だけ。その範囲で締めを判定する
-  const incoming = new Set(rows.map((r) => String(r[key] ?? "").trim()));
-  await assertLockedPartUnchanged(meta, rows, (r) =>
-    incoming.has(String(r[key] ?? "").trim()),
-  );
-
-  // 新データを一時テーブルへまとめて入れ、主キーが一致する既存行を捨てて入れ直す。
-  // 1 行ずつ update/insert を撃つと件数に比例して遅くなる（2万行で 36 秒）。
-  const staging = `_upsert_${id}`;
-  await c.run(`drop table if exists ${qid(staging)}`);
-  await c.run(
-    `create temp table ${qid(staging)} (${names.map((n) => `${qid(n)} varchar`).join(", ")})`,
-  );
-  let inserted = 0;
-  let updated = 0;
-  try {
-    await appendAll(c, staging, rows);
-
-    // 入れ替え前に「既にある／新しく増える」を数える（呼び出し側へ返す件数）
-    const cnt = await c.run(
-      `select
-         count(*) filter (where t.${qid(key)} is not null) as upd,
-         count(*) filter (where t.${qid(key)} is null) as ins
-       from ${qid(staging)} s
-       left join ${qid(tbl)} t on trim(coalesce(t.${qid(key)}, '')) = trim(coalesce(s.${qid(key)}, ''))`,
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 差分マージが触るのは主キーが一致する行だけ。その範囲で締めを判定する
+    const incoming = new Set(rows.map((r) => String(r[key] ?? "").trim()));
+    await assertLockedPartUnchanged(meta, rows, (r) =>
+      incoming.has(String(r[key] ?? "").trim()),
     );
-    const c0 = (await cnt.getRowObjects())[0] as { upd: unknown; ins: unknown };
-    updated = Number(c0?.upd ?? 0);
-    inserted = Number(c0?.ins ?? 0);
 
-    await c.run(
-      `delete from ${qid(tbl)} where trim(coalesce(${qid(key)}, '')) in
-         (select trim(coalesce(${qid(key)}, '')) from ${qid(staging)})`,
-    );
-    await c.run(
-      `insert into ${qid(tbl)} (${names.map(qid).join(", ")})
-       select ${names.map(qid).join(", ")} from ${qid(staging)}`,
-    );
-  } finally {
+    // 新データを一時テーブルへまとめて入れ、主キーが一致する既存行を捨てて入れ直す。
+    // 1 行ずつ update/insert を撃つと件数に比例して遅くなる（2万行で 36 秒）。
+    const staging = `_upsert_${id}`;
     await c.run(`drop table if exists ${qid(staging)}`);
+    await c.run(
+      `create temp table ${qid(staging)} (${names.map((n) => `${qid(n)} varchar`).join(", ")})`,
+    );
+    let inserted = 0;
+    let updated = 0;
+    let overwritten: Record<string, unknown>[] = [];
+    try {
+      await appendAll(c, staging, rows);
+
+      // 入れ替え前に「既にある／新しく増える」を数える（呼び出し側へ返す件数）
+      const cnt = await c.run(
+        `select
+           count(*) filter (where t.${qid(key)} is not null) as upd,
+           count(*) filter (where t.${qid(key)} is null) as ins
+         from ${qid(staging)} s
+         left join ${qid(tbl)} t on trim(coalesce(t.${qid(key)}, '')) = trim(coalesce(s.${qid(key)}, ''))`,
+      );
+      const c0 = (await cnt.getRowObjects())[0] as { upd: unknown; ins: unknown };
+      updated = Number(c0?.upd ?? 0);
+      inserted = Number(c0?.ins ?? 0);
+
+      // 上書きで消える中身を、消す前に読む（差分マージだけ履歴が空白だった）
+      if (updated > 0 && updated <= HISTORY_DETAIL_LIMIT) {
+        const r = await c.run(
+          `select t.* from ${qid(tbl)} t where trim(coalesce(t.${qid(key)}, '')) in
+             (select trim(coalesce(${qid(key)}, '')) from ${qid(staging)})`,
+        );
+        overwritten = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+      }
+
+      await c.run(
+        `delete from ${qid(tbl)} where trim(coalesce(${qid(key)}, '')) in
+           (select trim(coalesce(${qid(key)}, '')) from ${qid(staging)})`,
+      );
+      await c.run(
+        `insert into ${qid(tbl)} (${names.map(qid).join(", ")})
+         select ${names.map(qid).join(", ")} from ${qid(staging)}`,
+      );
+    } finally {
+      await c.run(`drop table if exists ${qid(staging)}`);
+    }
+
+    await recordMerge(id, meta.name, key, rows, overwritten, inserted, updated);
+    await setRowCount(c, id);
+    return { inserted, updated };
+  });
+}
+
+/** 履歴に 1 行ずつ残す上限。これを超える取込は要約 1 件にする（履歴の肥大を防ぐ）。 */
+const HISTORY_DETAIL_LIMIT = 500;
+
+/**
+ * 差分マージの履歴。件数が小さければ 1 行ずつ、大きければ要約 1 件。
+ * どちらにしても「いつ・誰が・何件を上書きしたか」は必ず残す
+ * ―― 記録が無い経路があると、帳簿全体の信用がそこから崩れる。
+ */
+async function recordMerge(
+  id: string,
+  name: string,
+  key: string,
+  rows: Record<string, unknown>[],
+  overwritten: Record<string, unknown>[],
+  inserted: number,
+  updated: number,
+): Promise<void> {
+  const k = (r: Record<string, unknown>) => String(r[key] ?? "").trim();
+  if (rows.length > HISTORY_DETAIL_LIMIT) {
+    await recordChanges(id, name, [
+      {
+        key: "(差分マージ)",
+        op: "update",
+        before: { 上書き: updated, 追加: inserted },
+        after: { 受け取った行: rows.length },
+      },
+    ]);
+    return;
   }
-
-  // メタの行数を更新
-  const newCount = await countRows(c, id);
-  const pm = await c.prepare(`update datasets set row_count=$1 where id=$2`);
-  pm.bindInteger(1, newCount);
-  pm.bindVarchar(2, id);
-  await pm.run();
-
-  return { inserted, updated };
+  const before = new Map(overwritten.map((r) => [k(r), r]));
+  await recordChanges(
+    id,
+    name,
+    rows.map((r) => {
+      const b = before.get(k(r));
+      return b
+        ? { key: k(r), op: "update" as const, before: b, after: r }
+        : { key: k(r), op: "insert" as const, after: r };
+    }),
+  );
 }
 
 /** データセットを削除（物理テーブル＋メタ）。 */
@@ -913,10 +1001,21 @@ export async function deleteDataset(id: string): Promise<boolean> {
   // 締めた期が 1 行でも入っているなら、台帳ごと消すのも「動かす」こと
   const lock = lockFor({ editLocks: await loadEditLocks() }, id);
   if (lock) await assertNotLocked(id, await currentLockedRows(id, lock));
-  const c = await ensure();
-  await c.run(`drop table if exists ${qid(tableOf(id))}`);
-  const p = await c.prepare("delete from datasets where id = $1");
-  p.bindVarchar(1, id);
-  await p.run();
-  return true;
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 台帳ごと消えることも記録に残す。行の削除だけ履歴があって
+    // 「データセットごと消した」が残らないなら、履歴は当てにならない
+    await recordChanges(id, meta.name, [
+      {
+        key: "(データセット)",
+        op: "delete",
+        before: { name: meta.name, rowCount: meta.rowCount, columns: meta.columns.length },
+      },
+    ]);
+    await c.run(`drop table if exists ${qid(tableOf(id))}`);
+    const p = await c.prepare("delete from datasets where id = $1");
+    p.bindVarchar(1, id);
+    await p.run();
+    return true;
+  });
 }

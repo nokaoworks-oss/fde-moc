@@ -10,6 +10,12 @@ import {
 } from "@/lib/datasets/store";
 import { errorResponse } from "@/lib/api/with-validation";
 import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
+import {
+  matchColumns,
+  applyOverrides,
+  applyMapping,
+  describeMismatch,
+} from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { deletePipelineDef, loadRegistry } from "@/lib/defs/loader";
 
@@ -50,16 +56,44 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
 
   const mode = String(form?.get("mode") ?? "replace");
 
+  // 人が決めた列の対応（データセット列 → ファイル列）。画面の対応表から送られてくる。
+  let overrides: Record<string, string> = {};
+  const rawMapping = form?.get("mapping");
+  if (typeof rawMapping === "string" && rawMapping.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(rawMapping);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        overrides = Object.fromEntries(
+          Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")]),
+        );
+    } catch {
+      return NextResponse.json({ error: "列の対応を読み取れませんでした" }, { status: 400 });
+    }
+  }
+
   let rows: Record<string, unknown>[];
   try {
     const table = parseTable(file.name, Buffer.from(await file.arrayBuffer()));
-    rows = table.rows.map((r) => {
-      const o: Record<string, unknown> = {};
-      meta.columns.forEach((col, i) => {
-        o[col.name] = r[table.columns[i]];
-      });
-      return o;
-    });
+    const fileColumns = table.columns;
+    // 列は名前で対応づける。順番で割り当てると、列が増減しただけで
+    // 金額が摘要欄に入るような取り違えが黙って起きる。
+    const target = meta.columns.map((c) => c.name);
+    const match = applyOverrides(matchColumns(target, fileColumns), fileColumns, overrides);
+    if (match.missing.length)
+      return NextResponse.json(
+        {
+          error: `列が一致しません。${describeMismatch(match)}`,
+          mismatch: {
+            columns: target,
+            fileColumns,
+            pairs: match.pairs,
+            missing: match.missing,
+            extra: match.extra,
+          },
+        },
+        { status: 409 },
+      );
+    rows = applyMapping(table.rows, match.pairs);
   } catch {
     return NextResponse.json({ error: "ファイルを解析できませんでした" }, { status: 422 });
   }
