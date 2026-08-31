@@ -13,6 +13,8 @@ import {
   Printer,
   Eye,
   Pencil,
+  PencilLine,
+  Settings2,
 } from "lucide-react";
 import { DataWarnings } from "@/components/data-warnings";
 import { ExportButtons } from "@/components/export-buttons";
@@ -31,6 +33,7 @@ import type { ChartViz } from "@/lib/ontology/schema";
 import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb, KvChartView } from "@/components/chart-parts";
 import { EntryForm, type FormConfig } from "@/components/entry-form";
 import { toEditorTiles, toDefTiles, type EditorTile, type EditorViz } from "@/lib/dashboard/editor";
+import { FormEditor, type DatasetMeta } from "@/components/form-editor";
 import type { DashboardTile, TileFilter as TileFilterDef } from "@/lib/ontology/schema";
 
 type Attr = { name: string; label: string; type?: string };
@@ -90,6 +93,8 @@ export function WorkshopView() {
   const [appId, setAppId] = useState("");
   const [apps, setApps] = useState<{ id: string; title: string }[]>([]);
   const [objects, setObjects] = useState<ObjType[]>([]);
+  /** 伝票入力の書き込み先を選ぶために、データセットの一覧と列が要る。 */
+  const [datasets, setDatasets] = useState<DatasetMeta[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [computed, setComputed] = useState<Record<string, Computed>>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -162,8 +167,10 @@ export function WorkshopView() {
     Promise.all([
       fetch(`/api/dashboard${id ? `?id=${encodeURIComponent(id)}` : ""}`).then((r) => r.json()),
       fetch("/api/registry").then((r) => r.json()),
-    ]).then(([dash, reg]) => {
+      fetch("/api/datasets").then((r) => r.json()),
+    ]).then(([dash, reg, ds]) => {
       setObjects(reg.objects ?? []);
+      setDatasets((ds.datasets ?? ds ?? []) as DatasetMeta[]);
       setEditing(edit);
       applyApp(dash);
     });
@@ -214,12 +221,12 @@ export function WorkshopView() {
     const needsGroup = isChartViz(viz) && viz !== "kpi";
     const w: Widget = {
       id: newId(),
-      title: viz === "table" ? "テーブル" : VIZ_LABEL_MAP[viz as ChartViz] ?? viz,
+      title: viz === "table" ? "テーブル" : viz === "form" ? "伝票入力" : VIZ_LABEL_MAP[viz as ChartViz] ?? viz,
       viz,
       object: obj.type,
       groupBy: needsGroup ? obj.attributes[0]?.name : undefined,
       columns: viz === "table" ? obj.attributes.slice(0, 5).map((a) => a.name) : [],
-      width: viz === "table" ? "full" : "half",
+      width: viz === "table" || viz === "form" ? "full" : "half",
       filter: [],
     };
     setWidgets((ws) => {
@@ -545,6 +552,7 @@ export function WorkshopView() {
               key={sel.id}
               widget={sel}
               objects={objects}
+              datasets={datasets}
               onChange={(patch, recompute) => update(sel.id, patch, recompute)}
               onRemove={() => remove(sel.id)}
             />
@@ -613,6 +621,16 @@ function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
             <TableIcon className="size-5 shrink-0 text-muted-foreground" />
             テーブル
           </button>
+          {/* データを「見る」だけでなく「入れる」ウィジェットも、ここから作れる必要がある */}
+          <button
+            draggable
+            onDragStart={(e) => startDrag(e, "form")}
+            onClick={() => { onAdd("form"); setOpen(false); }}
+            className="flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-sm hover:bg-accent text-left cursor-grab"
+          >
+            <PencilLine className="size-5 shrink-0 text-muted-foreground" />
+            伝票入力
+          </button>
           {VIZ_ITEMS.map(({ viz, label }) => (
             <button
               key={viz}
@@ -667,7 +685,9 @@ function WidgetPreview({
         form ? (
           <EntryForm config={form} options={c.formOptions} optionErrors={c.formOptionErrors} nextGroupNo={c.nextGroupNo} onSaved={onSaved} />
         ) : (
-          <div className="text-xs text-muted-foreground">入力設定がありません</div>
+          <div className="text-xs text-muted-foreground">
+            右の「入力項目」から、書き込み先と入力欄を決めてください。
+          </div>
         )
       ) : viz === "kpi" ? (
         <div>
@@ -716,11 +736,13 @@ function WidgetPreview({
 function WidgetSettings({
   widget,
   objects,
+  datasets,
   onChange,
   onRemove,
 }: {
   widget: Widget;
   objects: ObjType[];
+  datasets: DatasetMeta[];
   onChange: (patch: Partial<Widget>, recompute?: boolean) => void;
   onRemove: () => void;
 }) {
@@ -728,6 +750,7 @@ function WidgetSettings({
   const attrs = obj?.attributes ?? [];
   const numericAttrs = attrs.filter((a) => a.type === "number");
   const needsGroupBy = isChartViz(widget.viz) && widget.viz !== "kpi" && widget.viz !== "scatter";
+  const [editingForm, setEditingForm] = useState(false);
 
   return (
     <div className="space-y-3 text-sm">
@@ -763,6 +786,26 @@ function WidgetSettings({
           />
         )}
       </div>
+
+      {widget.viz === "form" && (
+        <div className="grid gap-1">
+          <span className="text-xs text-muted-foreground">入力項目</span>
+          <Button size="sm" variant="outline" className="h-8 justify-start text-xs" onClick={() => setEditingForm(true)}>
+            <Settings2 className="size-3.5" />
+            {widget.form
+              ? `${datasets.find((d) => d.id === widget.form!.dataset)?.name ?? widget.form.dataset} へ書き込む（${widget.form.header.length + widget.form.lines.length}項目）`
+              : "書き込み先と入力項目を決める"}
+          </Button>
+          {editingForm && (
+            <FormEditor
+              value={widget.form}
+              datasets={datasets}
+              onSave={(form) => { onChange({ form }); setEditingForm(false); }}
+              onClose={() => setEditingForm(false)}
+            />
+          )}
+        </div>
+      )}
 
       <label className="grid gap-1">
         <span className="text-xs text-muted-foreground">データソース（型）</span>

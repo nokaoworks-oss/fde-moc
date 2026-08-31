@@ -32,6 +32,7 @@ export async function POST(req: Request) {
       columns,
       rowCount: table.rows.length,
       rows: table.rows.slice(0, PREVIEW_ROWS),
+      encoding: table.encoding, // 推定した文字コードは画面に出す（黙って決めない）
     });
   } catch (e) {
     return NextResponse.json(

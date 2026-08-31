@@ -11,7 +11,32 @@ import type { AttributeType } from "@/lib/ontology/schema";
 export type ParsedTable = {
   columns: string[];
   rows: Record<string, unknown>[];
+  /** テキストを読むのに使った文字コード。推定した結果は画面に出す（黙って決めない）。 */
+  encoding?: TextEncodingName;
 };
+
+export type TextEncodingName = "utf-8" | "shift_jis";
+
+/**
+ * テキストの文字コードを決めてから読む。
+ *
+ * 会計ソフト（円簿会計）をはじめ、日本語Windows の書き出しは今も Shift_JIS が多い。
+ * UTF-8 決め打ちで読むと **列名も値も全部が文字化けしたまま、エラーも出さずに
+ * 取り込まれる**（実際にそうなっていた）。
+ *
+ * 判定は「UTF-8 として厳密に読めるか」だけ。UTF-8 は不正なバイト並びを許さないので、
+ * 読めなければ Shift_JIS(CP932) とみなす。この 2 択なら誤判定しにくい。
+ */
+export function decodeText(buf: Buffer): { text: string; encoding: TextEncodingName } {
+  // BOM 付きは UTF-8 で確定（BOM は捨てる）
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf)
+    return { text: buf.subarray(3).toString("utf8"), encoding: "utf-8" };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf), encoding: "utf-8" };
+  } catch {
+    return { text: new TextDecoder("shift_jis").decode(buf), encoding: "shift_jis" };
+  }
+}
 
 export type TableColumn = {
   name: string;
@@ -32,16 +57,14 @@ export function parseTable(filename: string, buf: Buffer): ParsedTable {
   // CSV/TSV/Excel は SheetJS で統一処理。TSV はタブ区切りを明示。
   // raw:true で数値書式の自動適用を無効化。型推定は inferColumnType で行う。
   // Excel は cellDates:true で日付セルを Date オブジェクトとして取得し、fmtDate で文字列化する。
-  // CSV/TSV は UTF-8 テキストとして明示デコード（Latin-1 誤解釈防止）。BOM も除去。
+  // CSV/TSV は文字コードを判定してからデコードする（日本語の書き出しは Shift_JIS が多い）。
   const isText = /\.(csv|tsv)$/i.test(filename);
+  const decoded = isText ? decodeText(buf) : null;
   const opts: XLSX.ParsingOptions = isText
     ? { type: "string", raw: true, cellDates: false }
     : { type: "buffer", raw: true, cellDates: true };
   if (isTsv(filename)) opts.FS = "\t";
-  const wb = XLSX.read(
-    isText ? buf.toString("utf8").replace(/^﻿/, "") : buf,
-    opts,
-  );
+  const wb = XLSX.read(decoded ? decoded.text : buf, opts);
   const ws = wb.Sheets[wb.SheetNames[0]];
   if (!ws) return { columns: [], rows: [] };
 
@@ -63,12 +86,12 @@ export function parseTable(filename: string, buf: Buffer): ParsedTable {
           out[k] = v instanceof Date ? fmtDate(v) : v;
         return out;
       });
-  return { columns, rows };
+  return { columns, rows, encoding: decoded?.encoding };
 }
 
 /** JSON（オブジェクトの配列を想定）を列・行へ正規化。ネストは表示用に文字列化。 */
 function parseJson(buf: Buffer): ParsedTable {
-  const data: unknown = JSON.parse(buf.toString("utf8"));
+  const data: unknown = JSON.parse(decodeText(buf).text);
 
   const arr: unknown[] | null = Array.isArray(data)
     ? data

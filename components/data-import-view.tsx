@@ -24,6 +24,8 @@ type ImportedTable = {
   columns: Column[];
   rowCount: number;
   rows: Record<string, unknown>[];
+  /** 読むのに使った文字コード。推定した結果は隠さず出す。 */
+  encoding?: "utf-8" | "shift_jis";
 };
 
 const TYPES: { value: AttributeType; label: string }[] = [
@@ -331,10 +333,17 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
 
         {/* データテーブル（ヘッダーに列名編集・型選択を統合） */}
         <div>
-          <div className="text-xs text-muted-foreground mb-1">
-            {table.rowCount > table.rows.length
-              ? `先頭 ${table.rows.length} 行を表示（全 ${table.rowCount} 行）`
-              : `全 ${table.rowCount} 行`}
+          <div className="text-xs text-muted-foreground mb-1 flex flex-wrap items-center gap-2">
+            <span>
+              {table.rowCount > table.rows.length
+                ? `先頭 ${table.rows.length} 行を表示（全 ${table.rowCount} 行）`
+                : `全 ${table.rowCount} 行`}
+            </span>
+            {table.encoding === "shift_jis" && (
+              <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-400">
+                Shift_JIS として読みました。日本語が正しく見えているか確かめてください
+              </span>
+            )}
           </div>
           <div className="rounded-lg border overflow-auto max-h-[480px]">
             <Table>
