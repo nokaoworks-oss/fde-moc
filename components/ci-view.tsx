@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, RefreshCw, Loader2, AlertTriangle, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ChecksPanel } from "@/components/checks-panel";
 
 type CIIssue = { message: string; cause?: string; fix?: string };
 type CheckResult = { name: string; ok: boolean; detail: string; issues?: CIIssue[]; ms?: number };
@@ -101,6 +102,9 @@ export function CiView() {
         ))}
         {!report && <div className="text-sm text-muted-foreground">検証中…</div>}
       </div>
+
+      {/* 上の検証は「仕組みが壊れていないか」。こちらは「入っている値が妥当か」。 */}
+      <ChecksPanel />
     </div>
   );
 }

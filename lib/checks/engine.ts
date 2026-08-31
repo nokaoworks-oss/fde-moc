@@ -38,8 +38,11 @@ function titleOf(id: string, attrs: Record<string, unknown>, order: string[]): s
   return id;
 }
 
-/** 1 本のルールを走らせる。対象型が無ければ null（定義の消し忘れで落とさない）。 */
-async function runOne(
+/**
+ * 1 本のルールを走らせる。対象型が無ければ null（定義の消し忘れで落とさない）。
+ * 保存前の下見にも使う ―― 当てずっぽうで保存すると、消せない警告が増えるだけになる。
+ */
+export async function runOne(
   def: CheckDef,
   reg: Pick<OntologyRegistry, "objects">,
 ): Promise<CheckHit | null> {
