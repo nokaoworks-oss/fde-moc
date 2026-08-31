@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DataWarnings } from "@/components/data-warnings";
 import { PrintSettings } from "@/components/print-settings";
 import { ExportButtons } from "@/components/export-buttons";
+import type { TileViz } from "@/lib/ontology/schema";
 
 /**
  * 業務アプリを「帳票」として出力する汎用ビュー（決算報告書・試算表・元帳などに共通）。
@@ -17,7 +18,7 @@ import { ExportButtons } from "@/components/export-buttons";
 type Tile = {
   id: string;
   title: string;
-  viz: "stat" | "bar" | "pie" | "table" | "form";
+  viz: TileViz;
   width?: "half" | "full";
   value?: number;
   measureLabel?: string;

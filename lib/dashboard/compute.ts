@@ -224,6 +224,12 @@ export async function computeDashboard(
   id: string;
   title: string;
   tiles: ComputedTile[];
+  /**
+   * 保存すべき「定義そのもの」。tiles はパラメータを当てはめた**計算結果**なので、
+   * これを編集して保存し直すと "$year" のような参照が、そのとき選ばれていた値に
+   * 焼き付いて壊れる。編集と保存は必ずこちらを使うこと。
+   */
+  def: DashboardTile[];
   apps: { id: string; title: string }[];
   params: ResolvedParam[];
 }> {
@@ -233,8 +239,8 @@ export async function computeDashboard(
     .map((d) => ({ id: d.id, title: d.title }))
     .sort((a, b) => a.title.localeCompare(b.title));
   const dash = (id && reg.dashboards.find((d) => d.id === id)) || reg.dashboards[0];
-  if (!dash) return { id: "", title: "ワークショップ", tiles: [], apps, params: [] };
+  if (!dash) return { id: "", title: "ワークショップ", tiles: [], def: [], apps, params: [] };
   const params = await resolveParams(dash.params ?? [], chosen);
   const tiles = await Promise.all(dash.tiles.map((t) => computeTile(applyParams(t, params), idx)));
-  return { id: dash.id, title: dash.title, tiles, apps, params };
+  return { id: dash.id, title: dash.title, tiles, def: dash.tiles, apps, params };
 }

@@ -30,26 +30,20 @@ import {
 import type { ChartViz } from "@/lib/ontology/schema";
 import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb, KvChartView } from "@/components/chart-parts";
 import { EntryForm, type FormConfig } from "@/components/entry-form";
+import { toEditorTiles, toDefTiles, type EditorTile, type EditorViz } from "@/lib/dashboard/editor";
+import type { DashboardTile, TileFilter as TileFilterDef } from "@/lib/ontology/schema";
 
 type Attr = { name: string; label: string; type?: string };
 type ObjType = { type: string; label: string; attributes: Attr[] };
-type Viz = "table" | "form" | ChartViz;
+type Viz = EditorViz;
 type MeasureFn = "count" | "sum" | "avg" | "min" | "max";
-type FilterOp = "eq" | "ne" | "contains" | "gt" | "lt";
-type TileFilter = { attribute: string; op: FilterOp; value: string };
-type Widget = {
-  id: string;
-  title: string;
-  viz: Viz;
-  object: string;
-  groupBy?: string;
-  columns: string[];
-  width: "half" | "full";
-  measure?: { fn: MeasureFn; attribute?: string };
-  filter?: TileFilter[];
-  sort?: { attribute: string; order: "asc" | "desc" };
-  form?: FormConfig;
-};
+type FilterOp = TileFilterDef["op"];
+type TileFilter = TileFilterDef;
+/**
+ * 編集中のウィジェット＝定義そのもの（lib/dashboard/editor.ts）。
+ * 項目を書き写す形にすると、定義に項目が増えたときに保存で黙って消える。
+ */
+type Widget = EditorTile;
 
 const MEASURE_FNS: { fn: MeasureFn; label: string }[] = [
   { fn: "count", label: "件数" }, { fn: "sum", label: "合計" }, { fn: "avg", label: "平均" },
@@ -57,7 +51,8 @@ const MEASURE_FNS: { fn: MeasureFn; label: string }[] = [
 ];
 const FILTER_OPS: { op: FilterOp; label: string }[] = [
   { op: "eq", label: "＝" }, { op: "ne", label: "≠" }, { op: "contains", label: "含む" },
-  { op: "gt", label: "＞" }, { op: "lt", label: "＜" },
+  { op: "gt", label: "＞" }, { op: "gte", label: "≧" },
+  { op: "lt", label: "＜" }, { op: "lte", label: "≦" },
 ];
 
 /** 絞り込み条件を1件だけ差し替える（配列を壊さずに更新）。 */
@@ -122,21 +117,9 @@ export function WorkshopView() {
     setTitle((dash.title as string) || "ワークショップ");
     setSelected(null);
     const tiles = (dash.tiles as Record<string, unknown>[]) ?? [];
-    setWidgets(
-      tiles.map((t) => ({
-        id: t.id as string,
-        title: t.title as string,
-        viz: (t.viz === "stat" ? "kpi" : t.viz) as Viz,
-        object: t.object as string,
-        groupBy: t.groupBy as string | undefined,
-        columns: (t.columns as string[]) ?? [],
-        width: (t.width as "half" | "full") ?? "half",
-        measure: t.measure as Widget["measure"],
-        filter: (t.filter as TileFilter[]) ?? [],
-        sort: t.sort as Widget["sort"],
-        form: t.form as FormConfig | undefined,
-      })),
-    );
+    // 編集するのは定義そのもの（def）。tiles はパラメータ適用後の計算結果で、
+    // それを保存し直すと "$year" が選択中の値に焼き付いて参照が壊れる。
+    setWidgets(toEditorTiles((dash.def as DashboardTile[]) ?? []));
     const c: Record<string, Computed> = {};
     for (const t of tiles) c[t.id as string] = t as Computed;
     setComputed(c);
@@ -237,6 +220,7 @@ export function WorkshopView() {
       groupBy: needsGroup ? obj.attributes[0]?.name : undefined,
       columns: viz === "table" ? obj.attributes.slice(0, 5).map((a) => a.name) : [],
       width: viz === "table" ? "full" : "half",
+      filter: [],
     };
     setWidgets((ws) => {
       if (insertAt != null && insertAt >= 0 && insertAt <= ws.length) {
@@ -261,6 +245,7 @@ export function WorkshopView() {
       object: type,
       columns: obj.attributes.slice(0, 5).map((a) => a.name),
       width: "full",
+      filter: [],
     };
     setWidgets((ws) => [...ws, w]);
     setSelected(w.id);
@@ -296,10 +281,7 @@ export function WorkshopView() {
     setSaving(true);
     setError("");
     try {
-      const tiles = widgets.map((w) => ({
-        ...w,
-        viz: w.viz === "kpi" ? "stat" : w.viz,
-      }));
+      const tiles = toDefTiles(widgets);
       const id = appId || "main";
       const res = await fetch("/api/defs/dashboard", {
         method: "PUT",

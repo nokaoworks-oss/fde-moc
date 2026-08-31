@@ -365,6 +365,24 @@ export type PipelineDef = z.infer<typeof pipelineDef>;
  * オントロジー型にバインドし、集計カード/表/グラフとして描画する。
  * stat=件数カード / table=オブジェクト表 / bar・pie=属性別件数グラフ。
  */
+/** グラフの種類。分析（コンター）と業務アプリのウィジェットで共通の語彙にする。 */
+const CHART_KINDS = [
+  "bar", "column", "line", "area", "pie", "donut",
+  "scatter", "treemap", "funnel", "stacked",
+] as const;
+
+/** 分析（コンター）のグラフ種別。数値カードは kpi と呼ぶ。 */
+export const chartViz = z.enum([...CHART_KINDS, "kpi"]);
+export type ChartViz = z.infer<typeof chartViz>;
+
+/**
+ * 業務アプリのウィジェット種別。数値カードは stat（定義側の名前）。
+ * 画面が出せる種別とここがずれていると、追加はできるのに保存だけが
+ * 「invalid input」で落ちる。CHART_KINDS を共有して、ずれないようにする。
+ */
+export const tileViz = z.enum(["stat", "table", "form", ...CHART_KINDS]);
+export type TileViz = z.infer<typeof tileViz>;
+
 /**
  * ウィジェットの集計方法。既定は件数。金額の合計・平均などを出すために属性を指定できる。
  * 会計（試算表・B/S・P/L）のように「件数ではなく金額」を見る業務では必須。
@@ -443,7 +461,7 @@ export type TileForm = z.infer<typeof tileForm>;
 export const dashboardTile = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
-  viz: z.enum(["stat", "bar", "pie", "table", "form"]),
+  viz: tileViz,
   object: z.string().min(1), // バインドする object type
   groupBy: z.string().optional(), // 集計キー属性（bar/pie）
   columns: z.array(z.string()).default([]), // 表示する属性（table）
@@ -651,12 +669,6 @@ export type ConnectionDef = z.infer<typeof connectionDef>;
  * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、グラフ化（chart）のみコンター固有。
  * 汎用エンジン（lib/contour/engine.ts）が sql-ops を線形合成する。
  */
-export const chartViz = z.enum([
-  "bar", "column", "line", "area", "pie", "donut",
-  "scatter", "treemap", "funnel", "kpi", "stacked",
-]);
-export type ChartViz = z.infer<typeof chartViz>;
-
 export const contourChartStep = z.object({
   board: z.literal("chart"),
   viz: chartViz.default("bar"),
