@@ -33,6 +33,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import type { ContourStep, ContourChartStep, TransformStep, AttributeType, TextFn, MathFn, DatePartFn, ChartViz } from "@/lib/ontology/schema";
 import { VIZ_LABEL_MAP, VizPicker, KvChartView, ScatterChart, StackedChart } from "@/components/chart-parts";
 import { StyledSelect } from "@/components/ui/styled-select";
+import { ComputeEditor, COMPARE_OPS } from "@/components/formula-editor";
 import { generateId } from "@/lib/utils";
 
 type Col = { name: string; type: string };
@@ -56,7 +57,7 @@ type StepOp = TransformStep["op"];
 const STEP_CATEGORIES = ["行操作", "列操作", "関数", "結合・集計"] as const;
 const STEP_ORDER: StepOp[] = [
   "filter", "sort", "deduplicate", "limit",
-  "select", "rename", "cast", "fillNull", "addColumn",
+  "select", "rename", "cast", "fillNull", "compute",
   "text", "math", "dateExtract",
   "aggregate", "join", "union",
 ];
@@ -70,7 +71,7 @@ const STEP_META: Record<StepOp, { icon: typeof Filter; label: string; category: 
   rename: { icon: PenLine, label: "列名変更", category: "列操作", keywords: "rename alias 名前 変更" },
   cast: { icon: TypeIcon, label: "型変換", category: "列操作", keywords: "cast convert type 変換 文字列 数値 日付" },
   fillNull: { icon: ShieldOff, label: "NULL埋め", category: "列操作", keywords: "coalesce null default 空 欠損 補完" },
-  addColumn: { icon: Braces, label: "計算列追加", category: "列操作", keywords: "expression formula 式 計算 追加" },
+  compute: { icon: Braces, label: "計算列を作る", category: "列操作", keywords: "expression formula 式 計算 追加 場合分け" },
   text: { icon: CaseSensitive, label: "テキスト関数", category: "関数", keywords: "trim upper lower replace substring concat 文字列 テキスト" },
   math: { icon: Calculator, label: "数値関数", category: "関数", keywords: "round abs ceil floor 四捨五入 絶対値 切上 切捨" },
   dateExtract: { icon: Calendar, label: "日付部分の抽出", category: "関数", keywords: "year month day 年 月 日 曜日" },
@@ -184,7 +185,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
 
   function addDataStep(op: StepOp) {
     const blank: Record<StepOp, TransformStep> = {
-      filter: { op: "filter", where: [{ column: "", op: "eq", value: "" }] },
+      filter: { op: "filter", where: [{ column: "", op: "eq", value: "" }], match: "all" },
       cast: { op: "cast", casts: [{ column: "", type: "string" }] },
       aggregate: { op: "aggregate", groupBy: [], aggregations: [{ fn: "count", name: "件数" }] },
       join: { op: "join", dataset: "", kind: "left", on: [{ left: "", right: "" }] },
@@ -195,7 +196,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
       deduplicate: { op: "deduplicate", columns: [] },
       limit: { op: "limit", count: 100 },
       fillNull: { op: "fillNull", fills: [{ column: "", value: "" }] },
-      addColumn: { op: "addColumn", name: "", expr: "" },
+      compute: { op: "compute", name: "", formula: { kind: "value", value: "" } },
       text: { op: "text", fn: "trim", column: "", output: "", arg1: "", arg2: "" },
       math: { op: "math", fn: "round", column: "", output: "", precision: 0 },
       dateExtract: { op: "dateExtract", fn: "year", column: "", output: "" },
@@ -473,7 +474,15 @@ function TransformStepEditor({ step, columns, datasets, dsById, onChange }: {
     case "deduplicate": return <DeduplicateEditor step={step} columns={columns} onChange={ch} />;
     case "limit": return <LimitEditor step={step} onChange={ch} />;
     case "fillNull": return <FillNullEditor step={step} columns={columns} onChange={ch} />;
-    case "addColumn": return <AddColumnEditor step={step} onChange={ch} />;
+    case "compute":
+      return (
+        <ComputeEditor
+          name={step.name}
+          formula={step.formula}
+          columns={columns}
+          onChange={(n) => ch({ ...step, ...n })}
+        />
+      );
     case "text": return <TextEditor step={step} columns={columns} onChange={ch} />;
     case "math": return <MathEditor step={step} columns={columns} onChange={ch} />;
     case "dateExtract": return <DateExtractEditor step={step} columns={columns} onChange={ch} />;
@@ -485,13 +494,35 @@ function TransformStepEditor({ step, columns, datasets, dsById, onChange }: {
 type Step = TransformStep;
 
 function FilterEditor({ step, columns, onChange }: { step: Extract<Step, { op: "filter" }>; columns: string[]; onChange: (s: Step) => void }) {
+  // 演算子は絞り込み・検証と共通（COMPARE_OPS）。ここだけ 3 種類しか無いと
+  // 「検証では書ける条件が加工では書けない」ことになる。
+  type Where = Extract<Step, { op: "filter" }>["where"][number];
+  const set = (i: number, patch: Partial<Where>) =>
+    onChange({ ...step, where: step.where.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   return (
     <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">つなぎ方</span>
+        <div className="w-52">
+          <StyledSelect
+            value={step.match ?? "all"}
+            onChange={(v) => onChange({ ...step, match: v as "all" | "any" })}
+            options={[
+              ["all", "すべてに当てはまる（かつ）"],
+              ["any", "いずれかに当てはまる（または）"],
+            ]}
+          />
+        </div>
+      </div>
       {step.where.map((w, i) => (
-        <div key={i} className="grid gap-2 sm:grid-cols-[1fr_7rem_1fr]">
-          <StyledSelect value={w.column} onChange={(v) => onChange({ ...step, where: step.where.map((x, j) => (j === i ? { ...x, column: v } : x)) })} options={colOpts(columns)} />
-          <StyledSelect value={w.op} onChange={(v) => onChange({ ...step, where: step.where.map((x, j) => (j === i ? { ...x, op: v as "eq" | "ne" | "contains" } : x)) })} options={[["eq", "＝"], ["ne", "≠"], ["contains", "含む"]]} />
-          <Input value={w.value} onChange={(e) => onChange({ ...step, where: step.where.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} placeholder="値" className="h-9" />
+        <div key={i} className="grid gap-2 sm:grid-cols-[1fr_8rem_1fr]">
+          <StyledSelect value={w.column} onChange={(v) => set(i, { column: v })} options={colOpts(columns)} />
+          <StyledSelect value={w.op} onChange={(v) => set(i, { op: v as Where["op"] })} options={COMPARE_OPS} />
+          {w.op === "empty" || w.op === "notEmpty" ? (
+            <div className="text-xs text-muted-foreground self-center">値は不要です</div>
+          ) : (
+            <Input value={w.value} onChange={(e) => set(i, { value: e.target.value })} placeholder="値" className="h-9" />
+          )}
         </div>
       ))}
       <MiniAdd onClick={() => onChange({ ...step, where: [...step.where, { column: "", op: "eq", value: "" }] })} label="条件を追加" />
@@ -666,22 +697,6 @@ function FillNullEditor({ step, columns, onChange }: { step: Extract<Step, { op:
   );
 }
 
-function AddColumnEditor({ step, onChange }: { step: Extract<Step, { op: "addColumn" }>; onChange: (s: Step) => void }) {
-  return (
-    <div className="space-y-2">
-      <div className="grid gap-2 sm:grid-cols-[12rem_1fr]">
-        <div>
-          <div className="text-xs text-muted-foreground mb-1">新しい列名</div>
-          <Input value={step.name} onChange={(e) => onChange({ ...step, name: e.target.value })} placeholder="列名" className="h-9" />
-        </div>
-        <div>
-          <div className="text-xs text-muted-foreground mb-1">SQL式</div>
-          <Input value={step.expr} onChange={(e) => onChange({ ...step, expr: e.target.value })} placeholder="例: price * quantity" className="h-9 font-mono text-xs" />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 const TEXT_FN_OPTS: [string, string][] = [
   ["trim", "trim — 前後の空白除去"],

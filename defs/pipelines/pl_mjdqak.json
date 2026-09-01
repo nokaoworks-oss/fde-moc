@@ -29,9 +29,26 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "amount",
-      "expr": "cast(try_cast(qty as double) * try_cast(unit_price as double) as bigint)"
+      "formula": {
+        "kind": "fn",
+        "fn": "round",
+        "args": [
+          {
+            "kind": "calc",
+            "op": "*",
+            "left": {
+              "kind": "column",
+              "column": "qty"
+            },
+            "right": {
+              "kind": "column",
+              "column": "unit_price"
+            }
+          }
+        ]
+      }
     },
     {
       "op": "cast",

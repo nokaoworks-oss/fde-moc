@@ -16,14 +16,54 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "delivery_status",
-      "expr": "case when shipped_date > due_date then '遅延' else '期日内' end"
+      "formula": {
+        "kind": "if",
+        "branches": [
+          {
+            "when": [
+              {
+                "left": {
+                  "kind": "column",
+                  "column": "shipped_date"
+                },
+                "op": "gt",
+                "right": {
+                  "kind": "column",
+                  "column": "due_date"
+                }
+              }
+            ],
+            "then": {
+              "kind": "value",
+              "value": "遅延"
+            }
+          }
+        ],
+        "else": {
+          "kind": "value",
+          "value": "期日内"
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "delay_days",
-      "expr": "date_diff('day', try_cast(due_date as date), try_cast(shipped_date as date))"
+      "formula": {
+        "kind": "fn",
+        "fn": "dateDiffDays",
+        "args": [
+          {
+            "kind": "column",
+            "column": "due_date"
+          },
+          {
+            "kind": "column",
+            "column": "shipped_date"
+          }
+        ]
+      }
     },
     {
       "op": "cast",

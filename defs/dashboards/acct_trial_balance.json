@@ -70,10 +70,12 @@
           "value": "$year"
         }
       ],
-      "sort": {
-        "attribute": "display_order",
-        "order": "asc"
-      }
+      "sort": [
+        {
+          "attribute": "display_order",
+          "order": "asc"
+        }
+      ]
     }
   ]
 }

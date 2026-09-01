@@ -34,9 +34,25 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "key",
-      "expr": "cast(fiscal_year as varchar) || '-' || tax_code"
+      "formula": {
+        "kind": "concat",
+        "parts": [
+          {
+            "kind": "column",
+            "column": "fiscal_year"
+          },
+          {
+            "kind": "value",
+            "value": "-"
+          },
+          {
+            "kind": "column",
+            "column": "tax_code"
+          }
+        ]
+      }
     },
     {
       "op": "cast",

@@ -228,6 +228,8 @@ export function WorkshopView() {
       columns: viz === "table" ? obj.attributes.slice(0, 5).map((a) => a.name) : [],
       width: viz === "table" || viz === "form" ? "full" : "half",
       filter: [],
+      filterMatch: "all",
+      sort: [],
     };
     setWidgets((ws) => {
       if (insertAt != null && insertAt >= 0 && insertAt <= ws.length) {
@@ -253,6 +255,8 @@ export function WorkshopView() {
       columns: obj.attributes.slice(0, 5).map((a) => a.name),
       width: "full",
       filter: [],
+      filterMatch: "all",
+      sort: [],
     };
     setWidgets((ws) => [...ws, w]);
     setSelected(w.id);
@@ -864,7 +868,19 @@ function WidgetSettings({
 
       {/* 絞り込み: 同じ型から B/S と P/L を切り出す等 */}
       <div className="grid gap-1">
-        <span className="text-xs text-muted-foreground">絞り込み</span>
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">絞り込み</span>
+          {(widget.filter ?? []).length > 1 && (
+            <select
+              value={widget.filterMatch ?? "all"}
+              onChange={(e) => onChange({ filterMatch: e.target.value as "all" | "any" })}
+              className="h-7 rounded-md border bg-background px-1 text-xs"
+            >
+              <option value="all">すべて（かつ）</option>
+              <option value="any">いずれか（または）</option>
+            </select>
+          )}
+        </div>
         {(widget.filter ?? []).map((f, i) => (
           <div key={i} className="flex gap-1">
             <select value={f.attribute} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { attribute: e.target.value }) })} className="h-8 flex-1 min-w-0 rounded-md border bg-background px-1 text-xs">
@@ -873,7 +889,11 @@ function WidgetSettings({
             <select value={f.op} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { op: e.target.value as FilterOp }) })} className="h-8 w-16 rounded-md border bg-background px-1 text-xs">
               {FILTER_OPS.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
             </select>
-            <Input value={f.value} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { value: e.target.value }) })} className="h-8 w-20 text-xs" />
+            {f.op === "empty" || f.op === "notEmpty" ? (
+              <span className="h-8 w-20 self-center text-xs text-muted-foreground">値は不要</span>
+            ) : (
+              <Input value={f.value} onChange={(e) => onChange({ filter: patchAt(widget.filter, i, { value: e.target.value }) })} className="h-8 w-20 text-xs" />
+            )}
             <button onClick={() => onChange({ filter: (widget.filter ?? []).filter((_, j) => j !== i) })} className="text-muted-foreground hover:text-destructive"><X className="size-3.5" /></button>
           </div>
         ))}
@@ -886,29 +906,43 @@ function WidgetSettings({
         </button>
       </div>
 
-      {/* 並び替え */}
+      {/* 並び替え: 先に書いたキーが優先（区分順、その中で科目コード順） */}
       <div className="grid gap-1">
-        <span className="text-xs text-muted-foreground">並び替え</span>
-        <div className="flex gap-1">
-          <select
-            value={widget.sort?.attribute ?? ""}
-            onChange={(e) => onChange({ sort: e.target.value ? { attribute: e.target.value, order: widget.sort?.order ?? "asc" } : undefined })}
-            className="h-8 flex-1 min-w-0 rounded-md border bg-background px-1 text-xs"
-          >
-            <option value="">（既定）</option>
-            {widget.viz !== "table" && <option value="__value">集計値</option>}
-            {attrs.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
-          </select>
-          <select
-            value={widget.sort?.order ?? "asc"}
-            onChange={(e) => onChange({ sort: widget.sort ? { ...widget.sort, order: e.target.value as "asc" | "desc" } : undefined })}
-            className="h-8 w-20 rounded-md border bg-background px-1 text-xs"
-            disabled={!widget.sort}
-          >
-            <option value="asc">昇順</option>
-            <option value="desc">降順</option>
-          </select>
-        </div>
+        <span className="text-xs text-muted-foreground">
+          並び替え{(widget.sort ?? []).length > 1 && "（上のキーが優先）"}
+        </span>
+        {(widget.sort ?? []).map((srt, i) => (
+          <div key={i} className="flex gap-1">
+            <select
+              value={srt.attribute}
+              onChange={(e) =>
+                onChange({ sort: (widget.sort ?? []).map((x, j) => (j === i ? { ...x, attribute: e.target.value } : x)) })
+              }
+              className="h-8 flex-1 min-w-0 rounded-md border bg-background px-1 text-xs"
+            >
+              {widget.viz !== "table" && <option value="__value">集計値</option>}
+              {attrs.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+            </select>
+            <select
+              value={srt.order}
+              onChange={(e) =>
+                onChange({ sort: (widget.sort ?? []).map((x, j) => (j === i ? { ...x, order: e.target.value as "asc" | "desc" } : x)) })
+              }
+              className="h-8 w-20 rounded-md border bg-background px-1 text-xs"
+            >
+              <option value="asc">昇順</option>
+              <option value="desc">降順</option>
+            </select>
+            <button onClick={() => onChange({ sort: (widget.sort ?? []).filter((_, j) => j !== i) })} className="text-muted-foreground hover:text-destructive"><X className="size-3.5" /></button>
+          </div>
+        ))}
+        <button
+          onClick={() => onChange({ sort: [...(widget.sort ?? []), { attribute: attrs[0]?.name ?? "", order: "asc" as const }] })}
+          className="text-xs text-primary text-left hover:underline"
+          disabled={!attrs.length}
+        >
+          ＋ 並び替えを追加
+        </button>
       </div>
 
       {widget.viz === "table" && (

@@ -122,6 +122,7 @@ export async function computeTile(
   const objectLabel = objDef?.label ?? tile.object;
   const labels = LABELS(objDef);
   const filters = tile.filter ?? [];
+  const match = tile.filterMatch ?? "all";
   const measureLabel = measureLabelOf(tile.measure, labels);
 
   if (tile.viz === "form") {
@@ -133,7 +134,7 @@ export async function computeTile(
     (await queryObjects(frag.sql, frag.params))[0];
 
   if (tile.viz === "stat") {
-    const row = await one(measureSql(tile.object, filters, tile.measure));
+    const row = await one(measureSql(tile.object, filters, tile.measure, match));
     return { ...tile, objectLabel, measureLabel, value: Number(row?.v ?? 0) };
   }
 
@@ -146,15 +147,19 @@ export async function computeTile(
     const types = new Map((objDef?.attributes ?? []).map((a) => [a.name, a.type]));
     const cols = names.map((n) => ({ name: n, label: labels.get(n) ?? n, type: types.get(n) }));
 
-    const numericSort = tile.sort ? types.get(tile.sort.attribute) === "number" : false;
-    const q = tableSql(tile.object, filters, names, tile.sort, numericSort, tile.limit ?? 50);
+    // 並び替えは複数キーを順に見る（区分順、その中で科目コード順）。数値列は数値として並べる。
+    const sort = (tile.sort ?? []).map((s) => ({
+      ...s,
+      numeric: types.get(s.attribute) === "number",
+    }));
+    const q = tableSql(tile.object, filters, names, sort, tile.limit ?? 50, match);
     // 絞り込み・並び替え・件数制限は DB 側で済んでいる。ここで触るのは表示する分だけ
     // （既定 50 件・最大 500 件）なので、件数が増えても重くならない。
     const rows = (await queryObjects(q.sql, q.params)).map((r) => restoreTypes(r, names, types));
     // 集計指定があれば合計行の値も返す（試算表の「合計」など）
     const total =
       tile.measure && tile.measure.fn !== "count"
-        ? Number((await one(measureSql(tile.object, filters, tile.measure)))?.v ?? 0)
+        ? Number((await one(measureSql(tile.object, filters, tile.measure, match)))?.v ?? 0)
         : undefined;
     return { ...tile, objectLabel, measureLabel, cols, rows, total };
   }
@@ -162,8 +167,9 @@ export async function computeTile(
   // bar / pie: グループごとに集計値を出す
   const attrLabel = tile.groupBy ? (labels.get(tile.groupBy) ?? tile.groupBy) : "";
   if (!tile.groupBy) return { ...tile, objectLabel, attrLabel, measureLabel, data: [] };
-  const byValue = tile.sort?.attribute === "__value" ? { order: tile.sort.order } : undefined;
-  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue);
+  const first = (tile.sort ?? [])[0];
+  const byValue = first?.attribute === "__value" ? { order: first.order } : undefined;
+  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue, match);
   const grouped = await queryObjects(g.sql, g.params);
   const data = grouped.map((g) => ({ key: String(g.k ?? ""), count: Number(g.v ?? 0) }));
   return { ...tile, objectLabel, attrLabel, measureLabel, data };

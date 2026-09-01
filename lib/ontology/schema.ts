@@ -54,6 +54,27 @@ export type ObjectDef = z.infer<typeof objectDef>;
  * 汎用エンジン（lib/datasets/transform.ts）が DuckDB SQL に変換して実行する。
  * source/left/right/sources はデータセットID。列名・IDは実行時にメタと突き合わせて検証する。
  */
+/** 比較演算子。lib/ontology/filter.ts の CompareOp と同じ並びにしてある。 */
+export const compareOp = z.enum([
+  "eq",
+  "ne",
+  "contains",
+  "gt",
+  "lt",
+  "gte",
+  "lte",
+  "empty",
+  "notEmpty",
+]);
+export type CompareOpName = z.infer<typeof compareOp>;
+
+/**
+ * 条件のつなぎ方（すべて／いずれか）。既定は all。
+ * OR が無いと「A または B」を出すのにアプリやルールを 2 つ作るしかなくなる。
+ */
+export const matchMode = z.enum(["all", "any"]).default("all");
+export type MatchModeName = z.infer<typeof matchMode>;
+
 export const transformSpec = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("select"),
@@ -61,15 +82,18 @@ export const transformSpec = z.discriminatedUnion("op", [
     columns: z
       .array(z.object({ source: z.string().min(1), name: z.string().min(1) }))
       .min(1),
+    // 演算子は絞り込み・検証と共通（lib/ontology/filter.ts が唯一の定義）
     where: z
       .array(
         z.object({
           column: z.string().min(1),
-          op: z.enum(["eq", "ne", "contains"]),
-          value: z.string(),
+          op: compareOp.default("eq"),
+          value: z.string().default(""),
+          valueColumn: z.string().optional(),
         }),
       )
       .default([]),
+    match: matchMode,
   }),
   z.object({
     op: z.literal("join"),
@@ -124,11 +148,13 @@ export const graphNodeOp = z.discriminatedUnion("op", [
       .array(
         z.object({
           column: z.string().min(1),
-          op: z.enum(["eq", "ne", "contains"]),
-          value: z.string(),
+          op: compareOp.default("eq"),
+          value: z.string().default(""),
+          valueColumn: z.string().optional(),
         }),
       )
       .default([]),
+    match: matchMode,
   }),
   z.object({
     op: z.literal("cast"),
@@ -200,18 +226,90 @@ export type MathFn = z.infer<typeof mathFn>;
 export const datePartFn = z.enum(["year", "month", "day", "dayofweek"]);
 export type DatePartFn = z.infer<typeof datePartFn>;
 
+/**
+ * 計算列の式（宣言）。
+ *
+ * かつてここは生の SQL 文字列だった。1 行の入力欄に DuckDB の式を書かせる作りで、
+ * (1) 書ける人が限られる（ノーコードのはずが SQL の知識が要る）、
+ * (2) 保存した定義がそのまま実行される＝**任意の SQL が通る穴**、
+ * (3) 打ち間違えても保存でき、ずっとあとの再計算で初めて落ちる、の 3 つを抱えていた。
+ *
+ * 式を「木」として宣言し、汎用のコンパイラ（lib/datasets/formula.ts）が SQL に翻訳する。
+ * 数値の読み替え（VARCHAR 保持の列を数値として扱う）はコンパイラ側の責務にしたので、
+ * 定義に cast/coalesce/try_cast が並ばなくなる。
+ */
+export const formulaFn = z.enum([
+  "year", // 日付の年
+  "month", // 日付の月
+  "day", // 日付の日
+  "yearMonth", // 日付 → "YYYY-MM"
+  "dateDiffDays", // 2 つの日付の差（日数）
+  "round",
+  "abs",
+  "min", // 小さいほう
+  "max", // 大きいほう
+  "length", // 文字数
+]);
+export type FormulaFn = z.infer<typeof formulaFn>;
+
+export const calcOp = z.enum(["+", "-", "*", "/", "//"]);
+export type CalcOp = z.infer<typeof calcOp>;
+
+export type FormulaDef =
+  | { kind: "column"; column: string }
+  | { kind: "value"; value: string }
+  | { kind: "calc"; op: CalcOp; left: FormulaDef; right: FormulaDef }
+  | { kind: "concat"; parts: FormulaDef[] }
+  | { kind: "if"; branches: FormulaBranch[]; else: FormulaDef }
+  | { kind: "fn"; fn: FormulaFn; args: FormulaDef[] };
+
+/** 場合分けの 1 本。条件は式どうしの比較（意味は lib/ontology/filter.ts が唯一の定義）。 */
+export type FormulaBranch = {
+  when: { left: FormulaDef; op: CompareOpName; right: FormulaDef }[];
+  then: FormulaDef;
+};
+
+export const formula: z.ZodType<FormulaDef> = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("column"), column: z.string().min(1) }),
+    z.object({ kind: z.literal("value"), value: z.string() }),
+    z.object({ kind: z.literal("calc"), op: calcOp, left: formula, right: formula }),
+    z.object({ kind: z.literal("concat"), parts: z.array(formula).min(1) }),
+    z.object({
+      kind: z.literal("if"),
+      branches: z
+        .array(
+          z.object({
+            when: z
+              .array(z.object({ left: formula, op: compareOp.default("eq"), right: formula }))
+              .min(1),
+            then: formula,
+          }),
+        )
+        .min(1),
+      else: formula,
+    }),
+    z.object({ kind: z.literal("fn"), fn: formulaFn, args: z.array(formula).min(1) }),
+  ]),
+);
+
 export const transformStep = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("filter"),
+    // 演算子は絞り込み・検証と共通（lib/ontology/filter.ts が唯一の定義）。
+    // ここだけ 3 種類しか無いと「検証で拾える条件が加工では書けない」ことになる。
     where: z
       .array(
         z.object({
           column: z.string().min(1),
-          op: z.enum(["eq", "ne", "contains"]),
-          value: z.string(),
+          op: compareOp.default("eq"),
+          value: z.string().default(""),
+          /** value の代わりに別の列と比べる（納期 < 受注日 のような整合性）。 */
+          valueColumn: z.string().optional(),
         }),
       )
       .min(1),
+    match: matchMode,
   }),
   z.object({
     op: z.literal("cast"),
@@ -265,9 +363,9 @@ export const transformStep = z.discriminatedUnion("op", [
     fills: z.array(z.object({ column: z.string().min(1), value: z.string() })).min(1),
   }),
   z.object({
-    op: z.literal("addColumn"),
+    op: z.literal("compute"),
     name: z.string().min(1),
-    expr: z.string().min(1),
+    formula,
   }),
   z.object({
     op: z.literal("text"),
@@ -393,13 +491,12 @@ export const tileMeasure = z.object({
 });
 export type TileMeasure = z.infer<typeof tileMeasure>;
 
-/** ウィジェット単位の絞り込み（同じオントロジー型から B/S と P/L を切り出す等）。 */
-export const tileFilter = z.object({
-  attribute: z.string().min(1),
-  op: z.enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte"]).default("eq"),
-  value: z.string(),
-});
-export type TileFilter = z.infer<typeof tileFilter>;
+/**
+ * ウィジェット単位の絞り込み（同じオントロジー型から B/S と P/L を切り出す等）。
+ * 検証ルール・選択肢の絞り込みと同じ `condition` を使う ―― 用途ごとに似た型を作ると、
+ * 「検証では書ける条件がアプリでは書けない」ような穴が空く。
+ */
+export type TileFilter = ConditionDef;
 
 /**
  * 1 つの条件（絞り込み・検証で共通）。意味は `lib/ontology/filter.ts` の compare が唯一の定義で、
@@ -467,10 +564,19 @@ export const dashboardTile = z.object({
   columns: z.array(z.string()).default([]), // 表示する属性（table）
   width: z.enum(["half", "full"]).default("half"), // レイアウト幅
   measure: tileMeasure.optional(), // 集計方法（stat/bar/pie。省略時は件数）
-  filter: z.array(tileFilter).default([]), // 表示対象の絞り込み（全viz）
+  filter: z.array(condition).default([]), // 表示対象の絞り込み（全viz）
+  /** 絞り込みのつなぎ方（すべて／いずれか）。 */
+  filterMatch: matchMode,
+  /**
+   * 並び順（table。省略時はID順）。
+   * 複数指定できる ―― 「区分順、その中で科目コード順」のような並びは 1 列では作れず、
+   * これまでは並び替え用の列をパイプラインで作るしかなかった。
+   */
   sort: z
-    .object({ attribute: z.string().min(1), order: z.enum(["asc", "desc"]).default("asc") })
-    .optional(), // 並び順（table。省略時はID順）
+    .array(
+      z.object({ attribute: z.string().min(1), order: z.enum(["asc", "desc"]).default("asc") }),
+    )
+    .default([]),
   limit: z.number().int().positive().max(500).optional(), // 表示件数（table。既定50）
   form: tileForm.optional(), // viz=form のときの入力設定
 });

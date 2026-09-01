@@ -59,7 +59,7 @@ export async function composeGraph(
   if (op.op === "source") {
     out = await resolveDataset(op.dataset);
   } else if (op.op === "select") {
-    out = applySelect(await inputByHandle(), { columns: op.columns, where: op.where });
+    out = applySelect(await inputByHandle(), { columns: op.columns, where: op.where, match: op.match });
   } else if (op.op === "cast") {
     out = applyCast(await inputByHandle(), { casts: op.casts });
   } else if (op.op === "aggregate") {

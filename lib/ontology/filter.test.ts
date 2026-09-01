@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cmp, compare, matchesAll, conditionsToSql } from "./filter";
+import { cmp, compare, matches, matchesAll, compareSql, conditionsToSql } from "./filter";
 
 /**
  * 絞り込みと検証で共有する比較。
@@ -118,5 +118,93 @@ describe("conditionsToSql", () => {
   it("パラメータ番号の開始位置をずらせる（他の条件と併用するため）", () => {
     const r = conditionsToSql([{ attribute: "in_use", op: "eq", value: "yes" }], q, 3);
     expect(r.sql).toContain("$4");
+  });
+});
+
+/**
+ * OR（いずれかに当てはまる）。
+ *
+ * OR が無いと「A または B」を出すのに、アプリやルールを 2 つ作って足し合わせるしかない。
+ * JS と SQL の両方に入れ、意味がずれないようにする ―― 片方だけ直すと
+ * 画面の件数と実際に取れる行が食い違う。
+ */
+describe("つなぎ方（すべて／いずれか）", () => {
+  const q = (c: string) => `"${c}"`;
+  const attrs = { dc: "借方", balance: "-800", memo: "" };
+
+  it("既定はすべて（AND）", () => {
+    expect(
+      matches(attrs, [
+        { attribute: "dc", op: "eq", value: "借方" },
+        { attribute: "balance", op: "gt", value: "0" },
+      ]),
+    ).toBe(false);
+  });
+
+  it("いずれか（OR）なら 1 つ当てはまれば真", () => {
+    expect(
+      matches(
+        attrs,
+        [
+          { attribute: "dc", op: "eq", value: "借方" },
+          { attribute: "balance", op: "gt", value: "0" },
+        ],
+        "any",
+      ),
+    ).toBe(true);
+  });
+
+  it("いずれかでも、どれも当てはまらなければ偽", () => {
+    expect(
+      matches(
+        attrs,
+        [
+          { attribute: "dc", op: "eq", value: "貸方" },
+          { attribute: "balance", op: "gt", value: "0" },
+        ],
+        "any",
+      ),
+    ).toBe(false);
+  });
+
+  it("条件が空ならどちらでも真（絞り込み無し）", () => {
+    expect(matches(attrs, [], "any")).toBe(true);
+    expect(matches(attrs, [], "all")).toBe(true);
+  });
+
+  it("SQL 側も同じつなぎ方になる", () => {
+    const conds = [
+      { attribute: "dc", op: "eq" as const, value: "借方" },
+      { attribute: "dc", op: "eq" as const, value: "貸方" },
+    ];
+    expect(conditionsToSql(conds, q).sql).toContain(" and ");
+    expect(conditionsToSql(conds, q, 0, "any").sql).toContain(" or ");
+  });
+
+  it("いずれかでもパラメータの番号は順に振る", () => {
+    const r = conditionsToSql(
+      [
+        { attribute: "a", op: "eq", value: "1" },
+        { attribute: "b", op: "notEmpty" },
+        { attribute: "c", op: "eq", value: "2" },
+      ],
+      q,
+      0,
+      "any",
+    );
+    expect(r.params).toEqual(["1", "2"]);
+    expect(r.sql).toContain("$1");
+    expect(r.sql).toContain("$2");
+  });
+});
+
+/** 派生データセットには計算結果の数値列もある。文字列前提のまま比べると型で落ちる。 */
+describe("compareSql", () => {
+  it("左右を文字列に揃えてから読み替える（数値列でも落ちない）", () => {
+    expect(compareSql('"n"', "'3'", "gt")).toContain("cast(");
+  });
+
+  it("空かどうかの判定は右辺を使わない", () => {
+    expect(compareSql('"memo"', "", "empty")).toContain("= ''");
   });
 });

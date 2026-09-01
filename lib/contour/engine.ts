@@ -14,7 +14,7 @@ import {
   applyDeduplicate,
   applyLimit,
   applyFillNull,
-  applyAddColumn,
+  applyCompute,
   applyText,
   applyMath,
   applyDateExtract,
@@ -42,6 +42,7 @@ export async function composeContour(
       cur = applySelect(cur, {
         columns: cur.columns.map((c) => ({ source: c.name, name: c.name })),
         where: s.where,
+        match: s.match,
       });
     } else if (s.op === "cast") {
       cur = applyCast(cur, { casts: s.casts });
@@ -63,8 +64,8 @@ export async function composeContour(
       cur = applyLimit(cur, s.count);
     } else if (s.op === "fillNull") {
       cur = applyFillNull(cur, s.fills);
-    } else if (s.op === "addColumn") {
-      cur = applyAddColumn(cur, s.name, s.expr);
+    } else if (s.op === "compute") {
+      cur = applyCompute(cur, s.name, s.formula);
     } else if (s.op === "text") {
       cur = applyText(cur, s.fn, s.column, s.output, s.arg1, s.arg2);
     } else if (s.op === "math") {

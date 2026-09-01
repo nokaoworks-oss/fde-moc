@@ -27,34 +27,240 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "fiscal_year",
-      "expr": "greatest(case when month(try_cast(entry_date as date)) >= 4 then year(try_cast(entry_date as date)) else year(try_cast(entry_date as date)) - 1 end, 2026)"
+      "formula": {
+        "kind": "fn",
+        "fn": "max",
+        "args": [
+          {
+            "kind": "if",
+            "branches": [
+              {
+                "when": [
+                  {
+                    "left": {
+                      "kind": "fn",
+                      "fn": "month",
+                      "args": [
+                        {
+                          "kind": "column",
+                          "column": "entry_date"
+                        }
+                      ]
+                    },
+                    "op": "gte",
+                    "right": {
+                      "kind": "value",
+                      "value": "4"
+                    }
+                  }
+                ],
+                "then": {
+                  "kind": "fn",
+                  "fn": "year",
+                  "args": [
+                    {
+                      "kind": "column",
+                      "column": "entry_date"
+                    }
+                  ]
+                }
+              }
+            ],
+            "else": {
+              "kind": "calc",
+              "op": "-",
+              "left": {
+                "kind": "fn",
+                "fn": "year",
+                "args": [
+                  {
+                    "kind": "column",
+                    "column": "entry_date"
+                  }
+                ]
+              },
+              "right": {
+                "kind": "value",
+                "value": "1"
+              }
+            }
+          },
+          {
+            "kind": "value",
+            "value": "2026"
+          }
+        ]
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "fiscal_period",
-      "expr": "case when month(try_cast(entry_date as date)) >= 4 then month(try_cast(entry_date as date)) - 3 else month(try_cast(entry_date as date)) + 9 end"
+      "formula": {
+        "kind": "if",
+        "branches": [
+          {
+            "when": [
+              {
+                "left": {
+                  "kind": "fn",
+                  "fn": "month",
+                  "args": [
+                    {
+                      "kind": "column",
+                      "column": "entry_date"
+                    }
+                  ]
+                },
+                "op": "gte",
+                "right": {
+                  "kind": "value",
+                  "value": "4"
+                }
+              }
+            ],
+            "then": {
+              "kind": "calc",
+              "op": "-",
+              "left": {
+                "kind": "fn",
+                "fn": "month",
+                "args": [
+                  {
+                    "kind": "column",
+                    "column": "entry_date"
+                  }
+                ]
+              },
+              "right": {
+                "kind": "value",
+                "value": "3"
+              }
+            }
+          }
+        ],
+        "else": {
+          "kind": "calc",
+          "op": "+",
+          "left": {
+            "kind": "fn",
+            "fn": "month",
+            "args": [
+              {
+                "kind": "column",
+                "column": "entry_date"
+              }
+            ]
+          },
+          "right": {
+            "kind": "value",
+            "value": "9"
+          }
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "amount",
-      "expr": "(cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint))"
+      "formula": {
+        "kind": "calc",
+        "op": "+",
+        "left": {
+          "kind": "column",
+          "column": "debit"
+        },
+        "right": {
+          "kind": "column",
+          "column": "credit"
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "tax_amount",
-      "expr": "case when cast(coalesce(try_cast(rate as bigint),0) as bigint) = 0 then 0 else ((cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) * cast(coalesce(try_cast(rate as bigint),0) as bigint)) // (100 + cast(coalesce(try_cast(rate as bigint),0) as bigint)) end"
+      "formula": {
+        "kind": "if",
+        "branches": [
+          {
+            "when": [
+              {
+                "left": {
+                  "kind": "column",
+                  "column": "rate"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "value",
+                  "value": "0"
+                }
+              }
+            ],
+            "then": {
+              "kind": "value",
+              "value": "0"
+            }
+          }
+        ],
+        "else": {
+          "kind": "calc",
+          "op": "//",
+          "left": {
+            "kind": "calc",
+            "op": "*",
+            "left": {
+              "kind": "column",
+              "column": "amount"
+            },
+            "right": {
+              "kind": "column",
+              "column": "rate"
+            }
+          },
+          "right": {
+            "kind": "calc",
+            "op": "+",
+            "left": {
+              "kind": "value",
+              "value": "100"
+            },
+            "right": {
+              "kind": "column",
+              "column": "rate"
+            }
+          }
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "net_amount",
-      "expr": "(cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) - (case when cast(coalesce(try_cast(rate as bigint),0) as bigint) = 0 then 0 else ((cast(coalesce(try_cast(debit as bigint),0) as bigint) + cast(coalesce(try_cast(credit as bigint),0) as bigint)) * cast(coalesce(try_cast(rate as bigint),0) as bigint)) // (100 + cast(coalesce(try_cast(rate as bigint),0) as bigint)) end)"
+      "formula": {
+        "kind": "calc",
+        "op": "-",
+        "left": {
+          "kind": "column",
+          "column": "amount"
+        },
+        "right": {
+          "kind": "column",
+          "column": "tax_amount"
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "ym",
-      "expr": "strftime(try_cast(entry_date as date), '%Y-%m')"
+      "formula": {
+        "kind": "fn",
+        "fn": "yearMonth",
+        "args": [
+          {
+            "kind": "column",
+            "column": "entry_date"
+          }
+        ]
+      }
     },
     {
       "op": "cast",

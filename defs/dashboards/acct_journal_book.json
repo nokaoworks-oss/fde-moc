@@ -71,10 +71,12 @@
           "value": "$year"
         }
       ],
-      "sort": {
-        "attribute": "line_id",
-        "order": "asc"
-      }
+      "sort": [
+        {
+          "attribute": "line_id",
+          "order": "asc"
+        }
+      ]
     }
   ]
 }

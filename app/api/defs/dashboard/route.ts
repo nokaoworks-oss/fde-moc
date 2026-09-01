@@ -75,8 +75,9 @@ export const PUT = withValidation(putBody, async (data) => {
         return NextResponse.json({ error: `${t.title}: 絞り込み属性 ${f.attribute} が ${t.object} に無い` }, { status: 400 });
     }
     // "__value" は集計値そのもので並べる特別指定（グラフ用）
-    if (t.sort && t.sort.attribute !== "__value" && !attrs.has(t.sort.attribute))
-      return NextResponse.json({ error: `${t.title}: 並び替え属性 ${t.sort.attribute} が ${t.object} に無い` }, { status: 400 });
+    for (const srt of t.sort ?? [])
+      if (srt.attribute !== "__value" && !attrs.has(srt.attribute))
+        return NextResponse.json({ error: `${t.title}: 並び替え属性 ${srt.attribute} が ${t.object} に無い` }, { status: 400 });
   }
 
   await setDashboard(data);

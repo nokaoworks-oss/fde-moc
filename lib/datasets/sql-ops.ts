@@ -1,5 +1,7 @@
 import { getDatasetMeta, type DatasetColumn } from "@/lib/datasets/store";
-import type { AttributeType } from "@/lib/ontology/schema";
+import { compareSql, type CompareOp, type MatchMode } from "@/lib/ontology/filter";
+import { compileFormula } from "@/lib/datasets/formula";
+import type { AttributeType, FormulaDef } from "@/lib/ontology/schema";
 
 /**
  * SQL 合成の共通基盤（server専用・純関数）。
@@ -36,30 +38,46 @@ export async function resolveDataset(id: string): Promise<Resolved> {
   return { sql: `select * from ${qid(tableOf(id))}`, columns: m.columns };
 }
 
+export type WhereCfg = {
+  column: string;
+  op?: CompareOp;
+  value?: string;
+  /** value の代わりに別の列と比べる。 */
+  valueColumn?: string;
+};
 export type SelectCfg = {
   columns: { source: string; name: string }[];
-  where: { column: string; op: "eq" | "ne" | "contains"; value: string }[];
+  where: WhereCfg[];
+  /** 条件のつなぎ方（すべて／いずれか）。既定は all。 */
+  match?: MatchMode;
 };
 /** 加工: 列の抽出・改名・行フィルタ。 */
 export function applySelect(input: Resolved, cfg: SelectCfg): Resolved {
   for (const c of cfg.columns)
     if (!hasCol(input, c.source)) throw new Error(`列「${c.source}」が入力に無い`);
-  for (const w of cfg.where)
+  for (const w of cfg.where) {
     if (!hasCol(input, w.column)) throw new Error(`条件列「${w.column}」が入力に無い`);
+    if (w.valueColumn && !hasCol(input, w.valueColumn))
+      throw new Error(`比較先の列「${w.valueColumn}」が入力に無い`);
+  }
   const outNames = uniqueNames(cfg.columns.map((c) => c.name));
   const selectList = cfg.columns
     .map((c, i) => `${qid(c.source)} as ${qid(outNames[i])}`)
     .join(", ");
-  const where = cfg.where.map((w) =>
-    w.op === "contains"
-      ? `${qid(w.column)} ilike ${lit("%" + w.value + "%")}`
-      : w.op === "ne"
-        ? `${qid(w.column)} <> ${lit(w.value)}`
-        : `${qid(w.column)} = ${lit(w.value)}`,
+  // 比較の意味は lib/ontology/filter.ts の 1 か所だけ（画面の絞り込み・検証と同じ規則）。
+  // ここで独自に組み立てると「含む」が大文字小文字を無視する／しないのような食い違いが出る。
+  const where = cfg.where.map(
+    (w) =>
+      `(${compareSql(
+        qid(w.column),
+        w.valueColumn ? qid(w.valueColumn) : lit(w.value ?? ""),
+        w.op ?? "eq",
+      )})`,
   );
+  const joiner = cfg.match === "any" ? " or " : " and ";
   const sql =
     `select ${selectList} from ${asSub(input, "t")}` +
-    (where.length ? ` where ${where.join(" and ")}` : "");
+    (where.length ? ` where ${where.join(joiner)}` : "");
   const columns = cfg.columns.map((c, i) => ({
     name: outNames[i],
     type: typeOfR(input, c.source),
@@ -226,9 +244,18 @@ export function applyFillNull(input: Resolved, fills: { column: string; value: s
 }
 
 /* ── 計算列追加 ── */
-export function applyAddColumn(input: Resolved, name: string, expr: string): Resolved {
-  const sql = `select *, (${expr}) as ${qid(name)} from ${asSub(input, "t")}`;
-  const columns: DatasetColumn[] = [...input.columns, { name, type: "string" }];
+/**
+ * 計算列。式は宣言（木）で受け取り、コンパイラが SQL にする。
+ * 生の SQL 文字列は受け取らない ―― 定義から任意の SQL が実行される穴を残さないため。
+ * 結果の型もコンパイラが決めるので、これまでのように全部 string で登録されない。
+ */
+export function applyCompute(input: Resolved, name: string, formula: FormulaDef): Resolved {
+  const compiled = compileFormula(
+    formula,
+    input.columns.map((c) => c.name),
+  );
+  const sql = `select *, ${compiled.sql} as ${qid(name)} from ${asSub(input, "t")}`;
+  const columns: DatasetColumn[] = [...input.columns, { name, type: compiled.type }];
   return { sql, columns };
 }
 

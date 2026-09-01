@@ -19,7 +19,7 @@ const def = dashboardTile.parse({
   columns: ["entry_date", "account_name", "debit"],
   width: "full",
   filter: [{ attribute: "fiscal_year", op: "eq", value: "$year" }],
-  sort: { attribute: "entry_date", order: "desc" },
+  sort: [{ attribute: "entry_date", order: "desc" }],
   limit: 20,
 });
 

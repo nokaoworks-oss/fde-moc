@@ -41,14 +41,81 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "balance",
-      "expr": "case when dc = '貸方' then cast(credit_total as bigint) - cast(debit_total as bigint) else cast(debit_total as bigint) - cast(credit_total as bigint) end"
+      "formula": {
+        "kind": "if",
+        "branches": [
+          {
+            "when": [
+              {
+                "left": {
+                  "kind": "column",
+                  "column": "dc"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "value",
+                  "value": "貸方"
+                }
+              }
+            ],
+            "then": {
+              "kind": "calc",
+              "op": "-",
+              "left": {
+                "kind": "column",
+                "column": "credit_total"
+              },
+              "right": {
+                "kind": "column",
+                "column": "debit_total"
+              }
+            }
+          }
+        ],
+        "else": {
+          "kind": "calc",
+          "op": "-",
+          "left": {
+            "kind": "column",
+            "column": "debit_total"
+          },
+          "right": {
+            "kind": "column",
+            "column": "credit_total"
+          }
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "key",
-      "expr": "cast(fiscal_year as varchar) || '-' || account_code || '-' || sub_account"
+      "formula": {
+        "kind": "concat",
+        "parts": [
+          {
+            "kind": "column",
+            "column": "fiscal_year"
+          },
+          {
+            "kind": "value",
+            "value": "-"
+          },
+          {
+            "kind": "column",
+            "column": "account_code"
+          },
+          {
+            "kind": "value",
+            "value": "-"
+          },
+          {
+            "kind": "column",
+            "column": "sub_account"
+          }
+        ]
+      }
     },
     {
       "op": "cast",

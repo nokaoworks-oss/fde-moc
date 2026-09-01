@@ -69,10 +69,12 @@
           "value": "$year"
         }
       ],
-      "sort": {
-        "attribute": "entry_no",
-        "order": "asc"
-      }
+      "sort": [
+        {
+          "attribute": "entry_no",
+          "order": "asc"
+        }
+      ]
     }
   ]
 }

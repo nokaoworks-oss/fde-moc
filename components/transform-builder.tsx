@@ -14,12 +14,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { AttributeType } from "@/lib/ontology/schema";
+import type { AttributeType, CompareOpName } from "@/lib/ontology/schema";
+import { COMPARE_OPS } from "@/components/formula-editor";
 
 type Column = { name: string; type: AttributeType };
 type Meta = { id: string; name: string; columns: Column[]; rowCount: number };
 type Op = "select" | "join" | "union" | "aggregate" | "cast";
-type Where = { column: string; op: "eq" | "ne" | "contains"; value: string };
+type Where = { column: string; op: CompareOpName; value: string };
 type OnKey = { left: string; right: string };
 type SelCol = { source: string; name: string; include: boolean };
 type AggFn = "count" | "sum" | "avg" | "min" | "max";
@@ -72,6 +73,7 @@ export function TransformBuilder({
   const [source, setSource] = useState("");
   const [selCols, setSelCols] = useState<SelCol[]>([]);
   const [where, setWhere] = useState<Where[]>([]);
+  const [match, setMatch] = useState<"all" | "any">("all");
   // join
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -109,7 +111,16 @@ export function TransformBuilder({
         setError("データセットと、残す列を1つ以上選んでください");
         return null;
       }
-      return { op, source, columns, where: where.filter((w) => w.column && w.value !== "") };
+      // 値を見ない演算子（空/空でない）は値が無くても成立する
+      return {
+        op,
+        source,
+        columns,
+        match,
+        where: where.filter(
+          (w) => w.column && (w.value !== "" || w.op === "empty" || w.op === "notEmpty"),
+        ),
+      };
     }
     if (op === "join") {
       const keys = on.filter((o) => o.left && o.right);
@@ -235,7 +246,7 @@ export function TransformBuilder({
                     ))}
                   </div>
                 </div>
-                <FilterEditor columns={colsOf(source)} where={where} setWhere={setWhere} />
+                <FilterEditor columns={colsOf(source)} where={where} setWhere={setWhere} match={match} setMatch={setMatch} />
               </>
             )}
           </div>
@@ -536,16 +547,30 @@ function FilterEditor({
   columns,
   where,
   setWhere,
+  match,
+  setMatch,
 }: {
   columns: Column[];
-  where: { column: string; op: "eq" | "ne" | "contains"; value: string }[];
-  setWhere: React.Dispatch<
-    React.SetStateAction<{ column: string; op: "eq" | "ne" | "contains"; value: string }[]>
-  >;
+  where: Where[];
+  setWhere: React.Dispatch<React.SetStateAction<Where[]>>;
+  match: "all" | "any";
+  setMatch: (m: "all" | "any") => void;
 }) {
   return (
     <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">行フィルタ（任意・AND）</div>
+      <div className="flex items-center gap-2">
+        <div className="text-xs text-muted-foreground">行フィルタ（任意）</div>
+        {where.length > 1 && (
+          <select
+            value={match}
+            onChange={(e) => setMatch(e.target.value as "all" | "any")}
+            className="h-7 rounded-md border bg-background px-1 text-xs"
+          >
+            <option value="all">すべて（かつ）</option>
+            <option value="any">いずれか（または）</option>
+          </select>
+        )}
+      </div>
       {where.map((w, i) => (
         <div key={i} className="flex items-center gap-2">
           <ColSelect columns={columns} value={w.column} onChange={(v) => setWhere((ws) => ws.map((x, j) => (j === i ? { ...x, column: v } : x)))} />
@@ -554,11 +579,15 @@ function FilterEditor({
             onChange={(e) => setWhere((ws) => ws.map((x, j) => (j === i ? { ...x, op: e.target.value as Where["op"] } : x)))}
             className="h-8 rounded-md border bg-background px-2 text-xs"
           >
-            <option value="eq">=</option>
-            <option value="ne">≠</option>
-            <option value="contains">含む</option>
+            {COMPARE_OPS.map(([op, label]) => (
+              <option key={op} value={op}>{label}</option>
+            ))}
           </select>
-          <Input value={w.value} onChange={(e) => setWhere((ws) => ws.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} placeholder="値" className="h-8 text-xs max-w-40" />
+          {w.op === "empty" || w.op === "notEmpty" ? (
+            <span className="text-xs text-muted-foreground max-w-40">値は不要</span>
+          ) : (
+            <Input value={w.value} onChange={(e) => setWhere((ws) => ws.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} placeholder="値" className="h-8 text-xs max-w-40" />
+          )}
           <button onClick={() => setWhere((ws) => ws.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive" aria-label="削除">
             <X className="size-3.5" />
           </button>

@@ -39,14 +39,52 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "diff",
-      "expr": "cast(debit_total as bigint) - cast(credit_total as bigint)"
+      "formula": {
+        "kind": "calc",
+        "op": "-",
+        "left": {
+          "kind": "column",
+          "column": "debit_total"
+        },
+        "right": {
+          "kind": "column",
+          "column": "credit_total"
+        }
+      }
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "balanced",
-      "expr": "case when cast(debit_total as bigint) = cast(credit_total as bigint) then '一致' else '不一致' end"
+      "formula": {
+        "kind": "if",
+        "branches": [
+          {
+            "when": [
+              {
+                "left": {
+                  "kind": "column",
+                  "column": "debit_total"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "column",
+                  "column": "credit_total"
+                }
+              }
+            ],
+            "then": {
+              "kind": "value",
+              "value": "一致"
+            }
+          }
+        ],
+        "else": {
+          "kind": "value",
+          "value": "不一致"
+        }
+      }
     },
     {
       "op": "cast",

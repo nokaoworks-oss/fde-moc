@@ -64,18 +64,42 @@ export type Condition = {
   valueAttribute?: string;
 };
 
+/**
+ * 条件のつなぎ方。既定は all（すべてに当てはまる）。
+ *
+ * OR が無いと「A または B」を出すのにアプリやルールを 2 つ作るしかない。
+ * ただし AND と OR を混ぜると括弧の解釈が人によって割れるので、
+ * まとまり全体でどちらか一方に決める（表計算の絞り込みと同じ）。
+ */
+export type MatchMode = "all" | "any";
+
+/** 条件 1 つを、その属性の値で判定する。 */
+function matchesOne(attrs: Record<string, unknown>, c: Condition): boolean {
+  return compare(
+    c.op ?? "eq",
+    attrs[c.attribute],
+    c.valueAttribute ? attrs[c.valueAttribute] : (c.value ?? ""),
+  );
+}
+
+/** 条件に当てはまるか。条件が空なら真（絞り込み無し）。 */
+export function matches(
+  attrs: Record<string, unknown>,
+  conditions: readonly Condition[],
+  match: MatchMode = "all",
+): boolean {
+  if (conditions.length === 0) return true;
+  return match === "any"
+    ? conditions.some((c) => matchesOne(attrs, c))
+    : conditions.every((c) => matchesOne(attrs, c));
+}
+
 /** すべての条件に当てはまるか（AND）。条件が空なら真。 */
 export function matchesAll(
   attrs: Record<string, unknown>,
   conditions: readonly Condition[],
 ): boolean {
-  return conditions.every((c) =>
-    compare(
-      c.op ?? "eq",
-      attrs[c.attribute],
-      c.valueAttribute ? attrs[c.valueAttribute] : (c.value ?? ""),
-    ),
-  );
+  return matches(attrs, conditions, "all");
 }
 
 /* ── SQL への翻訳 ──────────────────────────────────────────────
@@ -88,9 +112,17 @@ export function matchesAll(
 
 export type SqlFragment = { sql: string; params: string[] };
 
-/** 列はすべて VARCHAR 保持なので、比較のたびに読み替える（cmp と同じ規則）。 */
-const asNum = (e: string) => `try_cast(replace(trim(${e}), ',', '') as double)`;
-const asStr = (e: string) => `coalesce(${e}, '')`;
+/**
+ * 比較のたびに値を読み替える（cmp と同じ規則）。
+ *
+ * 取込データの列は VARCHAR 保持だが、派生データセットには計算結果の数値列もある。
+ * 文字列前提のまま trim() に渡すと DuckDB が型で弾くので、まず文字列に揃える
+ * （varchar → varchar のキャストは実質ただの通過）。
+ */
+const asText = (e: string) => `cast(${e} as varchar)`;
+export const asNum = (e: string) =>
+  `try_cast(replace(trim(${asText(e)}), ',', '') as double)`;
+export const asStr = (e: string) => `coalesce(${asText(e)}, '')`;
 
 /** 両方が数値として読めるなら数値で、そうでなければ文字列で比べる（= cmp）。 */
 function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">="): string {
@@ -102,13 +134,44 @@ function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">="): string {
 }
 
 /**
- * 条件列を SQL の真偽式に翻訳する（AND。条件が空なら true）。
+ * 比較 1 つを SQL の真偽式にする。左右はすでに SQL 式になっているもの
+ * （引用済みの列名でも、計算式でもよい）。
+ *
+ * **compare() と対で直すこと。** 意味がずれると、画面に出る件数と実際に取れる行が
+ * 食い違って誰も信用できなくなる。計算列の場合分けもこれを通す（＝定義は 1 か所）。
+ */
+export function compareSql(left: string, right: string, op: CompareOp): string {
+  switch (op) {
+    case "empty":
+      return `trim(${asStr(left)}) = ''`;
+    case "notEmpty":
+      return `trim(${asStr(left)}) <> ''`;
+    case "ne":
+      return `${asStr(left)} <> ${asStr(right)}`;
+    case "contains":
+      return `contains(${asStr(left)}, ${asStr(right)})`;
+    case "gt":
+      return cmpSql(left, right, ">");
+    case "lt":
+      return cmpSql(left, right, "<");
+    case "gte":
+      return cmpSql(left, right, ">=");
+    case "lte":
+      return cmpSql(left, right, "<=");
+    default:
+      return `${asStr(left)} = ${asStr(right)}`;
+  }
+}
+
+/**
+ * 条件列を SQL の真偽式に翻訳する（条件が空なら true）。
  * 列名は quote で引用し、値は $(offset+1) から順のパラメータにする＝SQL に値を埋め込まない。
  */
 export function conditionsToSql(
   conditions: readonly Condition[],
   quote: (column: string) => string,
   offset = 0,
+  match: MatchMode = "all",
 ): SqlFragment {
   const params: string[] = [];
   /** 比較の右辺。別列との比較でなければパラメータを 1 つ使う。 */
@@ -122,25 +185,10 @@ export function conditionsToSql(
     const op = c.op ?? "eq";
     const l = quote(c.attribute);
     // 値を見ない演算子はパラメータを使わない（番号がずれる）
-    if (op === "empty") return `trim(${asStr(l)}) = ''`;
-    if (op === "notEmpty") return `trim(${asStr(l)}) <> ''`;
-    const r = rightOf(c);
-    switch (op) {
-      case "ne":
-        return `${asStr(l)} <> ${asStr(r)}`;
-      case "contains":
-        return `contains(${asStr(l)}, ${asStr(r)})`;
-      case "gt":
-        return cmpSql(l, r, ">");
-      case "lt":
-        return cmpSql(l, r, "<");
-      case "gte":
-        return cmpSql(l, r, ">=");
-      case "lte":
-        return cmpSql(l, r, "<=");
-      default:
-        return `${asStr(l)} = ${asStr(r)}`;
-    }
+    const r = op === "empty" || op === "notEmpty" ? "" : rightOf(c);
+    return compareSql(l, r, op);
   });
-  return { sql: parts.length ? parts.join(" and ") : "true", params };
+  if (parts.length === 0) return { sql: "true", params };
+  const joined = parts.map((p) => `(${p})`).join(match === "any" ? " or " : " and ");
+  return { sql: joined, params };
 }

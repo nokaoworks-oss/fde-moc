@@ -24,9 +24,25 @@
       ]
     },
     {
-      "op": "addColumn",
+      "op": "compute",
       "name": "key",
-      "expr": "ym || '-' || category"
+      "formula": {
+        "kind": "concat",
+        "parts": [
+          {
+            "kind": "column",
+            "column": "ym"
+          },
+          {
+            "kind": "value",
+            "value": "-"
+          },
+          {
+            "kind": "column",
+            "column": "category"
+          }
+        ]
+      }
     },
     {
       "op": "cast",

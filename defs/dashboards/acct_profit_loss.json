@@ -83,10 +83,12 @@
           "value": "$year"
         }
       ],
-      "sort": {
-        "attribute": "__value",
-        "order": "desc"
-      }
+      "sort": [
+        {
+          "attribute": "__value",
+          "order": "desc"
+        }
+      ]
     },
     {
       "id": "p4",
@@ -112,10 +114,12 @@
           "value": "$year"
         }
       ],
-      "sort": {
-        "attribute": "display_order",
-        "order": "asc"
-      }
+      "sort": [
+        {
+          "attribute": "display_order",
+          "order": "asc"
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,10 @@
 import type { TileMeasure } from "@/lib/ontology/schema";
-import { conditionsToSql, type Condition, type SqlFragment } from "@/lib/ontology/filter";
+import {
+  conditionsToSql,
+  type Condition,
+  type MatchMode,
+  type SqlFragment,
+} from "@/lib/ontology/filter";
 
 /**
  * ウィジェットの集計を SQL に組み立てる（純関数・副作用なし）。
@@ -67,8 +72,8 @@ export function orderExpr(attribute: string, numeric: boolean): string {
 }
 
 /** 型の指定と絞り込みをまとめた WHERE 句（type が $1、条件は $2 以降）。 */
-function whereOf(filters: readonly Condition[]): SqlFragment {
-  const cond = conditionsToSql(filters, attrExpr, 1);
+function whereOf(filters: readonly Condition[], match: MatchMode = "all"): SqlFragment {
+  const cond = conditionsToSql(filters, attrExpr, 1, match);
   return { sql: `type = $1 and (${cond.sql})`, params: cond.params };
 }
 
@@ -77,8 +82,9 @@ export function measureSql(
   type: string,
   filters: readonly Condition[],
   measure: TileMeasure | undefined,
+  match: MatchMode = "all",
 ): SqlFragment {
-  const w = whereOf(filters);
+  const w = whereOf(filters, match);
   return {
     sql: `select ${measureExpr(measure)} as v from objects where ${w.sql}`,
     params: [type, ...w.params],
@@ -94,14 +100,21 @@ export function tableSql(
   type: string,
   filters: readonly Condition[],
   columns: readonly string[],
-  sort: { attribute: string; order: "asc" | "desc" } | undefined,
-  numericSort: boolean,
+  /** 並び替えのキー。先に書いたものが優先（「区分順、その中で科目コード順」）。 */
+  sort: readonly { attribute: string; order: "asc" | "desc"; numeric?: boolean }[],
   limit: number,
+  match: MatchMode = "all",
 ): SqlFragment {
-  const w = whereOf(filters);
+  const w = whereOf(filters, match);
   const cols = columns.map((c) => `${textExpr(c)} as ${`"${c.replace(/"/g, '""')}"`}`);
-  const order = sort
-    ? `${orderExpr(sort.attribute, numericSort)} ${sort.order === "desc" ? "desc" : "asc"}, id`
+  const order = sort.length
+    ? sort
+        .map(
+          (s) =>
+            `${orderExpr(s.attribute, s.numeric ?? false)} ${s.order === "desc" ? "desc" : "asc"}`,
+        )
+        .concat("id")
+        .join(", ")
     : "id";
   return {
     sql:
@@ -122,8 +135,9 @@ export function groupSql(
   groupBy: string,
   measure: TileMeasure | undefined,
   byValue: { order: "asc" | "desc" } | undefined,
+  match: MatchMode = "all",
 ): SqlFragment {
-  const w = whereOf(filters);
+  const w = whereOf(filters, match);
   const key = `case when ${textExpr(groupBy)} = '' then '(未設定)' else ${attrExpr(groupBy)} end`;
   const order = byValue ? `v ${byValue.order === "desc" ? "desc" : "asc"}` : "k collate ja asc";
   return {
