@@ -1,0 +1,274 @@
+import type { AttributeType, ObjectDef, RequirementMappingDef } from "@/lib/ontology/schema";
+import type { MindDoc, MindNode } from "./schema";
+import { specNodeId } from "./spec-map";
+
+/**
+ * 要件マップ → オントロジーの「下書き」を作る（純関数）。
+ *
+ * ここは提案しか作らない。**書き込みは一切しない**。
+ * マップのノードは人が話した言葉で、しかも AI が生成したものが混ざりうる。
+ * それを機械が型付けしてそのまま定義にすると、
+ * 「AI が書いた文字列を AI が型付けして、誰も検証しないまま実装の唯一の真実になる」
+ * という一番まずい状態になる。だから確定は必ず人が画面で行う。
+ *
+ * 読み替えの規約（何階層目が型か、どの語がどの型か）はコードに持たない。
+ * 現場ごとに描き方が違うので defs/settings/requirement-mapping.json が持つ。
+ *
+ * 読まなかったノードは skipped に必ず残す。黙って捨てると
+ * 「言ったのに入っていない」が起き、しかも誰も気づけない。
+ */
+
+export type ProposedAttribute = {
+  nodeId: string;
+  name: string;
+  label: string;
+  type: AttributeType;
+  description?: string;
+  /** 同じノードから作った属性が既にある（＝今回は更新になる）。 */
+  existing: boolean;
+};
+
+export type ProposedLink = {
+  relationId: string;
+  name: string;
+  label: string;
+  /** 参照先のオブジェクト型（この提案の中の type）。 */
+  to: string;
+};
+
+export type ProposedObject = {
+  nodeId: string;
+  type: string;
+  label: string;
+  attributes: ProposedAttribute[];
+  links: ProposedLink[];
+  existing: boolean;
+};
+
+export type ProposedIssue = {
+  nodeId: string;
+  title: string;
+  /** ルートからの道筋。どの話の中で出たのかが分からないと確認に行けない。 */
+  path: string[];
+};
+
+export type SkippedNode = { nodeId: string; text: string; reason: string };
+
+export type RequirementPackage = {
+  objects: ProposedObject[];
+  issues: ProposedIssue[];
+  skipped: SkippedNode[];
+};
+
+/**
+ * 表示名から機械キーの下書きを作る。
+ *
+ * 日本語を機械キーに直す一般解は無い（辞書が要る）。無理に当てるより、
+ * 読める部分だけ使い、足りなければノード id から決める ―― 人が直せる下書きとして出す。
+ * ノード id 由来にしておくと、同じマップを読み直したとき同じキーになる。
+ */
+export function machineKey(label: string, nodeId: string, prefix: string): string {
+  const ascii = label
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+  if (ascii !== "" && !/^\d/.test(ascii)) return ascii;
+  return `${prefix}_${nodeId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase()}`;
+}
+
+/** 同じ入れ物の中でキーが衝突しないようにする（後ろに連番を足す）。 */
+function unique(base: string, taken: Set<string>): string {
+  if (!taken.has(base)) {
+    taken.add(base);
+    return base;
+  }
+  for (let i = 2; ; i++) {
+    const candidate = `${base}_${i}`;
+    if (!taken.has(candidate)) {
+      taken.add(candidate);
+      return candidate;
+    }
+  }
+}
+
+/** 表示名から型を推し量る。当たらなければ既定。あくまで下書き。 */
+export function guessType(label: string, mapping: RequirementMappingDef): AttributeType {
+  const text = label.normalize("NFKC").toLowerCase();
+  for (const hint of mapping.typeHints) {
+    if (hint.contains.some((w) => text.includes(w.normalize("NFKC").toLowerCase())))
+      return hint.type;
+  }
+  return mapping.defaultAttributeType;
+}
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+
+type Walked = { node: MindNode; depth: number; path: string[] };
+
+/** 木を平らにする（深さと道筋を持たせる）。 */
+function walk(root: MindNode): Walked[] {
+  const out: Walked[] = [];
+  const rec = (node: MindNode, depth: number, path: string[]) => {
+    out.push({ node, depth, path });
+    const next = [...path, clean(node.text)];
+    for (const child of node.children) rec(child, depth + 1, next);
+  };
+  rec(root, 0, []);
+  return out;
+}
+
+/** そのノード以下の文章を説明としてまとめる（属性より深い階層の使い道）。 */
+function descriptionOf(node: MindNode): string | undefined {
+  const parts: string[] = [];
+  if (node.note) parts.push(clean(node.note));
+  const rec = (n: MindNode) => {
+    for (const c of n.children) {
+      const t = clean(c.text);
+      if (t) parts.push(t);
+      if (c.note) parts.push(clean(c.note));
+      rec(c);
+    }
+  };
+  rec(node);
+  const joined = parts.filter(Boolean).join(" / ");
+  return joined === "" ? undefined : joined;
+}
+
+/**
+ * マップから下書きを組み立てる。
+ *
+ * existing には今の定義を渡す。同じノードから作った型・属性が既にあれば
+ * 「新規」ではなく「更新」として出す ―― 読み直すたびに同じ型が二重に生えるのを防ぐ。
+ * 突き合わせの鍵は表示名ではなくノード id にする。名前は書き換えられるので鍵にできない。
+ */
+export function proposeFromMap(
+  doc: MindDoc,
+  mapping: RequirementMappingDef,
+  existing: ObjectDef[] = [],
+): RequirementPackage {
+  const objects: ProposedObject[] = [];
+  const issues: ProposedIssue[] = [];
+  const skipped: SkippedNode[] = [];
+  const takenTypes = new Set<string>();
+
+  // 既に取り込んである型・属性を、出所のノード id で引けるようにする
+  const knownObject = new Map<string, ObjectDef>();
+  const knownAttribute = new Set<string>();
+  for (const o of existing) {
+    // 既にある型名は先に押さえる。あとから来る新規に横取りされると、
+    // 同じ型名が 2 つ並んだ提案になる
+    takenTypes.add(o.type);
+    if (o.source?.nodeId) knownObject.set(o.source.nodeId, o);
+    // こちらが書き出した仕様マップを読み直した場合も突き合わせる。
+    // ここが無いと「仕様マップを書き出す → 直して取り込む」で全部が二重に生える
+    knownObject.set(specNodeId.object(o.type), o);
+    for (const a of o.attributes) {
+      if (a.source?.nodeId) knownAttribute.add(a.source.nodeId);
+      knownAttribute.add(specNodeId.attribute(o.type, a.name));
+    }
+  }
+
+  // ノード id → その提案での型（関連線をリンクに直すのに要る）
+  const typeOfNode = new Map<string, string>();
+
+  const roots = [doc.root, ...doc.floating];
+  const walked = roots.flatMap(walk);
+  // 独立した木の中心は、主題（中心トピック）と同じ扱いで型にはしない。
+  // ただし黙って捨てず、読まなかったものとして見せる
+  for (const f of doc.floating) {
+    const t = clean(f.text);
+    if (t !== "")
+      skipped.push({ nodeId: f.id, text: t, reason: "独立した木の中心なので型にしていません" });
+  }
+
+  if (mapping.attributeDepth <= mapping.objectDepth)
+    throw new Error("属性の階層は、型の階層より深く指定してください");
+
+  for (const { node, depth, path } of walked) {
+    const text = clean(node.text);
+
+    // 未チェックは「まだ聞けていないこと」。型・属性の判定とは独立に拾う
+    if (mapping.issueFromUnchecked && node.checkbox === false && text !== "")
+      issues.push({ nodeId: node.id, title: text, path });
+
+    if (depth === 0) continue; // 中心トピックはマップの題名で、型ではない
+    if (text === "") {
+      skipped.push({ nodeId: node.id, text: "", reason: "文字が入っていません" });
+      continue;
+    }
+
+    if (depth === mapping.objectDepth) {
+      const known = knownObject.get(node.id);
+      const type = known?.type ?? unique(machineKey(text, node.id, "obj"), takenTypes);
+      typeOfNode.set(node.id, type);
+      objects.push({
+        nodeId: node.id,
+        type,
+        label: text,
+        attributes: [],
+        links: [],
+        existing: known !== undefined,
+      });
+      continue;
+    }
+
+    if (depth === mapping.attributeDepth) continue; // 下で親に紐づけて拾う
+    if (depth > mapping.attributeDepth) continue; // 属性の説明として吸収済み
+
+    skipped.push({
+      nodeId: node.id,
+      text,
+      reason: `第${depth}階層は型にも属性にも割り当てられていません`,
+    });
+  }
+
+  // 属性は「親がどの型か」が要るので、木をもう一度だけ辿る
+  const objectByNode = new Map(objects.map((o) => [o.nodeId, o]));
+  const attachAttributes = (node: MindNode, depth: number, ownerNodeId: string | null) => {
+    const owner = depth === mapping.objectDepth ? node.id : ownerNodeId;
+    if (depth === mapping.attributeDepth) {
+      const target = owner ? objectByNode.get(owner) : undefined;
+      const text = clean(node.text);
+      if (target && text !== "") {
+        const taken = new Set(target.attributes.map((a) => a.name));
+        target.attributes.push({
+          nodeId: node.id,
+          name: unique(machineKey(text, node.id, "attr"), taken),
+          label: text,
+          type: guessType(text, mapping),
+          description: descriptionOf(node),
+          existing: knownAttribute.has(node.id),
+        });
+      }
+      return; // これより深いノードは説明として吸収済み
+    }
+    for (const child of node.children) attachAttributes(child, depth + 1, owner);
+  };
+  for (const root of roots) attachAttributes(root, 0, null);
+
+  // 関連線 → リンク。両端が型になっているものだけを採る
+  for (const rel of doc.relations) {
+    const to = typeOfNode.get(rel.to);
+    const owner = objectByNode.get(rel.from);
+    if (!to || !owner) {
+      skipped.push({
+        nodeId: rel.id,
+        text: clean(rel.label ?? ""),
+        reason: "関連線の両端が型になっていません",
+      });
+      continue;
+    }
+    const label = clean(rel.label ?? "") || to;
+    const taken = new Set(owner.links.map((l) => l.name));
+    owner.links.push({
+      relationId: rel.id,
+      name: unique(machineKey(label, rel.id, "link"), taken),
+      label,
+      to,
+    });
+  }
+
+  return { objects, issues, skipped };
+}

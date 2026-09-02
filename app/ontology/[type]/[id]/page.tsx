@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getObjectDetail } from "@/lib/ontology/detail";
-import { cellText } from "@/lib/format";
+import { cellText, originLabel } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EnumEditor } from "@/components/enum-editor";
@@ -99,7 +99,7 @@ export default async function ObjectDetailPage({
                   {a.label}
                   {a.origin !== "seed" && (
                     <Badge variant="secondary" className="text-[10px] px-1 py-0">
-                      {a.origin === "ai" ? "AI追加" : a.origin === "pipeline" ? "パイプライン" : "追加"}
+                      {originLabel(a.origin)}
                     </Badge>
                   )}
                 </dt>

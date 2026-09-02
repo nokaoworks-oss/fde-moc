@@ -34,7 +34,7 @@ function newId(): string {
 }
 
 async function dbFiles(): Promise<string[]> {
-  const dir = dbDir();
+  const dir = await dbDir();
   if (!(await exists(dir))) return [];
   const all = await fs.readdir(dir);
   return all.filter((f) => f.endsWith(".duckdb") || f.endsWith(".duckdb.wal"));
@@ -47,7 +47,7 @@ async function totalBytes(dir: string, files: string[]): Promise<number> {
 }
 
 export async function listSnapshots(): Promise<Snapshot[]> {
-  const root = snapshotRoot();
+  const root = await snapshotRoot();
   if (!(await exists(root))) return [];
   const out: Snapshot[] = [];
   for (const id of await fs.readdir(root)) {
@@ -62,12 +62,12 @@ export async function listSnapshots(): Promise<Snapshot[]> {
 async function prune(): Promise<void> {
   const list = await listSnapshots();
   for (const s of list.slice(KEEP))
-    await fs.rm(path.join(snapshotRoot(), s.id), { recursive: true, force: true });
+    await fs.rm(path.join(await snapshotRoot(), s.id), { recursive: true, force: true });
 }
 
 export async function createSnapshot(label: string): Promise<Snapshot> {
   const id = newId();
-  const dst = path.join(snapshotRoot(), id);
+  const dst = path.join(await snapshotRoot(), id);
   // 途中で失敗した中途半端な世代を残さない（不完全なバックアップが一番たちが悪い）
   const files = await exportAllDatabases(dst).catch(async (e) => {
     await fs.rm(dst, { recursive: true, force: true });
@@ -103,11 +103,11 @@ export async function snapshotOnStartup(minIntervalHours = 6): Promise<void> {
  * 接続を閉じてファイルを差し替えるので、以後のアクセスで自動的に開き直される。
  */
 export async function restoreSnapshot(id: string): Promise<void> {
-  const src = path.join(snapshotRoot(), id);
+  const src = path.join(await snapshotRoot(), id);
   if (!(await exists(path.join(src, META)))) throw new Error(`スナップショットがありません: ${id}`);
   await createSnapshot("復元前の自動退避");
   await closeAllConnections();
-  const dir = dbDir();
+  const dir = await dbDir();
   for (const f of await dbFiles()) await fs.rm(path.join(dir, f), { force: true });
   await fs.mkdir(dir, { recursive: true });
   for (const f of await fs.readdir(src)) {
@@ -117,5 +117,5 @@ export async function restoreSnapshot(id: string): Promise<void> {
 }
 
 export async function deleteSnapshot(id: string): Promise<void> {
-  await fs.rm(path.join(snapshotRoot(), id), { recursive: true, force: true });
+  await fs.rm(path.join(await snapshotRoot(), id), { recursive: true, force: true });
 }

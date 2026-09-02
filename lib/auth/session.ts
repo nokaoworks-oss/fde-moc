@@ -1,0 +1,241 @@
+import { createHash } from "crypto";
+import { isValidTenantId } from "@/lib/tenants/id";
+
+/**
+ * 利用者のセッション解決（server 専用）。
+ *
+ * この基盤は要件マップ側（DepsMind）と 1 つのアカウントで束ねる。ログイン・課金・
+ * プランは向こうが持っているので、**こちらは認証基盤を持たない**。持つと
+ * 「同じ人が 2 回ログインする」「プランが 2 か所にある」という一番避けたい形になる。
+ *
+ * 検証は自前で JWT を開かず、発行元（Supabase）に問い合わせる。
+ * 署名検証を手書きすると alg 混同・exp 未確認・鍵の取り違えのどれかを必ず踏むが、
+ * 「発行元に聞く」なら踏みようがない。往復のコストは短いキャッシュで消す。
+ *
+ * 重要な設計: 認証を切るフラグは **作らない**。
+ * 「Supabase の設定があるか」だけで判定する ―― 設定があれば必ず検証する。
+ * フラグで無効化できるようにすると、本番でそれが立っていた事故が必ず起きる
+ * （DepsMind 側の DISABLE_PLAN_LIMITS が抱えているのと同じ危険）。
+ * 設定が無い場合は認証そのものが存在しない単体インストールとして動く。
+ */
+
+export type Session = {
+  userId: string;
+  email: string;
+  displayName: string;
+  plan: string;
+  /** 作業空間（データ・定義の分離単位）。座席を束ねるので利用者 id とは別。 */
+  tenantId: string;
+};
+
+export class NotAuthenticatedError extends Error {
+  constructor(message = "ログインが必要です") {
+    super(message);
+    this.name = "NotAuthenticatedError";
+  }
+}
+
+export class NotEntitledError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotEntitledError";
+  }
+}
+
+const url = () => process.env.SUPABASE_URL?.replace(/\/+$/, "") ?? "";
+const anonKey = () => process.env.SUPABASE_ANON_KEY ?? "";
+
+/** 認証を伴う運用かどうか。設定が無ければ単体インストール（認証なし）。 */
+export function isAuthConfigured(): boolean {
+  return url() !== "" && anonKey() !== "";
+}
+
+/**
+ * この基盤を使えるプラン。認証運用では **必ず明示する**。
+ * 未設定なら誰も入れない（開いたまま公開されるより、入れないほうがましなので）。
+ */
+function allowedPlans(): string[] {
+  return (process.env.FDEMOC_ALLOWED_PLANS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+type Cached = { until: number; session: Session };
+const g = globalThis as unknown as { __fdemocSessions?: Map<string, Cached> };
+const cache = () => (g.__fdemocSessions ??= new Map());
+
+/** 失効を最大このミリ秒だけ引きずる。短くすると往復が増え、長くすると解約が効くのが遅れる。 */
+const CACHE_MS = 60_000;
+
+/**
+ * リクエストからアクセストークンを取り出す。
+ *
+ * 同じ親ドメインに置く前提なので、Supabase が発行した cookie をそのまま読む
+ * （長いトークンは `...auth-token.0`, `.1` と分割されるので連結する）。
+ * サーバ間・SDK からの呼び出し用に Authorization ヘッダも受ける。
+ */
+async function tokenFromRequest(): Promise<string | null> {
+  const { cookies, headers } = await import("next/headers");
+  const auth = (await headers()).get("authorization") ?? "";
+  const bearer = /^Bearer\s+(.+)$/i.exec(auth);
+  if (bearer) return bearer[1].trim();
+
+  const all = (await cookies()).getAll();
+  const parts = all
+    .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((c) => c.value);
+  if (parts.length === 0) return null;
+
+  let raw = parts.join("");
+  if (raw.startsWith("base64-")) {
+    try {
+      raw = Buffer.from(raw.slice("base64-".length), "base64").toString("utf8");
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && "access_token" in parsed) {
+      const t = (parsed as { access_token: unknown }).access_token;
+      return typeof t === "string" && t !== "" ? t : null;
+    }
+  } catch {
+    // cookie が JSON でない形（素のトークン）で入っている場合はそのまま使う
+    return raw.includes(".") ? raw : null;
+  }
+  return null;
+}
+
+type AuthUser = { id: string; email: string };
+type Profile = { plan?: unknown; tenant_id?: unknown; display_name?: unknown };
+
+/** 発行元にトークンを渡して本人を確かめる。ここが唯一の検証点。 */
+async function verify(token: string): Promise<AuthUser | null> {
+  const res = await fetch(`${url()}/auth/v1/user`, {
+    headers: { apikey: anonKey(), authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  const body: unknown = await res.json();
+  if (!body || typeof body !== "object" || !("id" in body)) return null;
+  const id = (body as { id: unknown }).id;
+  if (typeof id !== "string" || id === "") return null;
+  const email = (body as { email?: unknown }).email;
+  return { id, email: typeof email === "string" ? email : "" };
+}
+
+/**
+ * プロフィール（プラン・所属作業空間）を本人のトークンで読む。
+ * 行レベルの権限は発行元側にあるので、特権キーはこちらに置かない
+ * ―― 置けば、その鍵が漏れた瞬間に全利用者のデータが読める。
+ */
+async function profileOf(userId: string, token: string): Promise<Profile> {
+  const res = await fetch(
+    `${url()}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*&limit=1`,
+    {
+      headers: { apikey: anonKey(), authorization: `Bearer ${token}` },
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) return {};
+  const rows: unknown = await res.json();
+  return Array.isArray(rows) && rows.length && typeof rows[0] === "object" && rows[0]
+    ? (rows[0] as Profile)
+    : {};
+}
+
+/**
+ * いまのセッション。認証運用でなければ null（単体インストール）。
+ * 認証運用でトークンが無い・失効している場合も null を返す ―― 判断は呼び出し側。
+ */
+export async function currentSession(): Promise<Session | null> {
+  if (!isAuthConfigured()) return null;
+
+  let token: string | null;
+  try {
+    token = await tokenFromRequest();
+  } catch {
+    return null; // リクエストスコープ外（テスト・ビルド時・バッチ）
+  }
+  if (!token) return null;
+
+  const key = createHash("sha256").update(token).digest("hex");
+  const hit = cache().get(key);
+  if (hit && hit.until > Date.now()) return hit.session;
+
+  const user = await verify(token);
+  if (!user) {
+    cache().delete(key);
+    return null;
+  }
+  const profile = await profileOf(user.id, token);
+
+  const rawTenant =
+    typeof profile.tenant_id === "string" && profile.tenant_id !== ""
+      ? profile.tenant_id
+      : user.id;
+  const session: Session = {
+    userId: user.id,
+    email: user.email,
+    displayName:
+      typeof profile.display_name === "string" && profile.display_name !== ""
+        ? profile.display_name
+        : (user.email || user.id),
+    plan: typeof profile.plan === "string" ? profile.plan : "",
+    // 作業空間 id はディレクトリ名になる。素性の怪しい値はここで落とす
+    // （利用者 id に倒すと別人と同居しかねないので、通さず弾く）。
+    tenantId: isValidTenantId(rawTenant) ? rawTenant : "",
+  };
+  if (session.tenantId === "") return null;
+
+  cache().set(key, { until: Date.now() + CACHE_MS, session });
+  return session;
+}
+
+/**
+ * 本人のアクセストークン。要件マップ側へ本人として問い合わせるためだけに使う。
+ *
+ * 呼び出し側を増やさないこと。トークンは本人そのものなので、渡した先が増えるほど
+ * 漏れる経路が増える。**外部に送ってよいのは発行元（同じアカウント基盤）だけ**。
+ */
+export async function currentAccessToken(): Promise<string | null> {
+  if (!isAuthConfigured()) return null;
+  try {
+    return await tokenFromRequest();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 入れる人かどうか。**通らない理由を型で分ける** ―― 画面は
+ * 「ログインして」と「プランを上げて」を別の案内にする必要があるため。
+ */
+export async function requireSession(): Promise<Session> {
+  const s = await currentSession();
+  if (!s) throw new NotAuthenticatedError();
+  const allowed = allowedPlans();
+  if (allowed.length === 0)
+    throw new NotEntitledError(
+      "この基盤を使えるプランが設定されていません（FDEMOC_ALLOWED_PLANS）",
+    );
+  if (!allowed.includes(s.plan))
+    throw new NotEntitledError("お使いのプランではこの基盤を利用できません");
+  return s;
+}
+
+/** 画面の出し分け用: 入れるか、入れないならなぜか。例外を投げない。 */
+export async function accessState(): Promise<
+  { kind: "open" } | { kind: "session"; session: Session } | { kind: "login" } | { kind: "plan"; reason: string }
+> {
+  if (!isAuthConfigured()) return { kind: "open" };
+  try {
+    return { kind: "session", session: await requireSession() };
+  } catch (e) {
+    if (e instanceof NotEntitledError) return { kind: "plan", reason: e.message };
+    return { kind: "login" };
+  }
+}

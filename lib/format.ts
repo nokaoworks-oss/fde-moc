@@ -1,4 +1,4 @@
-import type { AttributeDef } from "@/lib/ontology/schema";
+import type { AttributeDef, AttributeOrigin } from "@/lib/ontology/schema";
 
 /** 属性値を表示用テキストに整形（スキーマ駆動UIの共通ロジック・クライアント安全） */
 export function cellText(
@@ -15,4 +15,23 @@ export function cellText(
     }
   }
   return String(value);
+}
+
+/**
+ * 属性の出所ラベル（画面共通）。
+ * 出所を増やしたときに直し忘れる場所を作らないよう、1 か所に置く。
+ */
+export function originLabel(origin: AttributeOrigin): string {
+  switch (origin) {
+    case "ai":
+      return "AI追加";
+    case "pipeline":
+      return "パイプライン";
+    case "requirement":
+      return "要件マップ";
+    case "manual":
+      return "追加";
+    case "seed":
+      return "";
+  }
 }

@@ -16,8 +16,32 @@ export const attributeType = z.enum([
 export type AttributeType = z.infer<typeof attributeType>;
 
 /** 属性がどこ由来かを示す出所（Lineage と「動的追加」の可視化に使う） */
-export const attributeOrigin = z.enum(["seed", "ai", "manual", "pipeline"]);
+export const attributeOrigin = z.enum([
+  "seed",
+  "ai",
+  "manual",
+  "pipeline",
+  "requirement", // 要件マップ（ヒアリング）から取り込んだ
+]);
 export type AttributeOrigin = z.infer<typeof attributeOrigin>;
+
+/**
+ * 定義が「どこから来たか」の錨（server/client 共用）。
+ *
+ * 外部で描いた要件マップから型・属性を作ると、同じマップを読み直したときに
+ * 同じものがもう一度生えて二重になる。ラベル（日本語）は書き換えられるので
+ * 突き合わせの鍵にできない ―― 外部側の不変な id を持っておく。
+ * これは取込の列突き合わせ（lib/ingest/columns.ts）と同じ考え方で、
+ * 「並び順や見た目で当てない」ための最小の記録。
+ */
+export const defSource = z.object({
+  system: z.string().min(1), // 出所システム（例: "depsmind"）
+  documentId: z.string().min(1), // 出所の文書 id（例: マップ id）
+  nodeId: z.string().min(1), // その中の要素 id
+  documentLabel: z.string().optional(), // 人に見せる名前（マップ名など）
+  text: z.string().optional(), // 取り込んだ時点の原文（何を読んでこうしたかの証跡）
+});
+export type DefSource = z.infer<typeof defSource>;
 
 export const attributeDef = z.object({
   name: z.string().min(1), // 機械キー（英数・スネーク）
@@ -28,6 +52,7 @@ export const attributeDef = z.object({
   pii: z.boolean().optional(), // 要配慮個人情報フラグ（D18: 将来の暗号化/アクセス制御の起点）
   origin: attributeOrigin.default("seed"),
   description: z.string().optional(),
+  source: defSource.optional(),
 });
 export type AttributeDef = z.infer<typeof attributeDef>;
 
@@ -36,6 +61,7 @@ export const linkDef = z.object({
   label: z.string().min(1),
   to: z.string().min(1), // 参照先オブジェクト type
   cardinality: z.enum(["one", "many"]).default("one"),
+  source: defSource.optional(),
 });
 export type LinkDef = z.infer<typeof linkDef>;
 
@@ -46,6 +72,7 @@ export const objectDef = z.object({
   titleAttribute: z.string().optional(), // 一覧/詳細のタイトルに使う属性
   attributes: z.array(attributeDef),
   links: z.array(linkDef).default([]),
+  source: defSource.optional(),
 });
 export type ObjectDef = z.infer<typeof objectDef>;
 
@@ -840,6 +867,40 @@ export const printSettingsDef = z.object({
 export type PrintSettingsDef = z.infer<typeof printSettingsDef>;
 
 /**
+ * 要件マップ（外部のマインドマップ）を型・属性に読み替える規約。
+ *
+ * ヒアリングの描き方は現場ごとに違う ―― ある会社は第1階層に「もの」を置き、別の会社は
+ * そこに業務領域を置いて第2階層が「もの」になる。これをコードの分岐で吸収し始めると
+ * 顧客が増えるたびに if が増えるので、**読み替え規約そのものを定義にする**。
+ *
+ * 型の推定語（「金額」→ number など）もここに置く。業務の語彙をコードに直書きしない
+ * という原則の対象そのもので、日本語以外の現場では丸ごと差し替わる。
+ *
+ * 推定はあくまで下書き。確定は人が画面で行う（勝手に決めない）。
+ */
+export const requirementMappingDef = z.object({
+  id: z.literal("requirement-mapping"),
+  /** 何階層目のノードを「オブジェクト型」と読むか（ルート=0）。 */
+  objectDepth: z.number().int().min(1).default(1),
+  /** 何階層目のノードを「属性」と読むか。objectDepth より深いこと。 */
+  attributeDepth: z.number().int().min(1).default(2),
+  /** どの推定にも当たらなかった属性の型。 */
+  defaultAttributeType: attributeType.default("string"),
+  /** 表示名にこの語が含まれていたらこの型、という下書き規則（上から順に最初の一致）。 */
+  typeHints: z
+    .array(
+      z.object({
+        type: attributeType,
+        contains: z.array(z.string().min(1)).min(1),
+      }),
+    )
+    .default([]),
+  /** 未チェックのチェックボックスを「まだ聞けていないこと」として issue 候補にする。 */
+  issueFromUnchecked: z.boolean().default(true),
+});
+export type RequirementMappingDef = z.infer<typeof requirementMappingDef>;
+
+/**
  * データの妥当性検証ルール。
  *
  * 取り込んだ値・入力された値そのものが妥当かを疑うための宣言。
@@ -875,6 +936,7 @@ export type OntologyRegistry = {
   lineageViews: LineageViewDef[];
   editLocks: EditLockDef[];
   printSettings: PrintSettingsDef;
+  requirementMapping: RequirementMappingDef;
   checks: CheckDef[];
 };
 

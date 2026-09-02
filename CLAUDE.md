@@ -20,6 +20,12 @@
   いくと、その結果を誰も検証しなくなる。挙げるだけにして判断は人に残す。
   導出ロジックを書いたときは「使っている数件で辻褄が合った」を検証と呼ばないこと
   （科目区分をコードの数値範囲で導出して、残高ゼロの科目が全部誤分類のまま検算が通った）。
+- **外から来た構造を、そのまま定義にしない**: 要件マップ（DepsMind）から取り込む型・属性は
+  `lib/mindmap/propose.ts` が **提案までしか作らない**。確定は人が画面で行う。素通しにすると
+  「AIが書いた文字列をAIが型付けして、誰も検証しないまま実装の唯一の真実になる」。
+  読み替えの規約（何階層目が型か、どの語がどの型か）は `defs/settings/requirement-mapping.json`
+  に置き、コードに分岐を足さない。突き合わせの鍵は表示名ではなく **出所のノードid**
+  （`defSource`）―― 名前は書き換えられるので鍵にできない。
 - **値の捏造をしない**: 属性追加時に偽の値で埋めない（実データ＝取込/手入力で埋まる）。
 - **層を越えない**: `defs`(設定) → `lib`(純粋ロジック・副作用なし) → `app/api`(IO) → `components`(UI)。`lib/rules` は純関数＋テスト同梱。
 - **境界は必ず Zod 検証**: API入力・defs読込は parse する。`any` 禁止。
@@ -62,6 +68,14 @@
   取り逃す。DuckDB の `COPY FROM DATABASE`（`exportAllDatabases`）を使う。
 - DuckDB ネイティブは `next.config.ts` の `serverExternalPackages` で外部化済み。
 - SheetJS は `XLSX.read(buffer)` を使う（`readFile` はバンドル環境で fs を解決できない）。
+
+- 作業空間（テナント）の分離は **物理パスだけ**で行う（`lib/storage/paths.ts`）。呼び出し側に
+  テナントを配らない。単体インストール（`LOCAL_TENANT`）のパスは分離前と同一なので、手元の
+  データは移動しない。認可の関門は `lib/tenants/context.ts` の `currentTenant()` ―― Next 16 の
+  proxy（旧 middleware）は公式に「認可の解決策として使うな」とされているので置かない。
+- 認証は要件マップ側（Supabase）に委ねる。**認証を切るフラグは作らない**。`SUPABASE_URL` と
+  `SUPABASE_ANON_KEY` があれば必ず検証する（フラグがあると本番で立っていた事故が必ず起きる）。
+  特権キー（service_role）はこちらに置かない。詳細は `docs/depsmind/index.md`。
 
 ## 変更後の検証
 `npm run typecheck && npm run lint && npm test && npm run build` を通す。E2Eは「/ontology で型を新規作成→属性/リンク/アクションを追加→取込（CSV/Excel）または /vision（画像/PDF）でデータ投入→defs/rules による派生値の再算定」を確認。

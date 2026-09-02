@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import type { ObjectDef } from "@/lib/ontology/schema";
-import { cellText } from "@/lib/format";
+import { cellText, originLabel } from "@/lib/format";
 import {
   Table,
   TableBody,
@@ -46,7 +46,7 @@ export function SchemaTable({
                   {a.label}
                   {a.origin !== "seed" && (
                     <Badge variant="secondary" className="text-[10px] px-1 py-0">
-                      {a.origin === "ai" ? "AI追加" : a.origin === "pipeline" ? "パイプライン" : "追加"}
+                      {originLabel(a.origin)}
                     </Badge>
                   )}
                   {a.pii && <span className="text-[10px] text-muted-foreground">●</span>}

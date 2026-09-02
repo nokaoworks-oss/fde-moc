@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 /** バックアップ一覧（保存場所も返す＝どこを別ドライブに退避すればよいか分かるように） */
 export async function GET() {
-  return NextResponse.json({ snapshots: await listSnapshots(), dataRoot: dataRoot() });
+  return NextResponse.json({ snapshots: await listSnapshots(), dataRoot: await dataRoot() });
 }
 
 const postBody = z.object({

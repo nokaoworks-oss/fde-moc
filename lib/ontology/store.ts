@@ -28,12 +28,12 @@ export type StoredLink = {
   to_id: string;
 };
 
-/** 全ブランチ共通（branches/proposals/builds/issues）。 */
-const CONTROL_DB = () => path.join(dbDir(), "control.duckdb");
+/** 全ブランチ共通（branches/proposals/builds/issues）。作業空間ごとに独立。 */
+const controlDbPath = async () => path.join(await dbDir(), "control.duckdb");
 
-/** ブランチのデータDB（objects/links/datasets/ds_<id>）。 */
-function dataDbPath(branch: string): string {
-  return path.join(dbDir(), `data-${encodeURIComponent(branch)}.duckdb`);
+/** ブランチのデータDB（objects/links/datasets/ds_<id>）。作業空間ごとに独立。 */
+async function dataDbPath(branch: string): Promise<string> {
+  return path.join(await dbDir(), `data-${encodeURIComponent(branch)}.duckdb`);
 }
 
 const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -69,16 +69,22 @@ async function copyDatabase(c: DuckDBConnection, toFile: string): Promise<void> 
   }
 }
 
-function cached(key: string, file: string, init?: (c: DuckDBConnection) => Promise<void>) {
+/**
+ * 接続をファイルパスで引く。
+ *
+ * キーは必ず **フルパス**にする。ブランチ名だけをキーにすると、別の作業空間の
+ * 同名ブランチが同じ接続を掴み、他社のデータを開いてしまう。
+ */
+function cached(file: string, init?: (c: DuckDBConnection) => Promise<void>) {
   const m = handles();
-  let p = m.get(key);
+  let p = m.get(file);
   if (!p) {
     p = (async () => {
       const h = await open(file);
       await init?.(h.conn);
       return h;
     })();
-    m.set(key, p);
+    m.set(file, p);
   }
   return p;
 }
@@ -100,12 +106,12 @@ async function initData(conn: DuckDBConnection): Promise<void> {
 
 /** ブランチを明示したデータDB接続（ブランチ複製など横断操作用）。server専用。 */
 export async function getDataConnection(branch: string): Promise<DuckDBConnection> {
-  return (await cached(`data:${branch}`, dataDbPath(branch), initData)).conn;
+  return (await cached(await dataDbPath(branch), initData)).conn;
 }
 
 /** 全ブランチ共通のコントロールDB接続（branches/proposals/builds/issues）。server専用。 */
 export async function getControlConnection(): Promise<DuckDBConnection> {
-  return (await cached("control", CONTROL_DB())).conn;
+  return (await cached(await controlDbPath())).conn;
 }
 
 /**
@@ -128,7 +134,12 @@ export function inTransaction(): boolean {
 
 // トランザクションは直列化する。1 本の接続で BEGIN/COMMIT を重ねると、
 // 別のリクエストの書き込みまで巻き込んで戻してしまう。
-let txQueue: Promise<unknown> = Promise.resolve();
+//
+// ただし直列化は **DB ファイル単位**にする。1 本のキューにすると、
+// 別の作業空間・別のブランチ（＝別ファイル）の書き込みまで順番待ちになり、
+// 利用者が増えるほど関係のない他人を待つ。守りたいのは「同じファイルに
+// 同時に 2 つの BEGIN を出さない」ことだけ。
+const txQueues = new Map<string, Promise<unknown>>();
 
 /**
  * ひとまとまりの書き込みを「全部通るか、何も残らないか」にする（server専用）。
@@ -148,8 +159,9 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
   if (txConn.getStore()) return fn(); // 入れ子は外側のトランザクションに合流
 
   const branch = await currentBranch();
+  const file = await dataDbPath(branch);
   const run = async (): Promise<T> => {
-    const h = await cached(`data:${branch}`, dataDbPath(branch), initData);
+    const h = await cached(file, initData);
     const c = await h.instance.connect();
     try {
       await c.run("begin transaction");
@@ -167,10 +179,14 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
     }
   };
 
-  const next = txQueue.then(run, run);
-  txQueue = next.then(
-    () => {},
-    () => {},
+  const prev = txQueues.get(file) ?? Promise.resolve();
+  const next = prev.then(run, run);
+  txQueues.set(
+    file,
+    next.then(
+      () => {},
+      () => {},
+    ),
   );
   return next;
 }
@@ -180,7 +196,7 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
  * 同名の残骸があれば捨ててから複製する（削除済みブランチのデータを蘇らせない）。
  */
 export async function forkBranchData(from: string, to: string): Promise<void> {
-  const target = dataDbPath(to);
+  const target = await dataDbPath(to);
   await dropBranchData(to);
   await copyDatabase(await getDataConnection(from), target);
 }
@@ -188,25 +204,17 @@ export async function forkBranchData(from: string, to: string): Promise<void> {
 /** ブランチ削除時にデータDBを破棄する（main は対象外）。 */
 export async function dropBranchData(branch: string): Promise<void> {
   if (branch === DEFAULT_BRANCH) return;
-  const key = `data:${branch}`;
+  const file = await dataDbPath(branch);
   const m = handles();
-  const p = m.get(key);
+  const p = m.get(file);
   if (p) {
-    m.delete(key);
+    m.delete(file);
     const h = await p;
     h.conn.closeSync();
     h.instance.closeSync();
   }
-  const file = dataDbPath(branch);
   await fs.rm(file, { force: true });
   await fs.rm(`${file}.wal`, { force: true });
-}
-
-/** DBファイル名 → 接続キャッシュのキー（コントロール or ブランチのデータ）。 */
-function keyForFile(file: string): { key: string; init?: (c: DuckDBConnection) => Promise<void> } {
-  if (file === "control.duckdb") return { key: "control" };
-  const branch = decodeURIComponent(file.slice("data-".length, -".duckdb".length));
-  return { key: `data:${branch}`, init: initData };
 }
 
 /**
@@ -218,11 +226,13 @@ function keyForFile(file: string): { key: string; init?: (c: DuckDBConnection) =
  */
 export async function exportAllDatabases(destDir: string): Promise<string[]> {
   await fs.mkdir(destDir, { recursive: true });
-  const dir = dbDir();
+  const dir = await dbDir();
   const files = (await fs.readdir(dir).catch(() => [])).filter((f) => f.endsWith(".duckdb"));
   for (const f of files) {
-    const { key, init } = keyForFile(f);
-    const h = await cached(key, path.join(dir, f), init);
+    const h = await cached(
+      path.join(dir, f),
+      f === "control.duckdb" ? undefined : initData,
+    );
     await copyDatabase(h.conn, path.join(destDir, f));
   }
   return files;

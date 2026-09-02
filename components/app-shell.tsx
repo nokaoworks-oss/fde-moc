@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Home,
+  Lightbulb,
   Database,
   Plug,
   Table2,
@@ -30,6 +31,7 @@ import { UserSwitcher } from "@/components/user-switcher";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: Home },
+  { href: "/requirements", label: "要件マップ", icon: Lightbulb },
   { href: "/sources", label: "データ取り込み", icon: Database },
   { href: "/connections", label: "データコネクション", icon: Plug },
   { href: "/datasets", label: "データセット", icon: Table2 },

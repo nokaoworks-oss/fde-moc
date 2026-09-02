@@ -23,26 +23,38 @@ const run = promisify(execFile);
  * ので一時領域ではなく永続領域に置く。
  */
 
-/** main の defs 実体（既定はプロジェクト内。本番は永続ボリュームを指す）。 */
-const MAIN_DEFS = defsRoot();
+/**
+ * main の defs 実体（既定はプロジェクト内。本番は永続ボリュームを指す）と、
+ * 作業用 git の置き場。どちらも作業空間ごとに分かれる。
+ *
+ * 起動時の定数にはできない（作業空間はリクエストごとに決まる）ので、
+ * 使うたびに解決する。
+ */
+const MAIN_DEFS = () => defsRoot();
 const GIT_ROOT = () => defsGitRoot();
-const GIT_DIR = () => path.join(GIT_ROOT(), "git");
+const GIT_DIR = async () => path.join(await GIT_ROOT(), "git");
 
-const worktreePath = (branch: string) =>
-  path.join(GIT_ROOT(), `wt-${encodeURIComponent(branch)}`);
+const worktreePath = async (branch: string) =>
+  path.join(await GIT_ROOT(), `wt-${encodeURIComponent(branch)}`);
 
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);
 
 // git は 1 プロセス 1 インデックス。並行実行するとロック衝突するので直列化する。
 const g = globalThis as unknown as {
-  __fdemocGitQueue?: Promise<unknown>;
+  __fdemocGitQueue?: Map<string, Promise<unknown>>;
   __fdemocGitReady?: Set<string>;
 };
 
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = g.__fdemocGitQueue ?? Promise.resolve();
+/**
+ * git は 1 リポジトリ 1 インデックス。直列化は **リポジトリ単位**にする
+ * （1 本にすると別の作業空間の git 操作まで順番待ちになる）。
+ */
+async function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const key = await GIT_DIR();
+  const queues = (g.__fdemocGitQueue ??= new Map<string, Promise<unknown>>());
+  const prev = queues.get(key) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  g.__fdemocGitQueue = next.catch(() => undefined);
+  queues.set(key, next.catch(() => undefined));
   return next;
 }
 
@@ -51,23 +63,25 @@ function ready(): Set<string> {
   return g.__fdemocGitReady;
 }
 
-async function git(args: string[], cwd = GIT_ROOT()): Promise<string> {
-  const { stdout } = await run("git", ["--git-dir", GIT_DIR(), ...args], {
-    cwd,
+async function git(args: string[], cwd?: string): Promise<string> {
+  const { stdout } = await run("git", ["--git-dir", await GIT_DIR(), ...args], {
+    cwd: cwd ?? (await GIT_ROOT()),
     maxBuffer: 32 * 1024 * 1024,
   });
   return stdout;
 }
 
 /** main の作業ツリー（プロジェクトの defs/）に対する git。 */
-function gitMain(args: string[]): Promise<string> {
-  return git(["--work-tree", MAIN_DEFS, "-c", "core.bare=false", ...args], MAIN_DEFS);
+async function gitMain(args: string[]): Promise<string> {
+  const main = await MAIN_DEFS();
+  return git(["--work-tree", main, "-c", "core.bare=false", ...args], main);
 }
 
 /** ブランチの作業ツリーに対する git。 */
 async function gitBranch(branch: string, args: string[]): Promise<string> {
-  const { stdout } = await run("git", ["-C", worktreePath(branch), ...args], {
-    cwd: worktreePath(branch),
+  const wt = await worktreePath(branch);
+  const { stdout } = await run("git", ["-C", wt, ...args], {
+    cwd: wt,
     maxBuffer: 32 * 1024 * 1024,
   });
   return stdout;
@@ -75,10 +89,11 @@ async function gitBranch(branch: string, args: string[]): Promise<string> {
 
 /** bare リポジトリを用意し、現在の defs/ を main の初期コミットにする。 */
 async function initRepo(): Promise<void> {
-  if (await exists(path.join(GIT_DIR(), "HEAD"))) return;
-  await fs.mkdir(GIT_ROOT(), { recursive: true });
-  await fs.mkdir(MAIN_DEFS, { recursive: true });
-  await run("git", ["init", "--bare", "-q", GIT_DIR()]);
+  const gitDir = await GIT_DIR();
+  if (await exists(path.join(gitDir, "HEAD"))) return;
+  await fs.mkdir(await GIT_ROOT(), { recursive: true });
+  await fs.mkdir(await MAIN_DEFS(), { recursive: true });
+  await run("git", ["init", "--bare", "-q", gitDir]);
   await git(["symbolic-ref", "HEAD", `refs/heads/${DEFAULT_BRANCH}`]);
   // JSON の行末を環境依存で揺らさない／コミットに必要な既定 identity
   await git(["config", "core.autocrlf", "false"]);
@@ -99,7 +114,7 @@ async function syncMain(): Promise<void> {
 
 /** ブランチの作業ツリーを用意する（消えていれば分岐元から作り直す＝自己修復）。 */
 async function initWorktree(branch: string, parent = DEFAULT_BRANCH): Promise<void> {
-  const wt = worktreePath(branch);
+  const wt = await worktreePath(branch);
   if (await exists(path.join(wt, ".git"))) return;
   await initRepo();
   await syncMain();
@@ -117,10 +132,12 @@ async function initWorktree(branch: string, parent = DEFAULT_BRANCH): Promise<vo
 
 /** その定義の読み書き先ディレクトリ。main はプロジェクト内、他はブランチの作業ツリー。 */
 export async function defsDirFor(branch: string): Promise<string> {
-  if (branch === DEFAULT_BRANCH) return MAIN_DEFS;
-  if (!ready().has(branch)) {
+  if (branch === DEFAULT_BRANCH) return MAIN_DEFS();
+  // 用意済みかどうかは作業空間ごとに覚える（別の作業空間の同名ブランチと混ぜない）
+  const key = `${await GIT_ROOT()}::${branch}`;
+  if (!ready().has(key)) {
     await serial(() => initWorktree(branch));
-    ready().add(branch);
+    ready().add(key);
   }
   return worktreePath(branch);
 }
@@ -156,7 +173,7 @@ export async function commitDefs(message: string): Promise<void> {
 /** ブランチ作成時に、分岐元の定義から作業ツリーを用意する。 */
 export async function createBranchDefs(branch: string, parent: string): Promise<void> {
   await serial(() => initWorktree(branch, parent));
-  ready().add(branch);
+  ready().add(`${await GIT_ROOT()}::${branch}`);
 }
 
 /** ブランチ側の未コミット変更を取り込む（差分・マージの前に必ず通す）。 */
@@ -252,11 +269,12 @@ export async function mergeIntoMain(
 /** ブランチ削除時に作業ツリーと git ブランチを破棄する。 */
 export async function removeBranchDefs(branch: string): Promise<void> {
   if (branch === DEFAULT_BRANCH) return;
-  ready().delete(branch);
+  ready().delete(`${await GIT_ROOT()}::${branch}`);
   await serial(async () => {
-    if (!(await exists(path.join(GIT_DIR(), "HEAD")))) return;
-    await git(["worktree", "remove", "--force", worktreePath(branch)]).catch(() => undefined);
-    await fs.rm(worktreePath(branch), { recursive: true, force: true });
+    if (!(await exists(path.join(await GIT_DIR(), "HEAD")))) return;
+    const wt = await worktreePath(branch);
+    await git(["worktree", "remove", "--force", wt]).catch(() => undefined);
+    await fs.rm(wt, { recursive: true, force: true });
     await git(["worktree", "prune"]).catch(() => undefined);
     await git(["branch", "-D", branch]).catch(() => undefined);
   });

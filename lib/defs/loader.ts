@@ -15,6 +15,7 @@ import {
   lineageViewDef,
   editLockDef,
   printSettingsDef,
+  requirementMappingDef,
   checkDef,
   type ObjectDef,
   type PipelineDef,
@@ -70,6 +71,28 @@ async function writeDef(
   await commitDefs(message);
 }
 
+/**
+ * 複数の定義ファイルを書いて **1 回だけ**コミットする。
+ * 1 度の取込で 10 個の型を作ると 10 個のコミットになり、履歴から
+ * 「この取込で何が入ったか」が読めなくなるため。
+ */
+async function writeDefs(
+  files: { sub: string; file: string; data: unknown }[],
+  message: string,
+): Promise<void> {
+  const root = await defsDir();
+  for (const f of files) {
+    const dir = path.join(root, f.sub);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, f.file),
+      JSON.stringify(f.data, null, 2) + "\n",
+      "utf8",
+    );
+  }
+  await commitDefs(message);
+}
+
 /** 定義ファイルを1つ消してコミットする（無ければ何もしない）。 */
 async function removeDef(sub: string, file: string, message: string): Promise<void> {
   try {
@@ -114,6 +137,11 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     // 未設定でも既定値で通す（帳票が出せなくなるより空欄で出るほうがよい）
     printSettings: printSettingsDef.parse(
       settings.find((x) => (x as { id?: string }).id === "print") ?? { id: "print" },
+    ),
+    requirementMapping: requirementMappingDef.parse(
+      settings.find((x) => (x as { id?: string }).id === "requirement-mapping") ?? {
+        id: "requirement-mapping",
+      },
     ),
     checks: checks.map((c) => checkDef.parse(c)),
   };
@@ -367,6 +395,19 @@ export async function writeLineageViewDef(def: unknown): Promise<LineageViewDef>
 /** リネージビュー定義を削除。 */
 export async function deleteLineageViewDef(id: string): Promise<void> {
   await removeDef("lineage", `${id}.json`, `リネージビュー ${id} を削除`);
+}
+
+/**
+ * オブジェクト型をまとめて保存する（新規・更新のどちらも）。
+ * 要件マップの取込のように、複数の型が 1 つのまとまりとして入る経路で使う。
+ */
+export async function saveObjectDefs(defs: unknown[], message: string): Promise<ObjectDef[]> {
+  const validated = defs.map((d) => objectDef.parse(d));
+  await writeDefs(
+    validated.map((d) => ({ sub: "objects", file: `${d.type}.json`, data: d })),
+    message,
+  );
+  return validated;
 }
 
 /** ノーコードで関係（リンク型）を追加: オブジェクト定義の links に追記（冪等）。 */

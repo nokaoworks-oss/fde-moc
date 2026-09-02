@@ -1,0 +1,15 @@
+{
+  "id": "requirement-mapping",
+  "objectDepth": 1,
+  "attributeDepth": 2,
+  "defaultAttributeType": "string",
+  "typeHints": [
+    { "type": "date", "contains": ["日付", "日時", "年月日", "期日", "date"] },
+    {
+      "type": "number",
+      "contains": ["金額", "単価", "数量", "件数", "合計", "残高", "率", "個数", "点数", "amount", "qty", "count"]
+    },
+    { "type": "boolean", "contains": ["有無", "フラグ", "済み", "可否"] }
+  ],
+  "issueFromUnchecked": true
+}
