@@ -22,7 +22,13 @@ RUN npm run build
 # 同梱するものを決める段。ここで落としておけば最終イメージのどのレイヤにも残らない
 # （runner で COPY したあとに rm すると、消す前のレイヤから取り出せてしまう）。
 FROM builder AS seed
-ARG WITH_SAMPLE_DEFS=true
+# 既定は false（同梱しない）。
+# 忘れたときにどちらが痛いかで決めている:
+#   true 既定で顧客配布のとき付け忘れる → 顧客が 42 件の NG を見る。こちらは気づかない
+#   false 既定で自分の環境に付け忘れる  → 開いた瞬間に空だと分かり、その場で直せる
+# 静かな失敗は残るが、うるさい失敗は直る。設定の既定は毎回この向きに倒す
+# （FDEMOC_ALLOWED_PLANS 未設定なら誰も入れない、と同じ判断）。
+ARG WITH_SAMPLE_DEFS=false
 # standalone のトレースは defs/*.json も拾う（実行時に読むため）。
 # /app/defs だけ消しても .next/standalone/defs が残り、COPY は既存を消さないので
 # あとから空をかぶせても効かない。**両方**落とす。
@@ -55,13 +61,12 @@ COPY --from=builder /app/public ./public
 # 置き場をアプリ側の既定（cwd/defs）に合わせてあるので、FDEMOC_DEFS_DIR を
 # 外した構成でもそのまま読める。以後は永続ボリューム側が正となる。
 #
-# 顧客に配るイメージでは false にすること。
+# 見本を同梱したいとき（社内のドッグフーディング環境など）だけ true にする:
+#   docker build --build-arg WITH_SAMPLE_DEFS=true -t fdemoc .
 # このリポジトリの defs/ は会計・製造の**見本**なので、そのまま配ると
 #   - 初回ログインで自分に関係のない 9 型・12 アプリが並ぶ
 #   - 参照先のデータが無いので「パイプラインの整合性」が 42 件の NG を出す
 #     （実測。「不要なら defs/pipelines/pl_xxx.json を削除してください」が 42 回並ぶ）
-# 既定を true にしてあるのは、手元・社内のドッグフーディング環境を壊さないため。
-#   docker build --build-arg WITH_SAMPLE_DEFS=false -t fdemoc .
 COPY --from=seed /app/defs ./defs
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

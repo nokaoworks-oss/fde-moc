@@ -76,6 +76,14 @@
 - 認証は要件マップ側（Supabase）に委ねる。**認証を切るフラグは作らない**。`SUPABASE_URL` と
   `SUPABASE_ANON_KEY` があれば必ず検証する（フラグがあると本番で立っていた事故が必ず起きる）。
   特権キー（service_role）はこちらに置かない。詳細は `docs/depsmind/index.md`。
+- **「入ってよいか」の判定だけは defs に置かない**（この規約の唯一の例外）。
+  defs は作業空間ごとに持ち、その作業空間の人が画面から編集できるので、
+  `allowPlans` を defs に置くと利用者が自分に権限を与えられる。
+  **入ってよいかを判定するものを、入る側が書き換えられてはいけない。**
+  よって `FDEMOC_ALLOWED_PLANS`（環境変数）に置く。defs へ「原則どおりに」移さないこと。
+- 設定の既定は「忘れたときにうるさく壊れる」側へ倒す。`FDEMOC_ALLOWED_PLANS` 未設定なら
+  誰も入れない。`WITH_SAMPLE_DEFS` 未指定なら見本を同梱しない。静かな失敗は残るが、
+  うるさい失敗は直る。
 
 ## 変更後の検証
 `npm run typecheck && npm run lint && npm test && npm run build` を通す。E2Eは「/ontology で型を新規作成→属性/リンク/アクションを追加→取込（CSV/Excel）または /vision（画像/PDF）でデータ投入→defs/rules による派生値の再算定」を確認。
