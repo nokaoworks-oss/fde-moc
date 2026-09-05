@@ -38,7 +38,7 @@ export const POST = withValidation(body, async (data) => {
 });
 
 /** 確認の取り消し（?id=ルール&objectId=対象）。 */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const url = new URL(req.url);
   const id = url.searchParams.get("id");
   const objectId = url.searchParams.get("objectId");
@@ -49,3 +49,5 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const DELETE = withRoute(deleteRoute);

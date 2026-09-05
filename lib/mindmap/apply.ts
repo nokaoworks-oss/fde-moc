@@ -100,11 +100,16 @@ export async function applyRequirementImport(
   const toWrite: ObjectDef[] = [];
 
   for (const o of input.objects) {
-    const existing = byNode.get(o.nodeId) ?? byType.get(o.type);
-    // 別の出所で同じ機械キーが既にある場合は、上書きせずに拒否する。
-    // 黙って混ぜると、無関係な 2 つの型が 1 つのファイルに同居する
-    if (existing && existing.source?.nodeId && existing.source.nodeId !== o.nodeId)
-      throw new Error(`型「${o.type}」は別の要件から作られています。機械キーを変えてください`);
+    // 更新と認めるのは「同じノードから作った型」だけ。
+    // 機械キーが一致しただけで更新に倒すと、手で作った型やパイプラインが作った型を
+    // 黙って乗っ取り、表示名と出所が書き換わる（実際に勘定科目が別物になった）。
+    // しかも下書きの画面はそれを「新しい型」と表示しているので、人は気づけない。
+    const existing = byNode.get(o.nodeId);
+    const collision = existing ? undefined : byType.get(o.type);
+    if (collision)
+      throw new Error(
+        `機械キー「${o.type}」は既に型「${collision.label}」が使っています。別のキーにしてください`,
+      );
 
     const def: ObjectDef = existing
       ? { ...existing, label: o.label, source: source(o.nodeId, o.label) }
@@ -118,9 +123,13 @@ export async function applyRequirementImport(
 
     const addedAttributes: string[] = [];
     for (const a of o.attributes) {
-      const at = def.attributes.findIndex(
-        (x) => x.source?.nodeId === a.nodeId || x.name === a.name,
-      );
+      // 属性も同じ。名前が当たっただけで更新すると、パイプラインが作った属性の
+      // 表示名と出所が要件マップ由来に付け替わる（origin と出所が食い違う）
+      const at = def.attributes.findIndex((x) => x.source?.nodeId === a.nodeId);
+      if (at < 0 && def.attributes.some((x) => x.name === a.name))
+        throw new Error(
+          `型「${def.label}」には既に属性「${a.name}」があります。別のキーにしてください`,
+        );
       const next = {
         name: a.name,
         label: a.label,
@@ -141,7 +150,11 @@ export async function applyRequirementImport(
 
     const addedLinks: string[] = [];
     for (const l of o.links) {
-      if (def.links.some((x) => x.source?.nodeId === l.relationId || x.name === l.name)) continue;
+      if (def.links.some((x) => x.source?.nodeId === l.relationId)) continue;
+      if (def.links.some((x) => x.name === l.name))
+        throw new Error(
+          `型「${def.label}」には既に関係「${l.name}」があります。別のキーにしてください`,
+        );
       def.links.push({
         name: l.name,
         label: l.label,

@@ -18,7 +18,7 @@ const postBody = z.object({
 });
 
 /** issue 作成 */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = postBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -31,7 +31,7 @@ const patchBody = z.object({
 });
 
 /** issue の open/closed 切替 */
-export async function PATCH(req: Request) {
+async function patchRoute(req: Request) {
   const parsed = patchBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -40,3 +40,6 @@ export async function PATCH(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);
+export const PATCH = withRoute(patchRoute);

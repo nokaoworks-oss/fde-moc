@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { loadRegistry } from "@/lib/defs/loader";
 import { runConnection } from "@/lib/connections/engine";
-import { errorResponse } from "@/lib/api/with-validation";
+import { errorResponse, withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** POST /api/connections/<id>/run → 保存済みコネクションの同期を実行する。 */
-export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const reg = await loadRegistry();
   const def = reg.connections.find((c) => c.id === id);
@@ -20,3 +20,5 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     return errorResponse(e);
   }
 }
+
+export const POST = withRoute(postRoute);

@@ -31,7 +31,7 @@ const mergeBody = z.object({
  * 提案をマージする。マージするのは定義だけで、データは持ち込まない
  * （ブランチには検証用・誤りのデータが入り得るため）。main 側は再ビルドで追随する。
  */
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function postRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const parsed = mergeBody.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -64,3 +64,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);

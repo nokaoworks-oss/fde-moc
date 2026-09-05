@@ -34,6 +34,9 @@ function baseRoot(): string {
   return path.join(base, "fdemoc");
 }
 
+/** 作業空間ごとの持ち物が並ぶ場所。運用が横断するとき（バックアップ等）に要る。 */
+export const tenantsRoot = () => path.join(baseRoot(), "tenants");
+
 /** テナントの持ち物の親。単体インストールは従来どおり直下に置く。 */
 export function dataRootFor(tenant: string): string {
   return tenant === LOCAL_TENANT

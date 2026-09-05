@@ -10,7 +10,7 @@ async function getRoute() {
   return NextResponse.json({ views: reg.lineageViews });
 }
 
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const body = await req.json().catch(() => ({}));
   try {
     const saved = await writeLineageViewDef(body);
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const { id } = (await req.json().catch(() => ({}))) as { id?: string };
   if (!id)
     return NextResponse.json({ error: "id required" }, { status: 400 });
@@ -32,3 +32,6 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);
+export const DELETE = withRoute(deleteRoute);

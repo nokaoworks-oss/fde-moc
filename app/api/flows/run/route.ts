@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { loadRegistry } from "@/lib/defs/loader";
 import { runFlow } from "@/lib/flows/engine";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ const body = z.object({
 });
 
 /** POST { flowId, type, id } → 業務フロー（合成部品）を順に実行。 */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -26,3 +27,5 @@ export async function POST(req: Request) {
   }
   return NextResponse.json({ ok: true, ran: result.ran });
 }
+
+export const POST = withRoute(postRoute);

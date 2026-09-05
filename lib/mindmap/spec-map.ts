@@ -24,6 +24,14 @@ export const specNodeId = {
   link: (type: string, name: string) => `l:${type}.${name}`,
 };
 
+/**
+ * こちらが書き出した図のノードか。
+ *
+ * 取込側が「この注記は人が書いた説明ではなく、機械が付けた注記だ」と判断するのに使う。
+ * ヒアリングで人が描くノード id は乱数由来（`:` を含まない）なので取り違えない。
+ */
+export const isSpecNodeId = (id: string) => /^[oal]:/.test(id);
+
 const TYPE_LABEL: Record<string, string> = {
   string: "文字",
   number: "数値",

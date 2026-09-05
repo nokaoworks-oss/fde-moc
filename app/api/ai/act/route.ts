@@ -6,6 +6,7 @@ import { availableActions, applyAction } from "@/lib/actions/engine";
 import { applyRules } from "@/lib/rules/engine";
 import { fireInstanceTriggers } from "@/lib/triggers/engine";
 import { getActionAgent } from "@/lib/ai";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ const body = z.object({
  * POST { type, id, instruction } → 自然文の指示を、その時点で実行可能なアクション部品
  * から AI が選んで実行。部品 × AI の合わせ技（特定アクションの直書きなし）。
  */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -51,3 +52,5 @@ export async function POST(req: Request) {
   const ran = actions.find((a) => a.id === decision.actionId)?.label ?? decision.actionId;
   return NextResponse.json({ ok: true, ran, fired });
 }
+
+export const POST = withRoute(postRoute);

@@ -32,7 +32,7 @@ export const POST = withValidation(postBody, async (data) => {
 });
 
 /** バックアップ削除（?id=） */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   await deleteSnapshot(id);
@@ -40,3 +40,5 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const DELETE = withRoute(deleteRoute);

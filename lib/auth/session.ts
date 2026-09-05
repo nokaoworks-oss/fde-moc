@@ -84,6 +84,22 @@ const cache = () => (g.__fdemocSessions ??= new Map());
 const CACHE_MS = 60_000;
 
 /**
+ * 発行元への問い合わせを打ち切るまで。
+ * 打ち切らないと、向こうが応答しないときに全リクエストがそこで詰まる
+ * （こちらは無事なのに、全員が待たされて落ちているように見える）。
+ */
+const FETCH_MS = 5_000;
+
+/**
+ * 期限切れを捨てる。トークンは更新のたびに変わるので、放っておくと
+ * 見たトークンの数だけ際限なく溜まる（動き続けるほど太る）。
+ */
+function sweep(): void {
+  const now = Date.now();
+  for (const [k, v] of cache()) if (v.until <= now) cache().delete(k);
+}
+
+/**
  * リクエストからアクセストークンを取り出す。
  *
  * 同じ親ドメインに置く前提なので、Supabase が発行した cookie をそのまま読む
@@ -96,10 +112,16 @@ async function tokenFromRequest(): Promise<string | null> {
   const bearer = /^Bearer\s+(.+)$/i.exec(auth);
   if (bearer) return bearer[1].trim();
 
-  const all = (await cookies()).getAll();
-  const parts = all
+  // 分割されたチャンクは **数値で**並べる。文字列順にすると
+  // ".10" が ".2" より前に来て、トークンが繋ぎ違う（10 個を超えたときだけ壊れる）
+  const chunkNo = (name: string) => {
+    const m = /\.(\d+)$/.exec(name);
+    return m ? Number(m[1]) : -1;
+  };
+  const parts = (await cookies())
+    .getAll()
     .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => chunkNo(a.name) - chunkNo(b.name))
     .map((c) => c.value);
   if (parts.length === 0) return null;
 
@@ -132,6 +154,7 @@ async function verify(token: string): Promise<AuthUser | null> {
   const res = await fetch(`${url()}/auth/v1/user`, {
     headers: { apikey: anonKey(), authorization: `Bearer ${token}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_MS),
   });
   if (!res.ok) return null;
   const body: unknown = await res.json();
@@ -153,6 +176,7 @@ async function profileOf(userId: string, token: string): Promise<Profile> {
     {
       headers: { apikey: anonKey(), authorization: `Bearer ${token}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(FETCH_MS),
     },
   );
   if (!res.ok) return {};
@@ -206,6 +230,7 @@ export async function currentSession(): Promise<Session | null> {
   };
   if (session.tenantId === "") return null;
 
+  sweep();
   cache().set(key, { until: Date.now() + CACHE_MS, session });
   return session;
 }

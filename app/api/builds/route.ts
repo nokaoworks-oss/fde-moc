@@ -24,7 +24,7 @@ const body = z.object({
 });
 
 /** ビルドを実行（対象データセットのパイプライン再計算を記録） */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -37,3 +37,5 @@ export async function POST(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);

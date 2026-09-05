@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { loadRegistry } from "@/lib/defs/loader";
 import { indexObjects } from "@/lib/ontology/schema";
 import { getVisionExtractor } from "@/lib/ai";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ const ALLOWED = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
  * 非構造化取込: 画像/PDF をアップロード → Vision で対象オブジェクトの属性を抽出。
  * 抽出するだけ（まだ確定しない）。属性定義(defs)を Vision に渡す＝schema-driven。
  */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const form = await req.formData();
   const file = form.get("file");
   const objectType = String(form.get("object") ?? "");
@@ -49,3 +50,5 @@ export async function POST(req: Request) {
     note: extraction.note,
   });
 }
+
+export const POST = withRoute(postRoute);

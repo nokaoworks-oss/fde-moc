@@ -9,7 +9,7 @@ import {
   DuplicateKeyError,
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ const MAX_ROWS = 100_000;
  *
  * 列は名前で対応づけ、追記先に無い列は捨てる。主キー重複は追記しない（冪等）。
  */
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function postRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const target = await getDatasetMeta(id);
   if (!target) return NextResponse.json({ error: "追記先が見つかりません" }, { status: 404 });
@@ -105,3 +105,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
   })(req);
 }
+
+export const POST = withRoute(postRoute);

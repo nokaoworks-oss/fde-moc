@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createObjectDef } from "@/lib/defs/loader";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 import { deleteObjectDef } from "@/lib/defs/loader";
 import { deleteObjectsOfType } from "@/lib/ontology/store";
 
@@ -40,7 +40,7 @@ export const POST = withValidation(body, async (data) => {
  * 参照が残っていれば消さずに 409 で一覧を返す ―― 参照を残したまま型を消すと、
  * パイプラインや業務アプリが存在しない型を指したまま壊れるため。
  */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
   const r = await deleteObjectDef(type);
@@ -55,3 +55,5 @@ export async function DELETE(req: Request) {
   const removed = await deleteObjectsOfType(type);
   return NextResponse.json({ ok: true, removedInstances: removed });
 }
+
+export const DELETE = withRoute(deleteRoute);

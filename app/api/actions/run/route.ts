@@ -5,6 +5,7 @@ import { applyAction } from "@/lib/actions/engine";
 import { applyRules } from "@/lib/rules/engine";
 import { getObject } from "@/lib/ontology/store";
 import { fireInstanceTriggers } from "@/lib/triggers/engine";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ const body = z.object({
 });
 
 /** POST { actionId, type, id } → アクション部品を実行し、依存ルールを再計算。 */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -34,3 +35,5 @@ export async function POST(req: Request) {
   const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, prev);
   return NextResponse.json({ ok: true, fired });
 }
+
+export const POST = withRoute(postRoute);

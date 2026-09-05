@@ -45,7 +45,21 @@ export function withValidation<T>(
   handler: (data: T, req: Request) => Promise<NextResponse>,
 ) {
   return async (req: Request) => {
-    const parsed = schema.safeParse(await req.json().catch(() => null));
+    let parsed: ReturnType<typeof schema.safeParse>;
+    try {
+      parsed = schema.safeParse(await req.json().catch(() => null));
+    } catch (e) {
+      // 検証そのものが落ちることがある。入れ子が深い JSON を渡されると
+      // Zod の再帰がスタックを使い切る（実測で深さ 2,000〜3,000 で RangeError）。
+      // 「入力が悪い」として 400 で返す ―― 500 にすると、送った側は
+      // 自分の入力が原因だと分からず、サーバの不調を疑って待ってしまう。
+      if (e instanceof RangeError)
+        return NextResponse.json(
+          { error: "入力が大きすぎるか、入れ子が深すぎます" },
+          { status: 400 },
+        );
+      throw e;
+    }
     if (!parsed.success)
       return NextResponse.json({ error: "invalid input" }, { status: 400 });
     try {

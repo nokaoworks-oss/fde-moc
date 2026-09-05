@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { parseTable, inferColumns, SUPPORTED_EXT } from "@/lib/ingest/table";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ const PREVIEW_ROWS = 200; // ビューは先頭 N 行を返す（全件数は別
  * 汎用テーブル取込のプレビュー: アップロードされた CSV/TSV/Excel/JSON を解析し、
  * 決定した構造（列名＋推定型）と行データを返す。永続化しない独立ビューア。
  */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) {
@@ -41,3 +42,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = withRoute(postRoute);

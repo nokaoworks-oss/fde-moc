@@ -15,7 +15,7 @@ async function getRoute() {
   return NextResponse.json(await readFoldersConfig());
 }
 
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const { name } = (await req.json().catch(() => ({}))) as { name?: string };
   if (!name?.trim())
     return NextResponse.json({ error: "name required" }, { status: 400 });
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
-export async function PATCH(req: Request) {
+async function patchRoute(req: Request) {
   const { defPath, folder } = (await req.json().catch(() => ({}))) as {
     defPath?: string;
     folder?: string;
@@ -34,7 +34,7 @@ export async function PATCH(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
-export async function PUT(req: Request) {
+async function putRoute(req: Request) {
   const { source, targetParent } = (await req.json().catch(() => ({}))) as {
     source?: string;
     targetParent?: string;
@@ -45,7 +45,7 @@ export async function PUT(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const { name } = (await req.json().catch(() => ({}))) as { name?: string };
   if (!name)
     return NextResponse.json({ error: "name required" }, { status: 400 });
@@ -54,3 +54,8 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);
+export const PUT = withRoute(putRoute);
+export const DELETE = withRoute(deleteRoute);
+export const PATCH = withRoute(patchRoute);

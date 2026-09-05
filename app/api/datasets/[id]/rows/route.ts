@@ -8,7 +8,7 @@ import {
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { updateRow, replaceGroup } from "@/lib/datasets/store";
-import { withValidation, errorResponse } from "@/lib/api/with-validation";
+import { withValidation, errorResponse, withRoute } from "@/lib/api/with-validation";
 
 /**
  * 締め（編集ロック）の判定はここには無い。
@@ -24,7 +24,7 @@ const postBody = z.object({
 });
 
 /** 行の手入力追加（取込元のみ）。追加後、依存する派生・オントロジーを連鎖再計算。 */
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function postRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
   if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -66,7 +66,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 }
 
 /** 行の削除（?rowid=N）。削除後、依存を連鎖再計算。 */
-export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function deleteRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
   if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -94,7 +94,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
  *                               （伝票 1 枚＝複数行の訂正。明細の増減も表せる）
  * どちらも変更前後が履歴に残る。
  */
-export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function patchRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
   if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -133,3 +133,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return errorResponse(e);
   }
 }
+
+export const POST = withRoute(postRoute);
+export const DELETE = withRoute(deleteRoute);
+export const PATCH = withRoute(patchRoute);

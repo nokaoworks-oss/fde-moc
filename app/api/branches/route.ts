@@ -53,7 +53,7 @@ export const PATCH = withValidation(patchBody, async (data) => {
 });
 
 /** ブランチ削除（?name=） */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const name = new URL(req.url).searchParams.get("name");
   if (!name) return NextResponse.json({ error: "name required" }, { status: 400 });
   const ok = await deleteBranch(name);
@@ -61,3 +61,5 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const DELETE = withRoute(deleteRoute);

@@ -27,7 +27,7 @@ async function getRoute() {
  * 取込データをスキーマ確定して登録する。元ファイル＋確定スキーマ（列名/型）を受け取り、
  * 全行を解析して物理テーブルに永続化する。プレビュー(先頭N行)ではなく全件を登録する。
  */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   const name = String(form?.get("name") ?? "").trim();
@@ -85,3 +85,5 @@ export async function POST(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);

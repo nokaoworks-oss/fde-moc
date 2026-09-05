@@ -3,7 +3,7 @@ import { z } from "zod";
 import { dashboardTile, dashboardParam, indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry, setDashboard, deleteDashboard } from "@/lib/defs/loader";
 import { getDatasetMeta } from "@/lib/datasets/store";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,9 +85,11 @@ export const PUT = withValidation(putBody, async (data) => {
 });
 
 /** 業務アプリ削除（?id=<id>） */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   await deleteDashboard(id);
   return NextResponse.json({ ok: true });
 }
+
+export const DELETE = withRoute(deleteRoute);

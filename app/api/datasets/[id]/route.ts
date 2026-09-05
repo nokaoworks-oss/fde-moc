@@ -37,7 +37,7 @@ async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
  * mode=merge は主キーで照合し一致は上書き・不一致は追加（差分マージ）。
  * その後、依存する派生データセットを連鎖再計算する。
  */
-export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
   if (!meta) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -115,7 +115,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
 }
 
 /** データセットのメタ情報を部分更新する（name / folder）。 */
-export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function patchRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => ({}))) as { folder?: string; name?: string };
   if (body.folder === undefined && body.name === undefined)
@@ -132,7 +132,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 }
 
 /** データセットを削除（派生ならパイプライン定義も削除） */
-export async function DELETE(
+async function deleteRoute(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
@@ -156,3 +156,7 @@ export async function DELETE(
 }
 
 export const GET = withRoute(getRoute);
+
+export const PUT = withRoute(putRoute);
+export const DELETE = withRoute(deleteRoute);
+export const PATCH = withRoute(patchRoute);

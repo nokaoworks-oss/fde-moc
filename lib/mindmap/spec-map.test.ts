@@ -83,3 +83,34 @@ describe("書き出した図を読み直しても二重にしない", () => {
     expect(pkg.objects.every((o) => o.existing)).toBe(false);
   });
 });
+
+describe("往復で説明を汚さない", () => {
+  const mapping = requirementMappingDef.parse({ id: "requirement-mapping" });
+
+  it("生成した図の注記（機械キー・型）は説明にしない", () => {
+    const doc = mindDoc.parse(buildSpecMap(objects, "仕様"));
+    const pkg = proposeFromMap(doc, mapping, objects);
+    // 注記は "order_date / 日付 / 必須"。これが説明として定義に戻ると、
+    // 往復のたびに機械の注記が人向けの説明を上書きする
+    expect(pkg.objects[0].attributes[0].description).toBeUndefined();
+  });
+
+  it("人が描いたマップの注記は、これまでどおり説明にする", () => {
+    const doc = mindDoc.parse({
+      root: {
+        id: "r",
+        text: "業務",
+        children: [
+          {
+            id: "o1",
+            text: "受注",
+            children: [{ id: "a1", text: "受注日", note: "電話で聞いた日", children: [] }],
+          },
+        ],
+      },
+    });
+    expect(proposeFromMap(doc, mapping).objects[0].attributes[0].description).toBe(
+      "電話で聞いた日",
+    );
+  });
+});

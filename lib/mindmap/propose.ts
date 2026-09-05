@@ -1,6 +1,6 @@
 import type { AttributeType, ObjectDef, RequirementMappingDef } from "@/lib/ontology/schema";
 import type { MindDoc, MindNode } from "./schema";
-import { specNodeId } from "./spec-map";
+import { isSpecNodeId, specNodeId } from "./spec-map";
 
 /**
  * 要件マップ → オントロジーの「下書き」を作る（純関数）。
@@ -119,15 +119,24 @@ function walk(root: MindNode): Walked[] {
   return out;
 }
 
-/** そのノード以下の文章を説明としてまとめる（属性より深い階層の使い道）。 */
+/**
+ * そのノード以下の文章を説明としてまとめる（属性より深い階層の使い道）。
+ *
+ * こちらが書き出した仕様マップの注記は取らない。あれは機械キーと型を人に見せるための
+ * 注記であって、人が書いた説明ではない。取ると往復のたびに
+ * 「order_date / 日付 / 必須」が説明として定義に書き戻される。
+ */
 function descriptionOf(node: MindNode): string | undefined {
+  const noteOf = (n: MindNode) => (isSpecNodeId(n.id) ? undefined : n.note);
   const parts: string[] = [];
-  if (node.note) parts.push(clean(node.note));
+  const own = noteOf(node);
+  if (own) parts.push(clean(own));
   const rec = (n: MindNode) => {
     for (const c of n.children) {
       const t = clean(c.text);
       if (t) parts.push(t);
-      if (c.note) parts.push(clean(c.note));
+      const cn = noteOf(c);
+      if (cn) parts.push(clean(cn));
       rec(c);
     }
   };

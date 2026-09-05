@@ -20,7 +20,7 @@ async function getRoute(req: Request) {
  * 単一属性を更新し、defs のルールを再適用（依存する派生属性が自動追従する）。
  * 特定の業務型をコードで分岐しない（汎用）。
  */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const { type, id, key, value } = await req.json();
   if (!type || !id || !key) {
     return NextResponse.json({ error: "type,id,key required" }, { status: 400 });
@@ -40,3 +40,5 @@ export async function POST(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);

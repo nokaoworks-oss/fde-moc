@@ -3,12 +3,13 @@ import { recomputeDataset } from "@/lib/datasets/transform";
 import { loadRegistry } from "@/lib/defs/loader";
 import { fireDatasetUpdated, type TriggerFireResult } from "@/lib/triggers/engine";
 import { sendOnDatasetUpdated, type ConnectionSendResult } from "@/lib/connections/engine";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** データセットを再計算し、依存する派生データセットも連鎖的に再計算する。 */
-export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
     const recomputed = await recomputeDataset(id);
@@ -29,3 +30,5 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     );
   }
 }
+
+export const POST = withRoute(postRoute);

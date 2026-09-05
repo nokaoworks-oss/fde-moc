@@ -19,7 +19,7 @@ const postBody = z.object({
 });
 
 /** 提案作成（branch→main のマージ提案） */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const parsed = postBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
@@ -35,3 +35,5 @@ export async function POST(req: Request) {
 // マージは POST /api/branches/proposals/<id>（不可逆。open へは戻せない）。
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);

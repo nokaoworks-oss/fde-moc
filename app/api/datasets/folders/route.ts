@@ -11,7 +11,7 @@ async function getRoute() {
 }
 
 /** POST { path } → フォルダを作成（祖先も作成）。 */
-export async function POST(req: Request) {
+async function postRoute(req: Request) {
   const { path } = (await req.json().catch(() => ({}))) as { path?: string };
   if (!path || !path.trim())
     return NextResponse.json({ error: "path required" }, { status: 400 });
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 }
 
 /** DELETE ?path= → 空フォルダを削除。 */
-export async function DELETE(req: Request) {
+async function deleteRoute(req: Request) {
   const path = new URL(req.url).searchParams.get("path");
   if (!path) return NextResponse.json({ error: "path required" }, { status: 400 });
   const r = await deleteFolder(path);
@@ -29,3 +29,6 @@ export async function DELETE(req: Request) {
 }
 
 export const GET = withRoute(getRoute);
+
+export const POST = withRoute(postRoute);
+export const DELETE = withRoute(deleteRoute);

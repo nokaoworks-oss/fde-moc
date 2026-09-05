@@ -23,8 +23,20 @@ export async function register(): Promise<void> {
       console.error("[defs] 初回配置に失敗:", e);
     });
 
+  // バックアップは **全ての作業空間**について取る。
+  // ここはリクエストの外なので、何もしないと「今の作業空間＝単体インストール」だけを
+  // 見て、契約している会社のデータを 1 件も取らない。取れていないことに気づくのは
+  // 失って復旧しようとした瞬間になる。
   const { snapshotOnStartup } = await import("@/lib/storage/snapshot");
-  await snapshotOnStartup().catch((e) => {
-    console.error("[backup] 起動時バックアップに失敗:", e);
-  });
+  const { runWithTenant } = await import("@/lib/tenants/context");
+  const { LOCAL_TENANT } = await import("@/lib/tenants/id");
+  const { knownTenants } = await import("@/lib/tenants/known");
+
+  for (const tenant of [LOCAL_TENANT, ...(await knownTenants())]) {
+    await runWithTenant(tenant, () => snapshotOnStartup()).catch((e) => {
+      // 1 つ失敗しても残りは取る。ここで止めると、先頭の作業空間の不調で
+      // 全社のバックアップが止まる
+      console.error(`[backup] 起動時バックアップに失敗 (${tenant}):`, e);
+    });
+  }
 }
