@@ -40,6 +40,7 @@ export default async function RootLayout({
         message="要件マップと同じアカウントで入ります。ログインしてから、もう一度開いてください。"
         actionLabel="ログインへ"
         actionHref={`${site}/login`}
+        withReturn
       />
     ) : access.kind === "plan" ? (
       <AccessGate

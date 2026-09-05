@@ -38,8 +38,10 @@ COPY --from=builder /app/.next/static ./.next/static
 # （libduckdb.so）を取りこぼす。プラットフォーム別パッケージごと丸ごと入れる。
 COPY --from=deps /app/node_modules/@duckdb ./node_modules/@duckdb
 COPY --from=builder /app/public ./public
-# 初回起動時に /data/defs へ複製する種。以後は永続ボリューム側が正となる。
-COPY --from=builder /app/defs ./defs.seed
+# 初回起動時に /data/defs へ複製する種（複製の判断は lib/storage/seed.ts）。
+# 置き場をアプリ側の既定（cwd/defs）に合わせてあるので、FDEMOC_DEFS_DIR を
+# 外した構成でもそのまま読める。以後は永続ボリューム側が正となる。
+COPY --from=builder /app/defs ./defs
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
