@@ -83,12 +83,46 @@ export function safeNextPath(next: string | null | undefined): string {
 }
 ```
 
-### 呼び出し側で 1 つだけ注意
+### 呼び出し側も直す（3 か所・必須）
 
-`app/login/page.tsx` は戻り値を内部パスとして扱っている可能性がある。
-絶対 URL が返るようになるので、遷移が `router.push` なら
-`window.location.assign` に変える必要があるか確認すること
-（`router.push` は外部 URL を扱えない）。
+`safeNextPath` は絶対 URL を返しうるようになる。今の呼び出し側は
+**すべて内部パス前提**なので、そのままだと壊れる。実際のコードを見て確認した 3 か所。
+
+#### 1〜2. `app/auth/callback/route.ts`（49 行目・57 行目）
+
+```ts
+return NextResponse.redirect(`${origin}${next}`);
+```
+
+`next` が絶対 URL になると
+`https://depsmind.apphttps://workspace.depsmind.app/...` という壊れた URL になる。
+内部パスのときだけ origin を足す:
+
+```ts
+// next は内部パス（"/dashboard"）か、許可済みの絶対 URL のどちらか。
+// 絶対 URL に origin を足すと連結された壊れた URL になる。
+const dest = next.startsWith("/") ? `${origin}${next}` : next;
+return NextResponse.redirect(dest);
+```
+
+2 か所とも同じように直す（`dest` を GET の先頭あたりで 1 回作って両方で使うのが簡単）。
+
+#### 3. `app/login/page.tsx`（77 行目）
+
+```ts
+router.push(next);
+```
+
+`router.push` は Next のルーター内の遷移なので**外部 URL を扱えない**。
+
+```ts
+// 別ホスト（ワークスペース）へ戻す場合はルーターでは遷移できない
+if (next.startsWith("/")) router.push(next);
+else window.location.assign(next);
+```
+
+なお同ファイルの 62・98・120 行目は `encodeURIComponent(next)` でクエリに載せているだけなので、
+絶対 URL でもそのまま動く（変更不要）。
 
 ## 環境変数
 
@@ -112,3 +146,5 @@ export function safeNextPath(next: string | null | undefined): string {
 - `?next=https://evil-depsmind.app` → `/dashboard` に落ちる（部分一致で通らないこと）
 - `?next=http://workspace.depsmind.app` → `/dashboard` に落ちる（https でない）
 - `?next=https://workspace.depsmind.app/requirements` → 通る
+- 上を通したあと、**実際にログインして**そのホストに着くこと
+  （`https://depsmind.apphttps://...` のような連結になっていないこと）
