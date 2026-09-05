@@ -8,6 +8,7 @@ import { referencedIds } from "@/lib/datasets/transform";
 import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
 import { materializeStatuses } from "@/lib/datasets/materialize";
 import { runChecks as runDataChecks } from "@/lib/checks/engine";
+import { isAccessError } from "@/lib/auth/session";
 
 /**
  * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
@@ -279,6 +280,9 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
       detail: `objects ${reg.objects.length} / pipelines ${reg.pipelines.length} / rules ${reg.rules.length} / actions ${reg.actions.length} / flows ${reg.flows.length} / triggers ${reg.triggers.length} / connections ${reg.connections.length} / contours ${reg.contours.length} / documents ${reg.documents.length}`,
     });
   } catch (e) {
+    // 認可で止まったものは検証の失敗ではない。ここで NG として報告すると
+    // 「定義が壊れている」と読まれ、直す先を探して時間を失う
+    if (isAccessError(e)) throw e;
     results.push({
       name: "定義の検証（スキーマ）",
       ok: false,

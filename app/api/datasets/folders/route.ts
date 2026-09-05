@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { listFolders, createFolder, deleteFolder } from "@/lib/datasets/store";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** GET → 保持しているフォルダ一覧（空フォルダを含む）。 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ folders: await listFolders() });
 }
 
@@ -26,3 +27,5 @@ export async function DELETE(req: Request) {
   if (!r.ok) return NextResponse.json({ error: r.reason }, { status: 400 });
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);

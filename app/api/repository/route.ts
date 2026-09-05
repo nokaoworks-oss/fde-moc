@@ -3,6 +3,7 @@ import { readFoldersConfig } from "@/lib/repository/folders";
 import { loadRegistry } from "@/lib/defs/loader";
 import { listDatasets } from "@/lib/datasets/store";
 import { countByType } from "@/lib/ontology/store";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export type RepoItem = {
   meta?: string;
 };
 
-export async function GET() {
+async function getRoute() {
   const [reg, datasets, counts, foldersConfig] = await Promise.all([
     loadRegistry(),
     listDatasets(),
@@ -102,3 +103,5 @@ export async function GET() {
 
   return NextResponse.json({ items, foldersConfig });
 }
+
+export const GET = withRoute(getRoute);

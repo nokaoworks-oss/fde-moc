@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { listBuilds } from "@/lib/builds/store";
 import { runBuild } from "@/lib/builds/run";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ function currentBranch(req: Request): string {
 }
 
 /** ビルド一覧 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ builds: await listBuilds() });
 }
 
@@ -34,3 +35,5 @@ export async function POST(req: Request) {
   });
   return NextResponse.json({ ok: true, build });
 }
+
+export const GET = withRoute(getRoute);

@@ -8,7 +8,7 @@ import {
   setFolder,
   renameDataset,
 } from "@/lib/datasets/store";
-import { errorResponse } from "@/lib/api/with-validation";
+import { errorResponse, withRoute } from "@/lib/api/with-validation";
 import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
 import {
   matchColumns,
@@ -23,7 +23,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** データセットのメタ＋行を返す（?limit= で件数指定。既定200・上限10万）。 */
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const raw = Number(new URL(req.url).searchParams.get("limit"));
   const limit = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 100_000) : 200;
@@ -154,3 +154,5 @@ export async function DELETE(
   }
   return NextResponse.json({ ok }, { status: ok ? 200 : 404 });
 }
+
+export const GET = withRoute(getRoute);

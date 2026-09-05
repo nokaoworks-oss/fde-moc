@@ -3,12 +3,13 @@ import { getObjects, upsertObject, getObject } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { applyRules } from "@/lib/rules/engine";
 import { fireInstanceTriggers } from "@/lib/triggers/engine";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** GET /api/objects?type=<type> → そのtypeの全オブジェクト */
-export async function GET(req: Request) {
+async function getRoute(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
   return NextResponse.json({ objects: await getObjects(type) });
@@ -37,3 +38,5 @@ export async function POST(req: Request) {
   const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, prev);
   return NextResponse.json({ ok: true, recomputed, fired });
 }
+
+export const GET = withRoute(getRoute);

@@ -6,14 +6,14 @@ import {
   setBranchStatus,
   deleteBranch,
 } from "@/lib/branches/store";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 import { isValidBranchName } from "@/lib/branches/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** ブランチ一覧 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ branches: await listBranches() });
 }
 
@@ -59,3 +59,5 @@ export async function DELETE(req: Request) {
   const ok = await deleteBranch(name);
   return NextResponse.json({ ok }, { status: ok ? 200 : 400 });
 }
+
+export const GET = withRoute(getRoute);

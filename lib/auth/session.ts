@@ -28,18 +28,33 @@ export type Session = {
   tenantId: string;
 };
 
-export class NotAuthenticatedError extends Error {
+/**
+ * 認可で止まったことを表す共通の親。
+ *
+ * 呼び出し側には「握りつぶしてよい失敗」と「握りつぶしてはいけない失敗」がある。
+ * 定義が読めないのは前者（検証の NG として報告してよい）、入る資格が無いのは後者。
+ * 後者を NG として報告すると「定義が壊れている」と読まれ、原因を探す先を誤らせる。
+ * 親を 1 つにしてあるので、catch 側は `isAccessError` 1 つで見分けられる。
+ */
+export abstract class AccessError extends Error {}
+
+export class NotAuthenticatedError extends AccessError {
   constructor(message = "ログインが必要です") {
     super(message);
     this.name = "NotAuthenticatedError";
   }
 }
 
-export class NotEntitledError extends Error {
+export class NotEntitledError extends AccessError {
   constructor(message: string) {
     super(message);
     this.name = "NotEntitledError";
   }
+}
+
+/** 認可で止まったものか。catch の先頭で投げ直す判断に使う。 */
+export function isAccessError(e: unknown): e is AccessError {
+  return e instanceof AccessError;
 }
 
 const url = () => process.env.SUPABASE_URL?.replace(/\/+$/, "") ?? "";

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadRegistry } from "@/lib/defs/loader";
 import { getObject } from "@/lib/ontology/store";
 import { ack, acksFor, unack } from "@/lib/checks/acks";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ const body = z.object({
 });
 
 /** 指定ルールの確認済み一覧（?id=）。 */
-export async function GET(req: Request) {
+async function getRoute(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   return NextResponse.json({ acks: [...(await acksFor(id)).values()] });
@@ -47,3 +47,5 @@ export async function DELETE(req: Request) {
   await unack(id, objectId);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);

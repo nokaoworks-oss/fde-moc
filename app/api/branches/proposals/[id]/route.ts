@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getProposal, setProposalStatus, setBranchStatus } from "@/lib/branches/store";
 import { diffAgainstMain, conflictsWithMain, mergeIntoMain } from "@/lib/branches/git";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
  * 提案の中身: 「何が変わるのか」（定義ファイルの差分）と「そのままマージできるか」（衝突）。
  * 差分を見ずにマージさせないための画面用データ。
  */
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function getRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const proposal = await getProposal(id);
   if (!proposal) return NextResponse.json({ error: "不明な提案です" }, { status: 404 });
@@ -61,3 +62,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   await setBranchStatus(proposal.branch, "inactive");
   return NextResponse.json({ ok: true, merged: changes.length });
 }
+
+export const GET = withRoute(getRoute);

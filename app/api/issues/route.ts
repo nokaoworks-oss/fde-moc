@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { listIssues, createIssue, setIssueStatus } from "@/lib/issues/store";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** issue 一覧（open 先頭・新しい順） */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ issues: await listIssues() });
 }
 
@@ -37,3 +38,5 @@ export async function PATCH(req: Request) {
   await setIssueStatus(parsed.data.id, parsed.data.status);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);

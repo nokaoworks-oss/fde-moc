@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { loadRegistry, writeLineageViewDef, deleteLineageViewDef } from "@/lib/defs/loader";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function getRoute() {
   const reg = await loadRegistry();
   return NextResponse.json({ views: reg.lineageViews });
 }
@@ -29,3 +30,5 @@ export async function DELETE(req: Request) {
   await deleteLineageViewDef(id);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);

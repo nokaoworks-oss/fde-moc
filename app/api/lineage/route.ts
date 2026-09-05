@@ -3,6 +3,7 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { listDatasets } from "@/lib/datasets/store";
 import { referencedIds } from "@/lib/datasets/transform";
 import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export type LineageNode = {
 };
 export type LineageEdge = { id: string; from: string; to: string; label?: string };
 
-export async function GET() {
+async function getRoute() {
   const [reg, datasets] = await Promise.all([loadRegistry(), listDatasets()]);
 
   const nodes: LineageNode[] = [];
@@ -129,3 +130,5 @@ export async function GET() {
 
   return NextResponse.json({ nodes, edges });
 }
+
+export const GET = withRoute(getRoute);

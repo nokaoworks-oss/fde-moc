@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { search } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { indexObjects } from "@/lib/ontology/schema";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** GET /api/search?q= → 全オブジェクト横断検索（属性JSONの部分一致） */
-export async function GET(req: Request) {
+async function getRoute(req: Request) {
   const q = new URL(req.url).searchParams.get("q")?.trim();
   if (!q) return NextResponse.json({ results: [] });
   const hits = await search(q);
@@ -21,3 +22,5 @@ export async function GET(req: Request) {
   });
   return NextResponse.json({ results });
 }
+
+export const GET = withRoute(getRoute);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 import {
   listSnapshots,
   createSnapshot,
@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** バックアップ一覧（保存場所も返す＝どこを別ドライブに退避すればよいか分かるように） */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ snapshots: await listSnapshots(), dataRoot: await dataRoot() });
 }
 
@@ -38,3 +38,5 @@ export async function DELETE(req: Request) {
   await deleteSnapshot(id);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);

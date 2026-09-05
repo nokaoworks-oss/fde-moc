@@ -4,6 +4,7 @@ import { docToCsv } from "@/lib/export/csv";
 import { docToMarkdown } from "@/lib/export/markdown";
 import { docToXlsx } from "@/lib/export/xlsx";
 import type { ExportDoc } from "@/lib/export/types";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
  * 業務固有の分岐は持たない。会計データ一式を Excel 1 ブックで渡す、
  * 月次の数字を Markdown で Git に残す、といった使い方が同じ経路でできる。
  */
-export async function GET(req: Request) {
+async function getRoute(req: Request) {
   const q = new URL(req.url).searchParams;
   const format = (q.get("format") ?? "csv").toLowerCase();
 
@@ -66,3 +67,5 @@ export async function GET(req: Request) {
     },
   });
 }
+
+export const GET = withRoute(getRoute);

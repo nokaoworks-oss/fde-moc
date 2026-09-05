@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { listProposals, createProposal } from "@/lib/branches/store";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 提案一覧 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ proposals: await listProposals() });
 }
 
@@ -32,3 +33,5 @@ export async function POST(req: Request) {
 }
 
 // マージは POST /api/branches/proposals/<id>（不可逆。open へは戻せない）。
+
+export const GET = withRoute(getRoute);

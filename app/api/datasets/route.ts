@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
 import { attributeType } from "@/lib/ontology/schema";
 import { registerDataset, listDatasets, DuplicateKeyError } from "@/lib/datasets/store";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ const columnsSchema = z
   .min(1);
 
 /** 登録済みデータセットの一覧 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ datasets: await listDatasets() });
 }
 
@@ -82,3 +83,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const GET = withRoute(getRoute);

@@ -3,6 +3,7 @@ import { Upload, Boxes, LayoutDashboard, ShieldCheck, ArrowRight, Check } from "
 import { listDatasets } from "@/lib/datasets/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { countByType } from "@/lib/ontology/store";
+import { isAccessError } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,10 +32,19 @@ type Step = {
 };
 
 export default async function Home() {
+  // まっさらな環境（DB も定義も無い）でも案内を出したいので失敗は空に倒す。
+  // ただし「入る資格が無い」は空に倒さない ―― 空にすると「まだ何もありません」と
+  // 表示され、見せてもらえないことと何も無いことの区別がつかなくなる。
+  const orEmpty = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
+    p.catch((e) => {
+      if (isAccessError(e)) throw e;
+      return fallback;
+    });
+
   const [datasets, reg, counts] = await Promise.all([
-    listDatasets().catch(() => []),
-    loadRegistry().catch(() => null),
-    countByType().catch(() => ({}) as Record<string, number>),
+    orEmpty(listDatasets(), []),
+    orEmpty(loadRegistry(), null),
+    orEmpty(countByType(), {} as Record<string, number>),
   ]);
 
   const sources = datasets.filter((d) => d.pipelineId === undefined);

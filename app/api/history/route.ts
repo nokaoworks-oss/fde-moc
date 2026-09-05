@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { listChanges } from "@/lib/datasets/history";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 変更履歴（?dataset= / ?key= / ?limit= で絞り込み）。 */
-export async function GET(req: Request) {
+async function getRoute(req: Request) {
   const q = new URL(req.url).searchParams;
   const changes = await listChanges({
     datasetId: q.get("dataset") ?? undefined,
@@ -14,3 +15,5 @@ export async function GET(req: Request) {
   });
   return NextResponse.json({ changes });
 }
+
+export const GET = withRoute(getRoute);

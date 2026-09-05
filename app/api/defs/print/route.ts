@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { withValidation } from "@/lib/api/with-validation";
+import { withValidation, withRoute } from "@/lib/api/with-validation";
 import { loadRegistry, setPrintSettings } from "@/lib/defs/loader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 帳票の共通見出し（発行元・注記）。 */
-export async function GET() {
+async function getRoute() {
   return NextResponse.json({ settings: (await loadRegistry()).printSettings });
 }
 
@@ -18,3 +18,5 @@ export const POST = withValidation(
     return NextResponse.json({ ok: true });
   },
 );
+
+export const GET = withRoute(getRoute);

@@ -10,13 +10,23 @@ import { NotAuthenticatedError, NotEntitledError } from "@/lib/auth/session";
  * ので 409（衝突）で返す。判定はストア側の 1 か所で行い、ここはそれを HTTP に
  * 写すだけ ―― ルートごとに条件を書くと、経路が増えたときに付け忘れる。
  */
-export function errorResponse(e: unknown): NextResponse {
-  // 認可で止まったものは 4xx を分ける。画面は「ログインして」と「プランを上げて」を
-  // 別の案内にする必要があり、どちらも 422 で返すと区別できない。
+/**
+ * 認可で止まったものを HTTP に写す。該当しなければ null。
+ *
+ * 401 と 403 を分けるのは、画面が「ログインして」と「プランを上げて」を別の案内に
+ * する必要があるため。ひとまとめにすると、料金を払えば解決する人がログインを試し続ける。
+ */
+function authResponse(e: unknown): NextResponse | null {
   if (e instanceof NotAuthenticatedError)
     return NextResponse.json({ error: e.message, login: true }, { status: 401 });
   if (e instanceof NotEntitledError)
     return NextResponse.json({ error: e.message, plan: true }, { status: 403 });
+  return null;
+}
+
+export function errorResponse(e: unknown): NextResponse {
+  const auth = authResponse(e);
+  if (auth) return auth;
   if (e instanceof EditLockedError)
     return NextResponse.json({ error: e.message, locked: true }, { status: 409 });
   if (e instanceof DuplicateKeyError)
@@ -42,6 +52,31 @@ export function withValidation<T>(
       return await handler(parsed.data, req);
     } catch (e) {
       return errorResponse(e);
+    }
+  };
+}
+
+/**
+ * 入力を取らない経路（GET など）を包む。
+ *
+ * 認可の関門はデータの置き場所を決める瞬間（lib/tenants/context.ts）にあり、
+ * そこから例外が飛ぶ。**包まないと Next がそれを 500 にする** ―― データは漏れないが、
+ * 画面は「サーバが壊れた」と「ログインが切れた」を区別できず、案内が出せない。
+ *
+ * 認可以外は 500 のまま返す。errorResponse の既定（422＝入力が悪い）に倒さないのは、
+ * ここには入力が無いため。入力が無いのに「入力が悪い」と言うと、原因を探す先を誤らせる。
+ */
+export function withRoute<A extends unknown[]>(
+  handler: (...args: A) => Promise<NextResponse>,
+): (...args: A) => Promise<NextResponse> {
+  return async (...args: A) => {
+    try {
+      return await handler(...args);
+    } catch (e) {
+      const auth = authResponse(e);
+      if (auth) return auth;
+      console.error("[route]", e);
+      return NextResponse.json({ error: "処理に失敗しました" }, { status: 500 });
     }
   };
 }

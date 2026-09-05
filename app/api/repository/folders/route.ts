@@ -6,11 +6,12 @@ import {
   moveFolder,
   assignDefToFolder,
 } from "@/lib/repository/folders";
+import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function getRoute() {
   return NextResponse.json(await readFoldersConfig());
 }
 
@@ -51,3 +52,5 @@ export async function DELETE(req: Request) {
   await deleteFolder(name);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withRoute(getRoute);
