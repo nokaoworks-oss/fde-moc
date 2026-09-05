@@ -14,7 +14,11 @@ const ALLOWED = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
  * 抽出するだけ（まだ確定しない）。属性定義(defs)を Vision に渡す＝schema-driven。
  */
 async function postRoute(req: Request) {
-  const form = await req.formData();
+  // 送られてきたものが multipart でないと formData() は投げる。
+  // 兄弟の取込ルートと同じく受け止めて 400 にする（500 だと送った側は
+  // 自分の送り方が原因だと分からない）
+  const form = await req.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "file required" }, { status: 400 });
   const file = form.get("file");
   const objectType = String(form.get("object") ?? "");
   if (!(file instanceof File))

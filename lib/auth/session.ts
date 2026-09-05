@@ -236,6 +236,28 @@ export async function currentSession(): Promise<Session | null> {
 }
 
 /**
+ * 発行元が発行した認証 cookie を、そのままの形で取り出す。
+ *
+ * 要件マップ側の API は `createServerClient`（cookie を読む形）で本人確認しており、
+ * **Authorization ヘッダを見ない**。こちらからサーバ間で呼ぶときは、
+ * 受け取った cookie をそのまま渡す必要がある。
+ * 渡すのは認証 cookie だけに絞る（他の cookie を外へ出す理由が無い）。
+ */
+export async function currentAuthCookieHeader(): Promise<string | null> {
+  if (!isAuthConfigured()) return null;
+  try {
+    const { cookies } = await import("next/headers");
+    const pairs = (await cookies())
+      .getAll()
+      .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
+      .map((c) => `${c.name}=${c.value}`);
+    return pairs.length ? pairs.join("; ") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 本人のアクセストークン。要件マップ側へ本人として問い合わせるためだけに使う。
  *
  * 呼び出し側を増やさないこと。トークンは本人そのものなので、渡した先が増えるほど

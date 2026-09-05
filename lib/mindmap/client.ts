@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { currentAccessToken } from "@/lib/auth/session";
+import { currentAccessToken, currentAuthCookieHeader } from "@/lib/auth/session";
 import { mindMap, type MindMap } from "./schema";
 
 /**
@@ -10,8 +10,12 @@ import { mindMap, type MindMap } from "./schema";
  * id が変われば「同じノードから来た型」を突き合わせられず、読み直すたびに
  * 同じ型が二重に生える。API 越しなら id は保存されたそのものなので鍵にできる。
  *
- * 呼ぶのは本人のトークンで。特権キーはこちらに置かない
+ * 呼ぶのは本人の資格情報で。特権キーはこちらに置かない
  * ―― 置けば、この基盤が破られたときに全利用者のマップが読める。
+ *
+ * 渡し方は **cookie**。向こうの API は cookie を読む作りで、Authorization ヘッダを
+ * 見ない（lib/api/auth.ts の requireUser → createServerClient）。ヘッダだけ送ると
+ * 全部 401 になる。ヘッダも併せて送るのは、向こうが将来対応したときのため。
  */
 
 const site = () => process.env.DEPSMIND_SITE_URL?.replace(/\/+$/, "") ?? "";
@@ -30,13 +34,15 @@ export class MindmapError extends Error {
 async function call(path: string, init?: RequestInit): Promise<unknown> {
   if (!isMindmapConfigured())
     throw new MindmapError("要件マップの接続先が設定されていません（DEPSMIND_SITE_URL）");
-  const token = await currentAccessToken();
-  if (!token) throw new MindmapError("要件マップに接続できるログイン情報がありません");
+  const [token, cookie] = await Promise.all([currentAccessToken(), currentAuthCookieHeader()]);
+  if (!token && !cookie)
+    throw new MindmapError("要件マップに接続できるログイン情報がありません");
   const res = await fetch(`${site()}${path}`, {
     ...init,
     headers: {
       ...(init?.headers ?? {}),
-      authorization: `Bearer ${token}`,
+      ...(cookie ? { cookie } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       "content-type": "application/json",
     },
     cache: "no-store",

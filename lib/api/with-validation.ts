@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { DuplicateKeyError, EditLockedError, StaleWriteError } from "@/lib/datasets/store";
-import { NotAuthenticatedError, NotEntitledError } from "@/lib/auth/session";
+import { NotAuthenticatedError, NotEntitledError, isAuthConfigured, requireSession } from "@/lib/auth/session";
 
 /**
  * 書き込みが業務ルールで止まったときの応答。
@@ -40,11 +40,36 @@ export function errorResponse(e: unknown): NextResponse {
   );
 }
 
+/**
+ * 入口で 1 回だけ「入ってよい人か」を確かめる。
+ *
+ * 認可の関門はデータの置き場所を決める瞬間（lib/tenants/context.ts）にもあるが、
+ * **例外は途中の catch に飲まれる**。実際、定義を読む処理は
+ * `try { await defsDir() ... } catch { 空を返す }` の形が多く、
+ * 未ログインなのに 200 と「空」や「ok」を返す経路が残っていた
+ * （削除 API が未ログインで ok を返していた）。
+ *
+ * 例外が届くことに頼らず、ハンドラを呼ぶ前に確かめる。奥の関門は残す（二重の守り）。
+ * 入力検証より **先**に置くのも意図的 ―― 後に置くと、未ログインの相手に
+ * 「その項目は配列であるべき」といった検証スキーマを教えてしまう。
+ */
+async function denyIfNotAllowed(): Promise<NextResponse | null> {
+  if (!isAuthConfigured()) return null;
+  try {
+    await requireSession();
+    return null;
+  } catch (e) {
+    return authResponse(e) ?? errorResponse(e);
+  }
+}
+
 export function withValidation<T>(
   schema: z.ZodType<T>,
   handler: (data: T, req: Request) => Promise<NextResponse>,
 ) {
   return async (req: Request) => {
+    const denied = await denyIfNotAllowed();
+    if (denied) return denied;
     let parsed: ReturnType<typeof schema.safeParse>;
     try {
       parsed = schema.safeParse(await req.json().catch(() => null));
@@ -84,6 +109,8 @@ export function withRoute<A extends unknown[]>(
   handler: (...args: A) => Promise<NextResponse>,
 ): (...args: A) => Promise<NextResponse> {
   return async (...args: A) => {
+    const denied = await denyIfNotAllowed();
+    if (denied) return denied;
     try {
       return await handler(...args);
     } catch (e) {
