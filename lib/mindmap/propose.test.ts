@@ -164,6 +164,14 @@ describe("読み直しても二重にしない", () => {
     expect(again.objects.map((o) => o.type)).toEqual(applied.map((o) => o.type));
   });
 
+  it("既にある属性は、定義に入っている機械キーをそのまま見せる", () => {
+    // 作り直すと、画面が「既存」と言いながら実在しないキーを出す
+    // （実際は received_on なのに attr_na1 と並ぶ）。型は使い回しているので属性も揃える。
+    const again = proposeFromMap(doc, mapping, applied);
+    const shown = again.objects[0].attributes.map((a) => a.name);
+    expect(shown).toEqual(applied[0].attributes.map((a) => a.name));
+  });
+
   it("表示名を書き換えても、同じ型として突き合わせる（名前を鍵にしない）", () => {
     const renamed = mindDoc.parse({
       ...doc,
@@ -226,5 +234,58 @@ describe("機械キーの下書き", () => {
     });
     const attrs = proposeFromMap(d, mapping).objects[0].attributes;
     expect(new Set(attrs.map((a) => a.name)).size).toBe(2);
+  });
+});
+
+describe("図から消えたものを挙げる（消さない）", () => {
+  const first = proposeFromMap(doc, mapping);
+  const applied: ObjectDef[] = first.objects.map((o) => ({
+    type: o.type,
+    label: o.label,
+    attributes: o.attributes.map((a) => ({
+      name: a.name,
+      label: a.label,
+      type: a.type,
+      origin: "requirement" as const,
+      source: { system: "depsmind", documentId: "m1", nodeId: a.nodeId },
+    })),
+    links: [],
+    source: { system: "depsmind", documentId: "m1", nodeId: o.nodeId },
+  }));
+
+  it("図から消えた属性を理由付きで挙げる（定義には残す）", () => {
+    // 「担当者」を消したマップを読み直す
+    const trimmed = mindDoc.parse({
+      ...doc,
+      root: {
+        ...doc.root,
+        children: [
+          { ...doc.root.children[0], children: doc.root.children[0].children.slice(0, 2) },
+          doc.root.children[1],
+        ],
+      },
+    });
+    const pkg = proposeFromMap(trimmed, mapping, applied);
+    expect(pkg.orphans.map((o) => o.label)).toEqual(["担当者"]);
+    // 挙げるだけ。提案には出さない（＝消さない）
+    expect(pkg.objects[0].attributes.some((a) => a.label === "担当者")).toBe(false);
+  });
+
+  it("図に揃っていれば何も挙げない", () => {
+    expect(proposeFromMap(doc, mapping, applied).orphans).toEqual([]);
+  });
+
+  it("別のマップで作った型の属性は挙げない（無関係な指摘で埋めない）", () => {
+    const other: ObjectDef[] = [
+      {
+        type: "unrelated",
+        label: "手で作った型",
+        attributes: [
+          { name: "x", label: "X", type: "string" as const, origin: "manual" as const },
+        ],
+        links: [],
+      },
+    ];
+    expect(proposeFromMap(doc, mapping, [...applied, ...other]).orphans).toEqual([]);
   });
 });

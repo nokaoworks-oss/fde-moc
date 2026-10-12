@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { attributeType, defSource, type ObjectDef } from "@/lib/ontology/schema";
-import { loadRegistry, saveObjectDefs } from "@/lib/defs/loader";
+import { loadRegistry, saveObjectDefs, writePipelineDef } from "@/lib/defs/loader";
+import { registerDataset, type DatasetColumn } from "@/lib/datasets/store";
+import { generateId } from "@/lib/utils";
 import { createIssue, listIssues } from "@/lib/issues/store";
 import { MINDMAP_SYSTEM } from "./schema";
+import { specNodeId } from "./spec-map";
 
 /**
  * 人が確認した下書きを、定義と課題に書き込む（server 専用）。
@@ -11,7 +14,10 @@ import { MINDMAP_SYSTEM } from "./schema";
  * 提案を作る側（propose.ts）と書き込む側（ここ）を分けているのは、
  * 「機械が出したもの」と「人が通したもの」を型の上でも別にしておくため。
  *
- * 消さない方針を 2 つ置く:
+ * 消さない方針を 3 つ置く:
+ *  - 出所（source）は **最初のものを変えない**。契約の根拠になるのは最初に聞いた話で、
+ *    あとからこちらが渡した仕様図ではない。上書きすると、仕様マップを読み戻した瞬間に
+ *    「この型はこの基盤が書き出した図から来た」ことになり、ヒアリングへの結びつきが消える。
  *  - マップから消えた属性は、定義からは消さない。属性を消すと、既に入っている
  *    値が読めなくなる。マップは打合せの記録で、実データの正本ではない。
  *  - 同じ課題は二度作らない。読み直すたびに同じ「聞けていないこと」が積み上がると、
@@ -70,7 +76,49 @@ export type ImportResult = {
   updated: { type: string; addedAttributes: string[]; addedLinks: string[] }[];
   issuesCreated: number;
   issuesSkipped: number;
+  /** 新しい型に用意した入れ物（これがあるとすぐ値を入れられる）。 */
+  prepared: { type: string; dataset: string; datasetId: string }[];
+  /** 属性は増えたが、入れ物に列が無いので値を入れられないもの。 */
+  unfillable: { type: string; attributes: string[] }[];
 };
+
+/**
+ * 新しい型に「値を入れる道」を一緒に用意する。
+ *
+ * 型と属性だけ作っても、この基盤でオブジェクトが生まれるのは
+ * オブジェクト化パイプライン（入力はデータセット）だけなので、
+ * **型はできたが 1 行も入れられない**状態になる。打合せの場で画面を動かすには、
+ * 空の入れ物とオブジェクト化までが揃っている必要がある。
+ *
+ * 値は入れない。見本データを生成するのは「値の捏造をしない」に反する
+ * ―― 入れるのは人で、入れた値だけが実データ。
+ *
+ * 主キーは専用の id 列にする。マップには「何で見分けるか」が書かれていないので、
+ * 属性のどれかを鍵にすると推測になる（受付日付のような一意でない列を鍵にすると、
+ * 2 行目を入れた瞬間に重複で止まり、打合せの場で原因が分からない）。
+ * 本当の鍵が決まったらパイプライン画面で変えられる。
+ */
+const KEY_COLUMN = "id";
+
+async function prepareContainer(def: ObjectDef): Promise<{ dataset: string; datasetId: string }> {
+  const columns: DatasetColumn[] = [
+    { name: KEY_COLUMN, type: "string" },
+    ...def.attributes.map((a) => ({ name: a.name, type: a.type })),
+  ];
+  const ds = await registerDataset({ name: def.label, columns, rows: [] });
+  await writePipelineDef({
+    kind: "objectify",
+    id: generateId("pl_"),
+    label: `${def.label}をオブジェクト化`,
+    source: ds.id,
+    target: def.type,
+    targetLabel: def.label,
+    idColumn: KEY_COLUMN,
+    map: def.attributes.map((a) => ({ attribute: a.name, column: a.name, label: a.label })),
+    linkMap: [],
+  });
+  return { dataset: ds.name, datasetId: ds.id };
+}
 
 /** 課題の宛先。これで「もう作ってある」を判定するので、ノード id を必ず含める。 */
 export const issueTarget = (nodeId: string) => `requirement:${nodeId}`;
@@ -84,6 +132,10 @@ export async function applyRequirementImport(
   for (const o of reg.objects) {
     byType.set(o.type, o);
     if (o.source?.nodeId) byNode.set(o.source.nodeId, o);
+    // こちらが書き出した仕様マップを読み直した場合も「同じもの」と認める。
+    // ここが無いと、下書きの画面は「既存」と出すのに確定が衝突で落ちる
+    // （画面と結果が食い違う ―― 一番避けたい形）。
+    byNode.set(specNodeId.object(o.type), o);
   }
 
   const source = (nodeId: string, text: string) =>
@@ -112,7 +164,8 @@ export async function applyRequirementImport(
       );
 
     const def: ObjectDef = existing
-      ? { ...existing, label: o.label, source: source(o.nodeId, o.label) }
+      ? // 出所は書き換えない。空のときだけ入れる（手で作った型を図から触った場合）
+        { ...existing, label: o.label, source: existing.source ?? source(o.nodeId, o.label) }
       : {
           type: o.type,
           label: o.label,
@@ -125,7 +178,11 @@ export async function applyRequirementImport(
     for (const a of o.attributes) {
       // 属性も同じ。名前が当たっただけで更新すると、パイプラインが作った属性の
       // 表示名と出所が要件マップ由来に付け替わる（origin と出所が食い違う）
-      const at = def.attributes.findIndex((x) => x.source?.nodeId === a.nodeId);
+      const at = def.attributes.findIndex(
+        (x) =>
+          x.source?.nodeId === a.nodeId ||
+          specNodeId.attribute(def.type, x.name) === a.nodeId,
+      );
       if (at < 0 && def.attributes.some((x) => x.name === a.name))
         throw new Error(
           `型「${def.label}」には既に属性「${a.name}」があります。別のキーにしてください`,
@@ -141,7 +198,12 @@ export async function applyRequirementImport(
       if (at >= 0) {
         // 既にある属性は表示名と説明だけ更新する。型は変えない ――
         // 入っている値の読み方が変わり、既存の計算や帳票が静かにずれる
-        def.attributes[at] = { ...def.attributes[at], label: next.label, description: next.description, source: next.source };
+        def.attributes[at] = {
+          ...def.attributes[at],
+          label: next.label,
+          description: next.description,
+          source: def.attributes[at].source ?? next.source,
+        };
       } else {
         def.attributes.push(next);
         addedAttributes.push(a.name);
@@ -150,7 +212,14 @@ export async function applyRequirementImport(
 
     const addedLinks: string[] = [];
     for (const l of o.links) {
-      if (def.links.some((x) => x.source?.nodeId === l.relationId)) continue;
+      if (
+        def.links.some(
+          (x) =>
+            x.source?.nodeId === l.relationId ||
+            specNodeId.link(def.type, x.name) === l.relationId,
+        )
+      )
+        continue;
       if (def.links.some((x) => x.name === l.name))
         throw new Error(
           `型「${def.label}」には既に関係「${l.name}」があります。別のキーにしてください`,
@@ -184,6 +253,25 @@ export async function applyRequirementImport(
       `要件マップ「${input.documentLabel || input.documentId}」から ${toWrite.length} 型を取り込み`,
     );
 
+  // 新しい型には入れ物を用意する。更新は既存の入れ物に列を足す手段が無いので触らない
+  // （足せない属性は結果で知らせる。黙って「入れられない属性」を残さない）。
+  const prepared: ImportResult["prepared"] = [];
+  for (const d of toWrite)
+    if (created.includes(d.type))
+      prepared.push({ type: d.type, ...(await prepareContainer(d)) });
+
+  const datasets = new Map<string, Set<string>>(); // 型 → その入れ物が持つ列
+  for (const p of reg.pipelines)
+    if (p.kind === "objectify")
+      datasets.set(p.target, new Set(p.map.map((m) => m.column)));
+  const unfillable = updated
+    .map((u) => {
+      const cols = datasets.get(u.type);
+      const missing = cols ? u.addedAttributes.filter((n) => !cols.has(n)) : u.addedAttributes;
+      return { type: u.type, attributes: missing };
+    })
+    .filter((u) => u.attributes.length > 0);
+
   // まだ聞けていないことを課題にする。同じノードのものは作り直さない
   const known = new Set((await listIssues()).map((i) => i.target));
   let issuesCreated = 0;
@@ -199,5 +287,5 @@ export async function applyRequirementImport(
     issuesCreated++;
   }
 
-  return { created, updated, issuesCreated, issuesSkipped };
+  return { created, updated, issuesCreated, issuesSkipped, prepared, unfillable };
 }

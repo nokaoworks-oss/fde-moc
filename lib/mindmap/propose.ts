@@ -54,10 +54,20 @@ export type ProposedIssue = {
 
 export type SkippedNode = { nodeId: string; text: string; reason: string };
 
+/**
+ * 図には無いが定義に残っている属性。
+ *
+ * 相手が仕様マップからノードを消して戻してきても、定義からは消さない（消すと
+ * 既に入っている値が読めなくなる）。ただし黙っていると「要らないと言ったのに
+ * 入っている」が起き、しかもどこにも現れない。**挙げるだけにして判断は人に残す。**
+ */
+export type OrphanAttribute = { type: string; label: string; name: string };
+
 export type RequirementPackage = {
   objects: ProposedObject[];
   issues: ProposedIssue[];
   skipped: SkippedNode[];
+  orphans: OrphanAttribute[];
 };
 
 /**
@@ -164,7 +174,11 @@ export function proposeFromMap(
 
   // 既に取り込んである型・属性を、出所のノード id で引けるようにする
   const knownObject = new Map<string, ObjectDef>();
-  const knownAttribute = new Set<string>();
+  // ノード id → **定義に実際に入っている機械キー**。
+  // 既存かどうかだけ覚えて名前を作り直すと、画面が「既存」と言いながら
+  // 実在しないキーを出す（実際は received_on なのに attr_na1 と並んだ）。
+  // 型のほうは既存のキーを使い回しているので、属性も同じにする。
+  const knownAttribute = new Map<string, string>();
   for (const o of existing) {
     // 既にある型名は先に押さえる。あとから来る新規に横取りされると、
     // 同じ型名が 2 つ並んだ提案になる
@@ -174,8 +188,8 @@ export function proposeFromMap(
     // ここが無いと「仕様マップを書き出す → 直して取り込む」で全部が二重に生える
     knownObject.set(specNodeId.object(o.type), o);
     for (const a of o.attributes) {
-      if (a.source?.nodeId) knownAttribute.add(a.source.nodeId);
-      knownAttribute.add(specNodeId.attribute(o.type, a.name));
+      if (a.source?.nodeId) knownAttribute.set(a.source.nodeId, a.name);
+      knownAttribute.set(specNodeId.attribute(o.type, a.name), a.name);
     }
   }
 
@@ -242,13 +256,15 @@ export function proposeFromMap(
       const text = clean(node.text);
       if (target && text !== "") {
         const taken = new Set(target.attributes.map((a) => a.name));
+        // 既にあるものは、定義に入っている名前をそのまま見せる（作り直さない）
+        const known = knownAttribute.get(node.id);
         target.attributes.push({
           nodeId: node.id,
-          name: unique(machineKey(text, node.id, "attr"), taken),
+          name: known ?? unique(machineKey(text, node.id, "attr"), taken),
           label: text,
           type: guessType(text, mapping),
           description: descriptionOf(node),
-          existing: knownAttribute.has(node.id),
+          existing: known !== undefined,
         });
       }
       return; // これより深いノードは説明として吸収済み
@@ -279,5 +295,23 @@ export function proposeFromMap(
     });
   }
 
-  return { objects, issues, skipped };
+  // 読んだ図に出てこなかった既存属性を挙げる。対象は「この図から来た型」だけ
+  // ―― 別のマップで作った型や手で作った型まで並べると、無関係な指摘で埋まる。
+  const seen = new Set(walked.map((w) => w.node.id));
+  const orphans: OrphanAttribute[] = [];
+  for (const o of objects) {
+    if (!o.existing) continue;
+    const def = knownObject.get(o.nodeId);
+    if (!def) continue;
+    for (const a of def.attributes) {
+      const fromThisMap =
+        (a.source?.nodeId && seen.has(a.source.nodeId)) ||
+        seen.has(specNodeId.attribute(def.type, a.name));
+      const stillInMap = o.attributes.some((x) => x.name === a.name);
+      if (!stillInMap && !fromThisMap && a.origin !== "requirement") continue;
+      if (!stillInMap) orphans.push({ type: def.type, label: a.label, name: a.name });
+    }
+  }
+
+  return { objects, issues, skipped, orphans };
 }

@@ -54,6 +54,7 @@ type Obj = {
 };
 type Issue = { nodeId: string; title: string; path: string[]; include: boolean };
 type Skipped = { nodeId: string; text: string; reason: string };
+type Orphan = { type: string; label: string; name: string };
 
 type Proposal = {
   documentId: string;
@@ -61,6 +62,7 @@ type Proposal = {
   objects: Obj[];
   issues: Issue[];
   skipped: Skipped[];
+  orphans: Orphan[];
 };
 
 type MapSummary = { id: string; title: string };
@@ -70,6 +72,8 @@ type Result = {
   updated: { type: string; addedAttributes: string[]; addedLinks: string[] }[];
   issuesCreated: number;
   issuesSkipped: number;
+  prepared: { type: string; dataset: string; datasetId: string }[];
+  unfillable: { type: string; attributes: string[] }[];
 };
 
 export function RequirementsView() {
@@ -133,6 +137,7 @@ export function RequirementsView() {
         })),
         issues: (d.issues ?? []).map((i: Omit<Issue, "include">) => ({ ...i, include: true })),
         skipped: d.skipped ?? [],
+        orphans: d.orphans ?? [],
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "読み取れませんでした");
@@ -442,6 +447,25 @@ export function RequirementsView() {
             </div>
           )}
 
+          {proposal.orphans.length > 0 && (
+            <div className="rounded-md border px-3 py-3 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                <Info className="size-3.5" />
+                図には無いが定義に残っているもの（{proposal.orphans.length}件）
+              </div>
+              <p className="text-xs text-muted-foreground">
+                消しません ―― 属性を消すと、既に入っている値が読めなくなります。
+                本当に不要なら「オントロジー」画面で消してください。
+              </p>
+              {proposal.orphans.map((o) => (
+                <div key={`${o.type}.${o.name}`} className="text-sm">
+                  {o.label}
+                  <span className="font-mono text-xs text-muted-foreground"> （{o.type}.{o.name}）</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {proposal.skipped.length > 0 && (
             <details className="rounded-md border px-3 py-2">
               <summary className="text-sm cursor-pointer flex items-center gap-1.5">
@@ -480,6 +504,40 @@ export function RequirementsView() {
               {result.issuesSkipped > 0 && `（${result.issuesSkipped}件は登録済みなので作りません）`}
             </li>
           </ul>
+          {result.prepared.length > 0 && (
+            <div className="rounded-md border px-3 py-2 space-y-1">
+              <div className="text-sm font-medium">値を入れる入れ物も用意しました</div>
+              <p className="text-xs text-muted-foreground">
+                空のデータセットと、それを型に変えるパイプラインです。
+                値は入っていません ―― 入れた値だけが実データになります。
+                見分ける鍵は <span className="font-mono">id</span> 列にしてあるので、
+                本当の鍵が決まったらパイプライン画面で変えてください。
+              </p>
+              {result.prepared.map((p) => (
+                <Link
+                  key={p.datasetId}
+                  href={`/datasets?id=${encodeURIComponent(p.datasetId)}`}
+                  className="block text-sm text-primary hover:opacity-70"
+                >
+                  {p.dataset} に値を入れる
+                </Link>
+              ))}
+            </div>
+          )}
+          {result.unfillable.length > 0 && (
+            <div className="rounded-md border border-primary/40 px-3 py-2 space-y-1">
+              <div className="text-sm font-medium">まだ値を入れられない属性があります</div>
+              <p className="text-xs text-muted-foreground">
+                既にある入れ物に列が無いためです。入れ物に列を足すか、
+                その列を持つ表を取り込み直してください。
+              </p>
+              {result.unfillable.map((u) => (
+                <div key={u.type} className="text-sm">
+                  {u.type}: <span className="font-mono text-xs">{u.attributes.join("・")}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <Link href="/ontology" className="inline-flex items-center gap-1 text-sm text-primary">
             オントロジーで確認する
             <ArrowRight className="size-3.5" />
