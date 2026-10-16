@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { attributeType, defSource, type ObjectDef } from "@/lib/ontology/schema";
 import { loadRegistry, saveObjectDefs, writePipelineDef } from "@/lib/defs/loader";
-import { registerDataset, type DatasetColumn } from "@/lib/datasets/store";
+import {
+  addDatasetColumns,
+  getDatasetMeta,
+  registerDataset,
+  type DatasetColumn,
+} from "@/lib/datasets/store";
 import { generateId } from "@/lib/utils";
 import { createIssue, listIssues } from "@/lib/issues/store";
 import { MINDMAP_SYSTEM } from "./schema";
@@ -78,8 +83,10 @@ export type ImportResult = {
   issuesSkipped: number;
   /** 新しい型に用意した入れ物（これがあるとすぐ値を入れられる）。 */
   prepared: { type: string; dataset: string; datasetId: string }[];
-  /** 属性は増えたが、入れ物に列が無いので値を入れられないもの。 */
-  unfillable: { type: string; attributes: string[] }[];
+  /** 既にある入れ物に列を足したもの（更新で属性が増えたとき）。 */
+  widened: { type: string; dataset: string; columns: string[] }[];
+  /** 属性は増えたが、入れ物に足せなかったもの（理由付き）。 */
+  unfillable: { type: string; attributes: string[]; reason: string }[];
 };
 
 /**
@@ -260,17 +267,67 @@ export async function applyRequirementImport(
     if (created.includes(d.type))
       prepared.push({ type: d.type, ...(await prepareContainer(d)) });
 
-  const datasets = new Map<string, Set<string>>(); // 型 → その入れ物が持つ列
-  for (const p of reg.pipelines)
-    if (p.kind === "objectify")
-      datasets.set(p.target, new Set(p.map.map((m) => m.column)));
-  const unfillable = updated
-    .map((u) => {
-      const cols = datasets.get(u.type);
-      const missing = cols ? u.addedAttributes.filter((n) => !cols.has(n)) : u.addedAttributes;
-      return { type: u.type, attributes: missing };
-    })
-    .filter((u) => u.attributes.length > 0);
+  // 更新で属性が増えたときは、その型の入れ物に列を足して値を入れられるようにする。
+  // 2 回目以降のヒアリングで属性が増えるのは例外ではないので、
+  // 「属性はあるが入れる列が無い」を既定の結末にしない。
+  const widened: ImportResult["widened"] = [];
+  const unfillable: ImportResult["unfillable"] = [];
+  for (const u of updated) {
+    if (u.addedAttributes.length === 0) continue;
+    const def = toWrite.find((d) => d.type === u.type);
+    const pipes = reg.pipelines.filter((p) => p.kind === "objectify" && p.target === u.type);
+    if (!def) continue;
+    if (pipes.length === 0) {
+      unfillable.push({
+        type: u.type,
+        attributes: u.addedAttributes,
+        reason: "この型に値を入れる入れ物がありません",
+      });
+      continue;
+    }
+    if (pipes.length > 1) {
+      // どれに足すべきか機械には決められない。推測で片方に足すと、
+      // もう片方から来た行だけ値が入らない状態になる
+      unfillable.push({
+        type: u.type,
+        attributes: u.addedAttributes,
+        reason: `入れ物が ${pipes.length} つあるので、どれに足すか人が決めてください`,
+      });
+      continue;
+    }
+    const pipe = pipes[0];
+    if (pipe.kind !== "objectify") continue;
+    const meta = await getDatasetMeta(pipe.source);
+    if (!meta) {
+      unfillable.push({
+        type: u.type,
+        attributes: u.addedAttributes,
+        reason: "入れ物のデータセットが見つかりません",
+      });
+      continue;
+    }
+    if (meta.pipelineId !== undefined) {
+      unfillable.push({
+        type: u.type,
+        attributes: u.addedAttributes,
+        reason: `「${meta.name}」は計算で作られているので列を足せません`,
+      });
+      continue;
+    }
+    const want = u.addedAttributes
+      .map((n) => def.attributes.find((a) => a.name === n))
+      .filter((a): a is NonNullable<typeof a> => a !== undefined);
+    const { added } = await addDatasetColumns(pipe.source, want.map((a) => ({ name: a.name, type: a.type })));
+    // 列を足しただけでは型に載らない。オブジェクト化の対応も広げる
+    const mapped = new Set(pipe.map.map((m) => m.column));
+    const nextMap = [
+      ...pipe.map,
+      ...want.filter((a) => !mapped.has(a.name)).map((a) => ({ attribute: a.name, column: a.name, label: a.label })),
+    ];
+    if (nextMap.length !== pipe.map.length)
+      await writePipelineDef({ ...pipe, map: nextMap });
+    if (added.length) widened.push({ type: u.type, dataset: meta.name, columns: added });
+  }
 
   // まだ聞けていないことを課題にする。同じノードのものは作り直さない
   const known = new Set((await listIssues()).map((i) => i.target));
@@ -287,5 +344,5 @@ export async function applyRequirementImport(
     issuesCreated++;
   }
 
-  return { created, updated, issuesCreated, issuesSkipped, prepared, unfillable };
+  return { created, updated, issuesCreated, issuesSkipped, prepared, widened, unfillable };
 }

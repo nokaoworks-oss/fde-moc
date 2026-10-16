@@ -560,6 +560,54 @@ export async function renameDataset(id: string, name: string): Promise<boolean> 
   return true;
 }
 
+/**
+ * 取込データセットに列を足す（server専用）。
+ *
+ * 要件マップを読み直して属性が増えたとき、入れ物に列が無いと値を入れる道が無い。
+ * 反復ヒアリングは本流なので、2 回目以降に属性が増えるのは例外ではない。
+ *
+ * **足すだけ**。既にある列は触らず、既存行はその列が空のまま残る
+ * ―― ここで何か埋めると値の捏造になる。埋めるのは人。
+ *
+ * 派生データセットには足さない。あちらの列はパイプラインが決めるので、
+ * ここで足しても次の再計算で消える（消えたことに誰も気づけない）。
+ *
+ * 行の履歴には記録しない。あれは行単位の記録（insert/update/delete）で、
+ * 列の増減を入れると偽の行変更として一覧に出る。「なぜ増えたか」は
+ * オブジェクト化パイプラインの定義（Git）側に残る。
+ *
+ * 締め（編集ロック）は行を見る仕組みなので、行を触らないここには構造上かからない
+ * ―― 締めが守っているのは閉じた期間の**値**で、空の列を足すことは値を変えない。
+ */
+export async function addDatasetColumns(
+  id: string,
+  columns: DatasetColumn[],
+): Promise<{ added: string[] }> {
+  return withTransaction(async () => {
+    const c = await ensure();
+    const meta = await getMeta(id);
+    if (!meta) throw new Error(`データセット ${id} がありません`);
+    if (meta.pipelineId !== undefined)
+      throw new Error(`「${meta.name}」は計算で作られたデータセットなので、列は足せません`);
+
+    const have = new Set(meta.columns.map((x) => x.name));
+    const add = columns.filter((x) => !have.has(x.name));
+    if (add.length === 0) return { added: [] };
+
+    // 物理列はすべて varchar（取込データセットの既存の作り方と同じ）。
+    // 宣言上の型は meta 側だけが持つ。
+    const tbl = tableOf(id);
+    for (const col of add)
+      await c.run(`alter table ${qid(tbl)} add column ${qid(col.name)} varchar`);
+
+    const p = await c.prepare(`update datasets set columns=$1 where id=$2`);
+    p.bindVarchar(1, JSON.stringify([...meta.columns, ...add]));
+    p.bindVarchar(2, id);
+    await p.run();
+    return { added: add.map((x) => x.name) };
+  });
+}
+
 /** 整理用フォルダを設定する（"/" 区切りのパス。空でルートへ移動）。データ本体には影響しない。 */
 export async function setFolder(id: string, folder: string): Promise<boolean> {
   const meta = await getMeta(id);

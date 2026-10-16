@@ -73,7 +73,8 @@ type Result = {
   issuesCreated: number;
   issuesSkipped: number;
   prepared: { type: string; dataset: string; datasetId: string }[];
-  unfillable: { type: string; attributes: string[] }[];
+  widened: { type: string; dataset: string; columns: string[] }[];
+  unfillable: { type: string; attributes: string[]; reason: string }[];
 };
 
 export function RequirementsView() {
@@ -524,16 +525,27 @@ export function RequirementsView() {
               ))}
             </div>
           )}
+          {result.widened.length > 0 && (
+            <div className="rounded-md border px-3 py-2 space-y-1">
+              <div className="text-sm font-medium">入れ物に列を足しました</div>
+              <p className="text-xs text-muted-foreground">
+                増えた属性の分だけ列を足し、オブジェクト化の対応も広げています。
+                既にある行はその列が空のままです ―― 埋めるのは人です。
+              </p>
+              {result.widened.map((w) => (
+                <div key={w.type} className="text-sm">
+                  {w.dataset}: <span className="font-mono text-xs">{w.columns.join("・")}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {result.unfillable.length > 0 && (
             <div className="rounded-md border border-primary/40 px-3 py-2 space-y-1">
               <div className="text-sm font-medium">まだ値を入れられない属性があります</div>
-              <p className="text-xs text-muted-foreground">
-                既にある入れ物に列が無いためです。入れ物に列を足すか、
-                その列を持つ表を取り込み直してください。
-              </p>
               {result.unfillable.map((u) => (
                 <div key={u.type} className="text-sm">
                   {u.type}: <span className="font-mono text-xs">{u.attributes.join("・")}</span>
+                  <div className="text-xs text-muted-foreground">{u.reason}</div>
                 </div>
               ))}
             </div>
