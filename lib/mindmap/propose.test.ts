@@ -356,3 +356,44 @@ describe("複数のヒアリングが同じ概念に触れたとき", () => {
     expect(again.objects[0].sameLabelAs).toBeUndefined();
   });
 });
+
+describe("合流を誘導する相手を限る", () => {
+  // パイプラインが作った型（出所を持たない）。属性はパイプラインが埋める
+  const byPipeline: ObjectDef[] = [
+    {
+      type: "acct_journal",
+      label: "仕訳明細",
+      attributes: [
+        { name: "debit", label: "借方", type: "number" as const, origin: "pipeline" as const },
+      ],
+      links: [],
+    },
+  ];
+
+  it("要件マップから作られていない型には合流を誘導しない", () => {
+    // 誘導すると、パイプラインが埋められない属性が永久に空のまま残る
+    // （「仕訳明細」という名前のノードから会計の型に属性が入り、値が入らなかった）
+    const d = mindDoc.parse({
+      root: n("r", "業務", [n("n_z", "仕訳明細", [n("n_z1", "何か")])]),
+    });
+    expect(proposeFromMap(d, mapping, byPipeline).objects[0].sameLabelAs).toBeUndefined();
+  });
+
+  it("要件マップから作られた型には誘導する", () => {
+    const fromMap: ObjectDef[] = [
+      {
+        ...byPipeline[0],
+        source: {
+          system: "depsmind",
+          documentId: "m1",
+          documentLabel: "修理部門のヒアリング",
+          nodeId: "n_old",
+        },
+      },
+    ];
+    const d = mindDoc.parse({
+      root: n("r", "業務", [n("n_z", "仕訳明細", [n("n_z1", "何か")])]),
+    });
+    expect(proposeFromMap(d, mapping, fromMap).objects[0].sameLabelAs?.type).toBe("acct_journal");
+  });
+});

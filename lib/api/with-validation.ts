@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { z } from "zod";
+import { ZodError, type z } from "zod";
 import { DuplicateKeyError, EditLockedError, StaleWriteError } from "@/lib/datasets/store";
 import { NotAuthenticatedError, NotEntitledError, isAuthConfigured, requireSession } from "@/lib/auth/session";
 
@@ -27,6 +27,16 @@ function authResponse(e: unknown): NextResponse | null {
 export function errorResponse(e: unknown): NextResponse {
   const auth = authResponse(e);
   if (auth) return auth;
+  // Zod の生エラーは JSON の塊で、内部スキーマの形をそのまま外に見せてしまう。
+  // 人にも読めないので、どこが悪いかだけ返す
+  if (e instanceof ZodError) {
+    const first = e.issues[0];
+    const where = first?.path.join(".") || "入力";
+    return NextResponse.json(
+      { error: `定義の形が正しくありません（${where}）` },
+      { status: 422 },
+    );
+  }
   if (e instanceof EditLockedError)
     return NextResponse.json({ error: e.message, locked: true }, { status: 409 });
   if (e instanceof DuplicateKeyError)

@@ -59,6 +59,12 @@ export type ProposedObject = {
    * 機械には同じものだと判断できず、黙って別の型を作ると「お客様」が 2 つ並ぶ。
    * かといって名前が一致したら繋ぐのは危険（別部門の別物を混ぜる）。
    * **材料を出して人に選ばせる**ための印。
+   *
+   * 対象は **要件マップから生まれた型だけ**。パイプラインが作った型に合流させると、
+   * その属性はパイプラインが埋められないので永久に空のまま残る
+   * （「仕訳明細」という名前のノードから会計の型に属性が入り、値が入らなかった）。
+   * ああいう型に属性を足すのはオントロジー画面の仕事 ―― あちらなら
+   * パイプラインごと見えている。
    */
   sameLabelAs?: { type: string; label: string; from?: string };
 };
@@ -244,7 +250,9 @@ export function proposeFromMap(
       const known = knownObject.get(node.id);
       const type = known?.type ?? unique(machineKey(text, node.id, "obj"), takenTypes);
       typeOfNode.set(node.id, type);
-      const twin = known ? undefined : existing.find((d) => clean(d.label) === text);
+      const twin = known
+        ? undefined
+        : existing.find((d) => clean(d.label) === text && d.source !== undefined);
       objects.push({
         nodeId: node.id,
         type,

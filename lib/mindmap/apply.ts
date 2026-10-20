@@ -81,11 +81,27 @@ const confirmedIssue = z.object({
   body: z.string().default(""),
 });
 
+/**
+ * 1 回の取込で作れる型の数。
+ *
+ * 型 1 つにつき、定義ファイル・空のデータセット（物理テーブル）・オブジェクト化の
+ * 定義が増える。実測で 300 型を 1 回の呼び出しで作れ、70 秒かかった。
+ * その間 **同じ作業空間の他の書き込みは順番待ち**になる（トランザクションは
+ * DB ファイル単位で直列化しているため）。
+ *
+ * 打合せ 1 回のヒアリングに 100 を超える「もの」が出てくることはない。
+ * 超えるのは入力の間違いか、わざとなので、そこで止める。
+ */
+const MAX_OBJECTS_PER_IMPORT = 100;
+
 export const requirementImport = z.object({
   documentId: z.string().min(1),
   documentLabel: z.string().default(""),
-  objects: z.array(confirmedObject).default([]),
-  issues: z.array(confirmedIssue).default([]),
+  objects: z
+    .array(confirmedObject)
+    .max(MAX_OBJECTS_PER_IMPORT, `1 回に取り込める型は ${MAX_OBJECTS_PER_IMPORT} までです`)
+    .default([]),
+  issues: z.array(confirmedIssue).max(500, "1 回に登録できる課題は 500 までです").default([]),
 });
 export type RequirementImport = z.infer<typeof requirementImport>;
 
@@ -120,7 +136,13 @@ export type ImportResult = {
  */
 const KEY_COLUMN = "id";
 
-async function prepareContainer(def: ObjectDef): Promise<{ dataset: string; datasetId: string }> {
+async function prepareContainer(
+  def: ObjectDef,
+): Promise<{ dataset: string; datasetId: string } | null> {
+  // 属性が 1 つも無い型には入れ物を作らない。対応表が空になり、
+  // オブジェクト化の定義（map は 1 件以上）が成立しない。
+  // ヒアリングで「ものの名前だけ出て中身は後で」は普通に起きる。
+  if (def.attributes.length === 0) return null;
   const columns: DatasetColumn[] = [
     { name: KEY_COLUMN, type: "string" },
     ...def.attributes.map((a) => ({ name: a.name, type: a.type })),
@@ -195,6 +217,14 @@ export async function applyRequirementImport(
       );
     if (o.attach && !existing)
       throw new Error(`「足す」と指定された型「${o.type}」が見つかりません`);
+    // 合流先は要件マップから生まれた型だけ。パイプラインが作った型に足すと、
+    // その属性はパイプラインが埋められないので永久に空のまま残る
+    // （①で消した「属性はあるが値が入らない」状態を作り直すことになる）。
+    if (attached && !attached.source)
+      throw new Error(
+        `型「${attached.label}」は要件マップから作られていないので、ここからは足せません。` +
+          `オントロジー画面で属性を追加してください`,
+      );
 
     const def: ObjectDef = existing
       ? attached
@@ -292,9 +322,29 @@ export async function applyRequirementImport(
   // 新しい型には入れ物を用意する。更新は既存の入れ物に列を足す手段が無いので触らない
   // （足せない属性は結果で知らせる。黙って「入れられない属性」を残さない）。
   const prepared: ImportResult["prepared"] = [];
-  for (const d of toWrite)
-    if (created.includes(d.type))
-      prepared.push({ type: d.type, ...(await prepareContainer(d)) });
+  const notPrepared: ImportResult["unfillable"] = [];
+  for (const d of toWrite) {
+    if (!created.includes(d.type)) continue;
+    // 定義は既に書いてある。ここで例外を投げて要求全体を失敗にすると、
+    // 利用者は「失敗した」と読むのに型だけ残る（一番あってはならない形）。
+    // 作れなかった理由を返して、書けたものは書けたと伝える。
+    try {
+      const made = await prepareContainer(d);
+      if (made) prepared.push({ type: d.type, ...made });
+      else
+        notPrepared.push({
+          type: d.type,
+          attributes: [],
+          reason: "まだ属性が無いので入れ物を作れません。属性を足してから取り込み直してください",
+        });
+    } catch (e) {
+      notPrepared.push({
+        type: d.type,
+        attributes: d.attributes.map((a) => a.name),
+        reason: `入れ物を作れませんでした: ${e instanceof Error ? e.message : "原因不明"}`,
+      });
+    }
+  }
 
   // 更新で属性が増えたときは、その型の入れ物に列を足して値を入れられるようにする。
   // 2 回目以降のヒアリングで属性が増えるのは例外ではないので、
@@ -373,5 +423,13 @@ export async function applyRequirementImport(
     issuesCreated++;
   }
 
-  return { created, updated, issuesCreated, issuesSkipped, prepared, widened, unfillable };
+  return {
+    created,
+    updated,
+    issuesCreated,
+    issuesSkipped,
+    prepared,
+    widened,
+    unfillable: [...notPrepared, ...unfillable],
+  };
 }
