@@ -1,5 +1,6 @@
 import type { AttributeType, ObjectDef, RequirementMappingDef } from "@/lib/ontology/schema";
 import type { MindDoc, MindNode } from "./schema";
+import { sourceLabel } from "@/lib/format";
 import { isSpecNodeId, specNodeId } from "./spec-map";
 
 /**
@@ -43,6 +44,23 @@ export type ProposedObject = {
   attributes: ProposedAttribute[];
   links: ProposedLink[];
   existing: boolean;
+  /**
+   * 既にある型が、どの文書から生まれたか（人が読む名前）。
+   *
+   * 複数のヒアリングから 1 つのオントロジーに取り込むと、いま広げようとしている型が
+   * **別の話から生まれたもの**であることに気づけない。同じ概念を広げているのか、
+   * 別物を混ぜようとしているのかは人しか判断できないので、材料を出す。
+   */
+  from?: string;
+  /**
+   * 新規の提案だが、**同じ表示名の型が既にある**（別のヒアリングで作られた）。
+   *
+   * 2 つの打合せが同じ「お客様」に触れることは普通に起きる。ノード id が違うので
+   * 機械には同じものだと判断できず、黙って別の型を作ると「お客様」が 2 つ並ぶ。
+   * かといって名前が一致したら繋ぐのは危険（別部門の別物を混ぜる）。
+   * **材料を出して人に選ばせる**ための印。
+   */
+  sameLabelAs?: { type: string; label: string; from?: string };
 };
 
 export type ProposedIssue = {
@@ -226,6 +244,7 @@ export function proposeFromMap(
       const known = knownObject.get(node.id);
       const type = known?.type ?? unique(machineKey(text, node.id, "obj"), takenTypes);
       typeOfNode.set(node.id, type);
+      const twin = known ? undefined : existing.find((d) => clean(d.label) === text);
       objects.push({
         nodeId: node.id,
         type,
@@ -233,6 +252,10 @@ export function proposeFromMap(
         attributes: [],
         links: [],
         existing: known !== undefined,
+        from: sourceLabel(known?.source),
+        sameLabelAs: twin
+          ? { type: twin.type, label: twin.label, from: sourceLabel(twin.source) }
+          : undefined,
       });
       continue;
     }

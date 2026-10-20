@@ -10,6 +10,7 @@ import { AddAction } from "@/components/add-action";
 import { AddTrigger } from "@/components/add-trigger";
 import { TriggerList } from "@/components/trigger-list";
 import { AddObject } from "@/components/add-object";
+import { sourceLabel } from "@/lib/format";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,9 +58,20 @@ export default async function OntologyPage({
 
       {selected && (
         <div className="space-y-3">
-          <h2 className="text-sm font-medium text-muted-foreground">
-            {selected.label} の一覧
-          </h2>
+          <div>
+            <h2 className="text-sm font-medium text-muted-foreground">
+              {selected.label} の一覧
+            </h2>
+            {/* どの話から生まれた型か。定義に記録してあるのに、どの画面も読んでいなかった */}
+            {sourceLabel(selected.source) && (
+              <p className="text-xs text-muted-foreground mt-0.5">
+                要件マップ「{sourceLabel(selected.source)}」から
+                {selected.source?.text && selected.source.text !== selected.label && (
+                  <span>（取り込んだ時点の呼び名: {selected.source.text}）</span>
+                )}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <AddAttribute objectType={selected.type} />
             <AddLink

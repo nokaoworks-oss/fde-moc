@@ -289,3 +289,70 @@ describe("図から消えたものを挙げる（消さない）", () => {
     expect(proposeFromMap(doc, mapping, [...applied, ...other]).orphans).toEqual([]);
   });
 });
+
+describe("複数のヒアリングが同じ概念に触れたとき", () => {
+  // 修理部門のヒアリングで「お客様」ができている状態
+  const fromRepair: ObjectDef[] = [
+    {
+      type: "customer",
+      label: "お客様",
+      attributes: [
+        {
+          name: "name",
+          label: "お名前",
+          type: "string" as const,
+          origin: "requirement" as const,
+          source: {
+            system: "depsmind",
+            documentId: "m_repair",
+            documentLabel: "修理部門のヒアリング",
+            nodeId: "n_cust",
+          },
+        },
+      ],
+      links: [],
+      source: {
+        system: "depsmind",
+        documentId: "m_repair",
+        documentLabel: "修理部門のヒアリング",
+        nodeId: "n_cust",
+      },
+    },
+  ];
+
+  // 営業部門のヒアリング。同じ「お客様」が別のノードとして出てくる
+  const sales = mindDoc.parse({
+    root: n("r2", "営業", [
+      n("n_kokyaku", "お客様", [n("n_k1", "与信限度額")]),
+      n("n_mitsu", "見積", [n("n_m1", "見積金額")]),
+    ]),
+  });
+
+  it("同じ表示名の型が既にあることを、出所つきで知らせる", () => {
+    // ノード id が違うので機械には同じものか判断できない。材料を出して人に選ばせる
+    const pkg = proposeFromMap(sales, mapping, fromRepair);
+    const cust = pkg.objects.find((o) => o.label === "お客様");
+    expect(cust?.existing).toBe(false);
+    expect(cust?.sameLabelAs).toEqual({
+      type: "customer",
+      label: "お客様",
+      from: "修理部門のヒアリング",
+    });
+  });
+
+  it("同名が無いものには印を付けない", () => {
+    const pkg = proposeFromMap(sales, mapping, fromRepair);
+    expect(pkg.objects.find((o) => o.label === "見積")?.sameLabelAs).toBeUndefined();
+  });
+
+  it("既にある型として当たったものには、同名の印ではなく出所を出す", () => {
+    const again = proposeFromMap(
+      mindDoc.parse({ root: n("r", "修理", [n("n_cust", "お客様", [n("n_c1", "お名前")])]) }),
+      mapping,
+      fromRepair,
+    );
+    expect(again.objects[0].existing).toBe(true);
+    expect(again.objects[0].from).toBe("修理部門のヒアリング");
+    expect(again.objects[0].sameLabelAs).toBeUndefined();
+  });
+});

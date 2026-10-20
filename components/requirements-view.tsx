@@ -50,6 +50,12 @@ type Obj = {
   attributes: Attr[];
   links: LinkRow[];
   existing: boolean;
+  from?: string;
+  sameLabelAs?: { type: string; label: string; from?: string };
+  /** 「既にあるこの型に足す」を人が選んだ。 */
+  attach: boolean;
+  /** 下書きが最初に出した機械キー。合流をやめたときに戻す先。 */
+  proposedType: string;
   include: boolean;
 };
 type Issue = { nodeId: string; title: string; path: string[]; include: boolean };
@@ -130,9 +136,11 @@ export function RequirementsView() {
       setProposal({
         documentId: d.documentId,
         documentLabel: d.documentLabel,
-        objects: (d.objects ?? []).map((o: Omit<Obj, "include">) => ({
+        objects: (d.objects ?? []).map((o: Omit<Obj, "include" | "attach" | "proposedType">) => ({
           ...o,
           include: true,
+          attach: false,
+          proposedType: o.type,
           attributes: o.attributes.map((a) => ({ ...a, include: true })),
           links: o.links.map((l) => ({ ...l, cardinality: "one" as const, include: true })),
         })),
@@ -161,6 +169,7 @@ export function RequirementsView() {
             nodeId: o.nodeId,
             type: o.type,
             label: o.label,
+            attach: o.attach,
             attributes: o.attributes
               .filter((a) => a.include)
               .map(({ nodeId, name, label, type, description }) => ({
@@ -318,6 +327,12 @@ export function RequirementsView() {
                 >
                   {o.existing ? "既にある型を更新" : "新しい型"}
                 </span>
+                {/* 別の話から生まれた型を、同じ概念だと思って広げてしまうのを防ぐ材料 */}
+                {(o.existing || o.attach) && (o.from ?? o.sameLabelAs?.from) && (
+                  <span className="text-[11px] text-muted-foreground">
+                    出所: {o.from ?? o.sameLabelAs?.from}
+                  </span>
+                )}
                 <Input
                   value={o.type}
                   onChange={(e) => setObj(i, { type: e.target.value })}
@@ -326,6 +341,30 @@ export function RequirementsView() {
                   aria-label="型の機械キー"
                 />
               </div>
+
+              {/* 同じ表示名の型が別のヒアリングで既に作られている。
+                  機械には同じものか別物か判断できないので、人に選ばせる */}
+              {o.include && o.sameLabelAs && (
+                <label className="flex flex-wrap items-center gap-2 rounded bg-accent/40 px-2 py-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={o.attach}
+                    onChange={(e) =>
+                      setObj(i, {
+                        attach: e.target.checked,
+                        type: e.target.checked
+                          ? (o.sameLabelAs?.type ?? o.type)
+                          : o.proposedType,
+                      })
+                    }
+                  />
+                  <span>
+                    同じ名前の型「{o.sameLabelAs.label}」が既にあります
+                    {o.sameLabelAs.from && `（出所: ${o.sameLabelAs.from}）`}。
+                    <b>同じものならチェックして足す</b>、別物ならそのまま新しい型にする。
+                  </span>
+                </label>
+              )}
 
               {o.include && o.attributes.length > 0 && (
                 <div className="pl-6 space-y-1.5">

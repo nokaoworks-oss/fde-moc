@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getObjectDetail } from "@/lib/ontology/detail";
-import { cellText, originLabel } from "@/lib/format";
+import { cellText, originLabel, sourceLabel } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EnumEditor } from "@/components/enum-editor";
@@ -98,7 +98,15 @@ export default async function ObjectDetailPage({
                 <dt className="text-muted-foreground flex items-center gap-1.5">
                   {a.label}
                   {a.origin !== "seed" && (
-                    <Badge variant="secondary" className="text-[10px] px-1 py-0">
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] px-1 py-0"
+                      title={
+                        sourceLabel(a.source)
+                          ? `出所: ${sourceLabel(a.source)}${a.source?.text ? `（${a.source.text}）` : ""}`
+                          : undefined
+                      }
+                    >
                       {originLabel(a.origin)}
                     </Badge>
                   )}

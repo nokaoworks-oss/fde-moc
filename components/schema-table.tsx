@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import type { ObjectDef } from "@/lib/ontology/schema";
-import { cellText, originLabel } from "@/lib/format";
+import { cellText, originLabel, sourceLabel } from "@/lib/format";
 import {
   Table,
   TableBody,
@@ -45,7 +45,16 @@ export function SchemaTable({
                 <span className="inline-flex items-center gap-1.5">
                   {a.label}
                   {a.origin !== "seed" && (
-                    <Badge variant="secondary" className="text-[10px] px-1 py-0">
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] px-1 py-0"
+                      // 出所は記録してあるので、どのヒアリングのどの発言から来たかを見せる
+                      title={
+                        sourceLabel(a.source)
+                          ? `出所: ${sourceLabel(a.source)}${a.source?.text ? `（${a.source.text}）` : ""}`
+                          : undefined
+                      }
+                    >
                       {originLabel(a.origin)}
                     </Badge>
                   )}

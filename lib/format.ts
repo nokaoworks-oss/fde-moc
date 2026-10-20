@@ -1,4 +1,4 @@
-import type { AttributeDef, AttributeOrigin } from "@/lib/ontology/schema";
+import type { AttributeDef, AttributeOrigin, DefSource } from "@/lib/ontology/schema";
 
 /** 属性値を表示用テキストに整形（スキーマ駆動UIの共通ロジック・クライアント安全） */
 export function cellText(
@@ -34,4 +34,20 @@ export function originLabel(origin: AttributeOrigin): string {
     case "seed":
       return "";
   }
+}
+
+/**
+ * 出所を人が読む 1 行にする（画面共通）。
+ *
+ * 出所は定義に記録してあるのに、どの画面も読んでいなかった（記録しただけの死んだ
+ * データだった）。複数のヒアリングから 1 つのオントロジーに取り込むと、
+ * **どの話から生まれた型なのか**が分からなくなる ―― 同じ概念を広げているのか、
+ * 別物を間違って混ぜているのかが区別できない。
+ *
+ * 出所システムの名前（depsmind 等）は出さない。機械名を人に見せる意味がなく、
+ * いまは要件マップしか無いので、増えたときに考える。
+ */
+export function sourceLabel(s: DefSource | undefined): string | undefined {
+  if (!s) return undefined;
+  return s.documentLabel || s.documentId;
 }

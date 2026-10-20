@@ -60,6 +60,19 @@ const confirmedObject = z.object({
   label: z.string().min(1),
   attributes: z.array(confirmedAttribute).default([]),
   links: z.array(confirmedLink).default([]),
+  /**
+   * 「既にあるこの型に足す」という **人の明示** 。
+   *
+   * 2 つの打合せが同じ「お客様」に触れることは普通に起きるが、ノード id が違うので
+   * 機械には同じものだと判断できない。機械キーが一致しただけで繋ぐと、手で作った型や
+   * 別部門の別物を黙って乗っ取る（実際に勘定科目が別物になった）。
+   * かといって一律に拒否すると、2 つ目のヒアリングを既存の型に繋げられない。
+   *
+   * そこで **既定は拒否のまま**にして、繋ぐときだけ人がこの印を立てる。
+   * 立てたときは属性と関係を足すだけで、表示名と出所は触らない
+   * ―― その型の名前と出自は最初の話のもの。
+   */
+  attach: z.boolean().default(false),
 });
 
 const confirmedIssue = z.object({
@@ -163,16 +176,32 @@ export async function applyRequirementImport(
     // 機械キーが一致しただけで更新に倒すと、手で作った型やパイプラインが作った型を
     // 黙って乗っ取り、表示名と出所が書き換わる（実際に勘定科目が別物になった）。
     // しかも下書きの画面はそれを「新しい型」と表示しているので、人は気づけない。
-    const existing = byNode.get(o.nodeId);
+    const matched = byNode.get(o.nodeId);
+    // ノードで当たったのに違う機械キーを指定された＝画面と食い違っている。
+    // 黙って既存の型を使うと、頼んだことと違うものが更新される
+    if (matched && matched.type !== o.type)
+      throw new Error(
+        `ノード「${o.nodeId}」は既に型「${matched.label}」（${matched.type}）になっています`,
+      );
+
+    // 人が「この型に足す」と言った場合だけ、別のノードから既存の型に合流させる
+    const attached = !matched && o.attach ? byType.get(o.type) : undefined;
+    const existing = matched ?? attached;
     const collision = existing ? undefined : byType.get(o.type);
     if (collision)
       throw new Error(
-        `機械キー「${o.type}」は既に型「${collision.label}」が使っています。別のキーにしてください`,
+        `機械キー「${o.type}」は既に型「${collision.label}」が使っています。` +
+          `同じものなら「既にある型に足す」を選び、別物なら別のキーにしてください`,
       );
+    if (o.attach && !existing)
+      throw new Error(`「足す」と指定された型「${o.type}」が見つかりません`);
 
     const def: ObjectDef = existing
-      ? // 出所は書き換えない。空のときだけ入れる（手で作った型を図から触った場合）
-        { ...existing, label: o.label, source: existing.source ?? source(o.nodeId, o.label) }
+      ? attached
+        ? // 合流は属性と関係を足すだけ。表示名と出所はその型の最初の話のものを残す
+          { ...existing }
+        : // 出所は書き換えない。空のときだけ入れる（手で作った型を図から触った場合）
+          { ...existing, label: o.label, source: existing.source ?? source(o.nodeId, o.label) }
       : {
           type: o.type,
           label: o.label,
