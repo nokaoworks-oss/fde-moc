@@ -46,6 +46,10 @@ export function AccessGate({
             // 余計な再描画を挟むうえ、ここで得たいのは「今いる場所」だけ。
             if (!withReturn) return;
             e.preventDefault();
+            // 遷移先は **別ホスト**（要件マップのログイン）なので、Next のルーターでは行けない。
+            // eslint の no-location-assign-relative-destination は内部ページ向けの規則で、
+            // ここには当たらない（静的には外部かどうか判断できないため警告になる）。
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             window.location.assign(
               `${actionHref}?next=${encodeURIComponent(window.location.href)}`,
             );

@@ -340,6 +340,45 @@ issue はコントロール DB にあり、ブランチをまたいで共有さ�
 配らない条件（中身があれば絶対に触らない）は、**起動のたびに上書きして
 運用中の定義を消す**のが一番あってはならない失敗なので、テストで固定してある。
 
+## 依存パッケージの更新で決めたこと
+
+### TypeScript は 6.0.3 で止める（7 にしない）
+
+`typescript-eslint`（`eslint-config-next` が同梱）が `typescript: ">=4.8.4 <6.1.0"` と
+宣言しており、**TS 7 に対応した版が存在しない**。TS 7 を入れると
+`npm run lint` が「typescript-eslint does not support TS 7.0」で落ちる。
+lint はこのプロジェクトの検証ゲートに入っているので、対応範囲内の最新（6.0.3）にする。
+`typescript-eslint` が 7 を見るようになったら上げる。
+
+### xlsx は npm ではなく SheetJS の配布元から入れる
+
+npm の `xlsx` は 0.18.5 で止まっており（SheetJS が npm 配布を放棄）、
+プロトタイプ汚染と ReDoS が残る。`npm audit` の `fixAvailable` も false。
+この経路は **利用者がアップロードした表を解析する**ところ（`lib/ingest/table.ts`）なので
+放置できない。公式の配布元から 0.20.3 を入れる。
+
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+
+lock には整合性ハッシュ付きで記録されるので、`npm ci` がバイト列を検証する
+（配布元が改竄されても通らない）。代わりに **ビルド時に cdn.sheetjs.com へ到達できる必要がある**
+―― ここが切れるとイメージのビルドが止まる。切り離したいときは tarball をリポジトリに
+同梱して相対パスで入れる（その場合は更新が手作業になる）。
+
+### next / react は正確に固定したまま
+
+更新の副作用で `^` に変わったが、元の正確な固定に戻した。AGENTS.md が
+「この Next は破壊的変更を含む」と警告しているとおり、この 2 つは
+`npm update` で勝手に動いてよいものではない。
+
+### Stripe のメジャーは見送る（要件マップ側）
+
+`stripe` 22→23、`@stripe/stripe-js` 9→10 は入れていない。22 に脆弱性の勧告は無く、
+更新の利得が無い一方で、`app/api/stripe/webhook/route.ts` が `current_period_end` を
+**`as unknown as {...}` のキャストで読んでいる**。SDK のメジャーは既定の API 版を上げ、
+新しい API 版ではこのフィールドが `subscription.items.data[]` 側へ移っている。
+つまり契約期限が `null` で保存されうるのに、**キャストなので型検査もビルドも警告しない**。
+決済経路を検証できない状態で入れる変更ではない。
+
 ## 関連
 
 - [ブランチ管理](/lib/branches/git.ts) — 定義は Git、データはブランチ別 DuckDB
