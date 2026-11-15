@@ -381,5 +381,6 @@ lock には整合性ハッシュ付きで記録されるので、`npm ci` がバ
 
 ## 関連
 
+- [あなたが実行する作業](/docs/handover.md) — デプロイ・環境変数・保留中の判断
 - [ブランチ管理](/lib/branches/git.ts) — 定義は Git、データはブランチ別 DuckDB
 - [取込の列突き合わせ](/lib/ingest/columns.ts) — 「並び順で当てない」の先例
