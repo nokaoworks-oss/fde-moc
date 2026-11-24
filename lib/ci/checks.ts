@@ -9,6 +9,13 @@ import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
 import { materializeStatuses } from "@/lib/datasets/materialize";
 import { runChecks as runDataChecks } from "@/lib/checks/engine";
 import { isAccessError } from "@/lib/auth/session";
+import type { CIIssue, CheckResult } from "@/lib/ci/types";
+// ここは **検証の合成点**。用途特化の機能（LINE 窓口など）の検証はこの 1 箇所で足す。
+// 基盤 → 用途特化 の向きの依存を許すのはここだけで、他の基盤モジュールからは参照しない。
+// 合成を呼び出し側（/ci の route）に出すと、別の入口（デプロイ前の確認など）から
+// 呼んだときに機能の検証だけ黙って抜けるので、ここに置く。
+import { checkLine } from "@/lib/line/check";
+import { loadLineDefs } from "@/lib/line/defs";
 
 /**
  * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
@@ -18,8 +25,7 @@ import { isAccessError } from "@/lib/auth/session";
  * 静的検査(validateRegistry)は store 不要 → CI(テスト)でも実行できる。
  */
 
-export type CIIssue = { message: string; cause?: string; fix?: string };
-export type CheckResult = { name: string; ok: boolean; detail: string; issues?: CIIssue[]; ms?: number };
+export type { CIIssue, CheckResult } from "@/lib/ci/types";
 
 /** 参照整合性の検証（純粋・store不要）。問題点の配列を返す（空なら健全）。 */
 export function validateRegistry(reg: OntologyRegistry): string[] {
@@ -297,6 +303,20 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
     ok: integrity.length === 0,
     detail: integrity.length ? `${integrity.length}件の問題` : "全参照OK",
     issues: integrity.length ? integrity.map((m) => ({ message: m })) : undefined,
+  });
+
+  const line = await loadLineDefs();
+  const lIssues = await checkLine(line);
+  results.push({
+    name: "LINE 窓口の整合性",
+    ok: lIssues.length === 0,
+    detail:
+      line.surveys.length + line.broadcasts.length === 0
+        ? "窓口の定義なし"
+        : lIssues.length
+          ? `${lIssues.length}件の問題`
+          : `アンケート ${line.surveys.length} / 宛先 ${line.broadcasts.length} すべて参照OK`,
+    issues: lIssues.length ? lIssues : undefined,
   });
 
   const pIssues = await checkPipelines(reg);

@@ -153,6 +153,50 @@ workspace.depsmind.app  この基盤（Cloudflare Tunnel の公開先）
 | `acct_deferred_asset` | 繰延資産（創立費・開業費）に残高がある。今期の償却が必要か |
 | `acct_prepaid_multiyear` | 摘要に期間が書かれた前払費用。複数年にまたがる場合、当期分と翌期以降分の按分が必要か |
 
+## 8. LINE 窓口のチャネルを作る
+
+住民向けの LINE 窓口（アンケート・予約・一斉送信）を動かすのに必要。
+コードとテストは入っているが、**実機の往復だけは資格情報が無いと確かめられない**。
+
+1. [LINE Developers](https://developers.line.biz/console/) でプロバイダーを作り、
+   **Messaging API チャネル**を 1 つ作る
+2. 「Messaging API設定」で
+   - **Webhook URL** に `https://<FDE_moc の公開ホスト>/api/line/webhook`
+   - **Webhookの利用** をオン
+   - **応答メッセージ** をオフ（自動応答が混ざると窓口の返信と二重になる）
+   - **あいさつメッセージ** は任意（窓口は友だち追加時に手続きの一覧を返す）
+3. **チャネルシークレット**（チャネル基本設定）と
+   **長期のチャネルアクセストークン**（Messaging API設定）を発行
+4. FDE_moc の `.env` に足して再起動
+
+```
+LINE_CHANNEL_SECRET=<チャネルシークレット>
+LINE_CHANNEL_ACCESS_TOKEN=<長期アクセストークン>
+```
+
+`LINE_CHANNEL_SECRET` が未設定なら **Webhook はすべて 403**（設定を忘れても危険側に倒れない）。
+
+### 動かすまでにもう 1 つ要るもの
+
+アンケートは**回答を書く入れ物**（取込元データセット）が先に無いと受け付けられない。
+列は `defs/surveys/*.json` の `idColumn` / `userColumn` / `answeredAtColumn` と
+各質問の `column` に対応するものが必要。足りなければ `/ci` の
+「LINE 窓口の整合性」が**デプロイ前に**具体的な列名で止める。
+
+定義の書き方・例の JSON は [住民向け LINE 窓口](/docs/line/index.md)。
+
+### 確認の順番
+
+| 順 | 操作 | 期待 |
+|---|---|---|
+| 1 | LINE コンソールの「検証」ボタン | 成功（署名が通る） |
+| 2 | 友だち追加 | 手続きの一覧が返る |
+| 3 | 手続きの名前を送る | 1 問目が返る |
+| 4 | 最後まで答える | 受付番号が返り、データセットに 1 行増える |
+| 5 | 同じ枠で 2 人目が予約 | 「先に埋まりました」でその質問だけ聞き直される |
+
+---
+
 ---
 
 # 触らないでほしいもの（理由つき）
@@ -205,10 +249,28 @@ rm -rf .next
 `components/settings/SettingsClient.tsx:45`（effect 内の setState）。
 依存更新の前から赤く、今回の変更とは無関係。直すかどうかは別の判断。
 
-### 残っている脆弱性 9 件は開発用ツールだけ
+### 残っている脆弱性は開発用ツールだけ
 
-`npm audit --omit=dev` は **両リポジトリとも 0 件**。残る 9 件は lint と shadcn CLI の依存で、
-実行時ツリーにも `standalone`（コンテナに入るもの）にも 1 つも入らないことを確認済み。
+`npm audit --omit=dev` は **0 件**（2026-11-24 時点）。残る 15 件（moderate 14・high 1）は
+lint と shadcn CLI の依存で、実行時ツリーにも `standalone`（コンテナに入るもの）にも入らない。
+
+high の 1 件は `shadcn` → `@modelcontextprotocol/sdk` → `express` → `body-parser` で、
+配布物には含まれない。`npm audit fix --force` は使わないこと ――
+`shadcn` を壊してまで直す対象ではない。
+
+### Next.js は脆弱性が出たらビルドが止まる
+
+`next.config.ts` の `experimental.agentUpgrade: "security"` を入れてある。
+公表された脆弱性の影響を受けるバージョンのままだと、**ビルドが 1 度止まって知らせる**
+（同じコマンドをもう一度実行すれば続行はできる）。黙って古いまま出荷しないための仕掛け。
+
+直すときは **同じメジャー内なら codemod は不要**で、版を指定して入れ直すだけ:
+
+```
+npm install next@<版> eslint-config-next@<版> --save-exact
+```
+
+`--save-exact` を必ず付ける（`^` に戻さない理由は下の「触らないでほしいもの」を参照）。
 
 ### `xlsx` は npm ではなく SheetJS の配布元から入っている
 
@@ -262,3 +324,4 @@ where id in ('...', '...');
 - [要件マップとの統合](/docs/depsmind/index.md) — 設定・運用・判断の記録
 - [ログイン後の戻り先](/docs/depsmind/safe-next-subdomain.md) — 6 の全文
 - [移行 SQL](/docs/depsmind/0011_workspace_tenant.sql) — 1 の内容
+- [住民向け LINE 窓口](/docs/line/index.md) — 8 の全文（定義の書き方・判断の記録・まだ無いもの）

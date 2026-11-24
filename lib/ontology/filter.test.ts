@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { cmp, compare, matches, matchesAll, compareSql, conditionsToSql } from "./filter";
+import {
+  cmp,
+  compare,
+  matches,
+  matchesAll,
+  compareSql,
+  conditionsToSql,
+  multiValues,
+} from "./filter";
 
 /**
  * 絞り込みと検証で共有する比較。
@@ -206,5 +214,56 @@ describe("compareSql", () => {
 
   it("空かどうかの判定は右辺を使わない", () => {
     expect(compareSql('"memo"', "", "empty")).toContain("= ''");
+  });
+});
+
+describe("includes（複数値のセル）", () => {
+  const attrs = { area: "中央;港;西" };
+
+  it("1 つの値として入っていれば当たる", () => {
+    expect(matches(attrs, [{ attribute: "area", op: "includes", value: "港" }])).toBe(true);
+  });
+
+  it("前方一致では当たらない（中央 が 中央区 に当たらない）", () => {
+    expect(
+      matches({ area: "中央区;港" }, [{ attribute: "area", op: "includes", value: "中央" }]),
+    ).toBe(false);
+    expect(
+      matches({ area: "中央区;港" }, [{ attribute: "area", op: "includes", value: "中央区" }]),
+    ).toBe(true);
+  });
+
+  it("contains との違いがはっきり出る", () => {
+    const c = [{ attribute: "area", op: "contains" as const, value: "中央" }];
+    expect(matches({ area: "中央区" }, c)).toBe(true); // 当たってしまう
+    expect(
+      matches({ area: "中央区" }, [{ attribute: "area", op: "includes", value: "中央" }]),
+    ).toBe(false); // 当たらない
+  });
+
+  it("空のセルには当たらない", () => {
+    expect(matches({ area: "" }, [{ attribute: "area", op: "includes", value: "港" }])).toBe(
+      false,
+    );
+  });
+
+  it("前後の空白は無視する", () => {
+    expect(
+      matches({ area: "中央; 港 ;西" }, [{ attribute: "area", op: "includes", value: "港" }]),
+    ).toBe(true);
+  });
+
+  it("SQL も同じ意味になる（区切りで囲ってから探す）", () => {
+    const r = conditionsToSql([{ attribute: "area", op: "includes", value: "中央" }], (c) => `"${c}"`);
+    expect(r.sql).toContain("';'");
+    expect(r.params).toEqual(["中央"]);
+  });
+});
+
+describe("multiValues", () => {
+  it("区切って空を落とす", () => {
+    expect(multiValues("a;b;;c")).toEqual(["a", "b", "c"]);
+    expect(multiValues("")).toEqual([]);
+    expect(multiValues(null)).toEqual([]);
   });
 });

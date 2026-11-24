@@ -10,12 +10,33 @@ export type CompareOp =
   | "eq"
   | "ne"
   | "contains"
+  | "includes"
   | "gt"
   | "lt"
   | "gte"
   | "lte"
   | "empty"
   | "notEmpty";
+
+/**
+ * 1 つのセルに複数の値を入れるときの区切り。
+ *
+ * 複数選択の回答のように、1 件に対して値が複数ある場合に使う。
+ * 列を増やさないのは、選択肢が増えるたびに列が増える形にしないため
+ * （属性を物理カラムにしない、という土台の方針と同じ）。
+ *
+ * 区切りを `;` にしたのは、業務データに出にくく、読めるから。
+ * **選択肢の値にこの文字を使ってはいけない**（保存時に弾く）。
+ */
+export const MULTI_SEP = ";";
+
+/** 複数値のセルを値の配列にする（空は除く）。 */
+export function multiValues(raw: unknown): string[] {
+  return String(raw ?? "")
+    .split(MULTI_SEP)
+    .map((v) => v.trim())
+    .filter((v) => v !== "");
+}
 
 /**
  * 大小比較。両方が数値として読めるなら数値で、そうでなければ文字列で比べる。
@@ -39,6 +60,11 @@ export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
       return s !== String(value ?? "");
     case "contains":
       return s.includes(String(value ?? ""));
+    case "includes":
+      // 複数値のセルに、その値が **1 つの値として** 入っているか。
+      // contains で代用すると「中央」が「中央区」に当たる ――
+      // 複数選択の絞り込みは、それでは誰も気づかないまま件数がずれる
+      return multiValues(s).includes(String(value ?? "").trim());
     case "gt":
       return cmp(raw, value) > 0;
     case "lt":
@@ -150,6 +176,13 @@ export function compareSql(left: string, right: string, op: CompareOp): string {
       return `${asStr(left)} <> ${asStr(right)}`;
     case "contains":
       return `contains(${asStr(left)}, ${asStr(right)})`;
+    case "includes":
+      // 両端に区切りを足してから探す。こうすると「;中央;」は当たり、
+      // 「;中央区;」には当たらない（JS 側の multiValues と同じ意味）
+      return (
+        `contains('${MULTI_SEP}' || trim(${asStr(left)}) || '${MULTI_SEP}', ` +
+        `'${MULTI_SEP}' || trim(${asStr(right)}) || '${MULTI_SEP}')`
+      );
     case "gt":
       return cmpSql(left, right, ">");
     case "lt":

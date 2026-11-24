@@ -533,7 +533,19 @@ export type TileFilter = ConditionDef;
 export const condition = z.object({
   attribute: z.string().min(1),
   op: z
-    .enum(["eq", "ne", "contains", "gt", "lt", "gte", "lte", "empty", "notEmpty"])
+    .enum([
+      "eq",
+      "ne",
+      "contains",
+      // 複数値のセル（複数選択の回答）に、その値が 1 つの値として入っているか
+      "includes",
+      "gt",
+      "lt",
+      "gte",
+      "lte",
+      "empty",
+      "notEmpty",
+    ])
     .default("eq"),
   value: z.string().default(""),
   /** value の代わりに別の属性・列と比べる（納期 < 受注日 のような整合性）。 */

@@ -103,6 +103,43 @@ async function removeDef(sub: string, file: string, message: string): Promise<vo
   await commitDefs(message);
 }
 
+/**
+ * 機能モジュール（LINE 窓口など）が、自分の宣言を defs/ に置くための共通の口。
+ *
+ * 置き場（ブランチごとの worktree）と Git へのコミットはここが唯一の実装で、
+ * 用途特化の機能もそこは借りる ―― 宣言が Git の唯一の真実であることは
+ * 基盤の約束なので、機能ごとに別の保存方法を持たせない。
+ *
+ * ただし**何を宣言できるか（スキーマ）は借りない**。
+ * 用途固有の型を基盤のレジストリに足すと、基盤がドメインを知ってしまう。
+ * 自分のスキーマは自分のモジュールに置き、読み込みもそこで行うこと
+ * （例: `lib/line/defs.ts`）。
+ *
+ * なお `export { readJsonDir as readDefs }` のような**別名の再エクスポートは使わない**。
+ * テスト（vite）では通るのに、実行時（Turbopack）に解決されず
+ * 「saveDef is not a function」になる。明示的な関数として出すこと。
+ */
+
+/** 宣言を読む（ディレクトリが無ければ空）。 */
+export function readDefs(sub: string): Promise<unknown[]> {
+  return readJsonDir(sub);
+}
+
+/** 宣言を 1 つ書いてコミットする。 */
+export function saveDef(
+  sub: string,
+  file: string,
+  data: unknown,
+  message: string,
+): Promise<void> {
+  return writeDef(sub, file, data, message);
+}
+
+/** 宣言を 1 つ消してコミットする。 */
+export function dropDef(sub: string, file: string, message: string): Promise<void> {
+  return removeDef(sub, file, message);
+}
+
 export async function loadRegistry(): Promise<OntologyRegistry> {
   const [objs, pipes, dashes, rules, actions, flows, triggers, connections, contours, docs, lineages, locks, settings, checks] =
     await Promise.all([
