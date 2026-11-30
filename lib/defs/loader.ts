@@ -218,6 +218,8 @@ export async function readDashboard(id: string): Promise<DashboardDef> {
 export async function setDashboard(input: {
   id: string;
   title?: string;
+  group?: string;
+  description?: string;
   params?: unknown[];
   tiles: unknown[];
 }): Promise<void> {
@@ -225,6 +227,10 @@ export async function setDashboard(input: {
   const validated = dashboardDef.parse({
     id: input.id,
     title: input.title ?? cur.title,
+    // 画面が送ってこない項目は、保存済みの値を引き継ぐ。
+    // 既定で上書きすると、編集して保存しただけで束ね（一覧の分類）が消える
+    group: input.group ?? cur.group,
+    description: input.description ?? cur.description,
     params: input.params ?? cur.params,
     tiles: input.tiles,
   });

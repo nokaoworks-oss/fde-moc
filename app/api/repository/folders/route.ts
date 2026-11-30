@@ -4,6 +4,7 @@ import {
   createFolder,
   deleteFolder,
   moveFolder,
+  renameFolder,
   assignDefToFolder,
 } from "@/lib/repository/folders";
 import { withRoute } from "@/lib/api/with-validation";
@@ -34,14 +35,23 @@ async function patchRoute(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
+/**
+ * PUT { source, name } → 名前の変更／{ source, targetParent } → 別の親へ移動。
+ * データセット側（app/api/datasets/folders）と同じ約束にしてある。
+ */
 async function putRoute(req: Request) {
-  const { source, targetParent } = (await req.json().catch(() => ({}))) as {
+  const { source, name, targetParent } = (await req.json().catch(() => ({}))) as {
     source?: string;
+    name?: string;
     targetParent?: string;
   };
   if (!source)
     return NextResponse.json({ error: "source required" }, { status: 400 });
-  await moveFolder(source, targetParent ?? "");
+  const problem =
+    name !== undefined
+      ? await renameFolder(source, name)
+      : await moveFolder(source, targetParent ?? "");
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   return NextResponse.json({ ok: true });
 }
 

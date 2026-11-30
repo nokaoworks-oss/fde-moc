@@ -91,7 +91,7 @@ const newId = () => `w${Date.now().toString(36)}${seq++}`;
 export function WorkshopView() {
   const [title, setTitle] = useState("ワークショップ");
   const [appId, setAppId] = useState("");
-  const [apps, setApps] = useState<{ id: string; title: string }[]>([]);
+  const [apps, setApps] = useState<{ id: string; title: string; group?: string }[]>([]);
   const [objects, setObjects] = useState<ObjType[]>([]);
   /** 伝票入力の書き込み先を選ぶために、データセットの一覧と列が要る。 */
   const [datasets, setDatasets] = useState<DatasetMeta[]>([]);
@@ -114,7 +114,7 @@ export function WorkshopView() {
 
   /** 取得した業務アプリをエディタに載せる。 */
   function applyApp(dash: Record<string, unknown>) {
-    setApps((dash.apps as { id: string; title: string }[]) ?? []);
+    setApps((dash.apps as { id: string; title: string; group?: string }[]) ?? []);
     const ps = (dash.params as ResolvedParam[]) ?? [];
     setParams(ps);
     setParamValues(Object.fromEntries(ps.map((p) => [p.name, p.value])));
@@ -352,9 +352,18 @@ export function WorkshopView() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)]">
-      {/* 業務アプリのタブ: 1アプリ＝defs/dashboards/<id>.json */}
+      {/* 業務アプリのタブ: 1アプリ＝defs/dashboards/<id>.json
+          出すのは **同じ束ねの中だけ**。全アプリを並べると増えるほど横に伸びて
+          一度に 3〜4 本しか見えなくなる（束ねをまたぐ切替は「アプリの一覧」から） */}
       <div className="flex items-center gap-1 border-b pb-1 mb-3 overflow-x-auto">
-        {apps.map((a) => (
+        {apps
+          .filter((a) => {
+            // 束ねが宣言されていればその中だけ。宣言が無いものは
+            // 「その画面 1 つで 1 アプリ」なので、自分だけを出す
+            const g = apps.find((x) => x.id === appId)?.group ?? "";
+            return g ? (a.group ?? "") === g : a.id === appId;
+          })
+          .map((a) => (
           <button
             key={a.id}
             onClick={() => loadApp(a.id)}

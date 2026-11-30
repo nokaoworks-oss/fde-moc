@@ -9,7 +9,7 @@ import {
   renameDataset,
 } from "@/lib/datasets/store";
 import { errorResponse, withRoute } from "@/lib/api/with-validation";
-import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
+import { parseTable, SUPPORTED_EXT, unsupportedMessage } from "@/lib/ingest/table";
 import {
   matchColumns,
   applyOverrides,
@@ -52,7 +52,7 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
   if (!(file instanceof File))
     return NextResponse.json({ error: "file required" }, { status: 400 });
   if (!SUPPORTED_EXT.test(file.name))
-    return NextResponse.json({ error: "対応外の形式です" }, { status: 400 });
+    return NextResponse.json({ error: unsupportedMessage(file.name) }, { status: 400 });
 
   const mode = String(form?.get("mode") ?? "replace");
 

@@ -4,6 +4,7 @@ import type {
   TileForm,
   TileMeasure,
   DashboardParam,
+  OntologyRegistry,
 } from "@/lib/ontology/schema";
 import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
@@ -223,6 +224,33 @@ function applyParams(tile: DashboardTile, params: ResolvedParam[]): DashboardTil
  * 業務アプリを1つ実データで計算して返す。あわせて全アプリの一覧（切替用）も返す。
  * id 省略時は先頭のアプリ。chosen は実行時パラメータ（年度選択など）の選択値。
  */
+/** 一覧に出すための、業務アプリ 1 本の見出し。 */
+export type AppSummary = {
+  id: string;
+  title: string;
+  group: string;
+  description: string;
+  tiles: number;
+};
+
+/**
+ * 業務アプリの見出しだけを並べる。
+ *
+ * 一覧を出すのに中身（タイル）を計算しない ―― 一覧を開くたびに
+ * 全アプリ分の SQL が走ると、アプリが増えるほど一覧が重くなる。
+ */
+export function listApps(reg: OntologyRegistry): AppSummary[] {
+  return reg.dashboards
+    .map((d) => ({
+      id: d.id,
+      title: d.title,
+      group: d.group,
+      description: d.description,
+      tiles: d.tiles.length,
+    }))
+    .sort((a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title));
+}
+
 export async function computeDashboard(
   id?: string,
   chosen: Record<string, string> = {},
@@ -236,14 +264,12 @@ export async function computeDashboard(
    * 焼き付いて壊れる。編集と保存は必ずこちらを使うこと。
    */
   def: DashboardTile[];
-  apps: { id: string; title: string }[];
+  apps: AppSummary[];
   params: ResolvedParam[];
 }> {
   const reg = await loadRegistry();
   const idx = indexObjects(reg.objects);
-  const apps = reg.dashboards
-    .map((d) => ({ id: d.id, title: d.title }))
-    .sort((a, b) => a.title.localeCompare(b.title));
+  const apps = listApps(reg);
   const dash = (id && reg.dashboards.find((d) => d.id === id)) || reg.dashboards[0];
   if (!dash) return { id: "", title: "ワークショップ", tiles: [], def: [], apps, params: [] };
   const params = await resolveParams(dash.params ?? [], chosen);

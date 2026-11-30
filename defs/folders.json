@@ -1,9 +1,50 @@
 {
   "folders": [
-    "work",
-    "work/営業部"
+    "会計",
+    "会計/① 取込元データ",
+    "会計/② 加工・集計",
+    "会計/③ オントロジー",
+    "会計/④ 業務アプリ",
+    "防災・気象"
   ],
   "assignments": {
-    "dataset:ds_hwmwcc": "work"
+    "dataset:ds_n2s9mz": "防災・気象",
+    "dataset:ds_edys6h": "会計/② 加工・集計",
+    "dataset:ds_vrogec": "会計/② 加工・集計",
+    "dataset:ds_gheqai": "会計/② 加工・集計",
+    "dataset:ds_01decg": "会計/② 加工・集計",
+    "dataset:ds_wpfetv": "会計/② 加工・集計",
+    "dataset:ds_k5gnym": "会計/② 加工・集計",
+    "dataset:ds_qs21zi": "会計/② 加工・集計",
+    "dataset:d_tkvarx": "会計/① 取込元データ",
+    "dataset:x_dhga63": "会計/① 取込元データ",
+    "dataset:x_ob3k9n": "会計/① 取込元データ",
+    "dataset:x_60dggc": "会計/① 取込元データ",
+    "connection:jma-quake": "防災・気象",
+    "pipeline:pl_115sla": "会計/② 加工・集計",
+    "pipeline:pl_6hgsg1": "会計/③ オントロジー",
+    "pipeline:pl_9ug3fx": "会計/③ オントロジー",
+    "pipeline:pl_cucib4": "会計/② 加工・集計",
+    "pipeline:pl_ghujv9": "会計/③ オントロジー",
+    "pipeline:pl_o2b52u": "会計/② 加工・集計",
+    "pipeline:pl_oy3ezu": "会計/③ オントロジー",
+    "pipeline:pl_rcpivt": "会計/② 加工・集計",
+    "pipeline:pl_tw2e7y": "会計/② 加工・集計",
+    "pipeline:pl_unjd67": "会計/② 加工・集計",
+    "pipeline:pl_uwgp0q": "会計/③ オントロジー",
+    "pipeline:pl_zrhzw6": "会計/② 加工・集計",
+    "ontology:acct_account": "会計/③ オントロジー",
+    "ontology:acct_journal": "会計/③ オントロジー",
+    "ontology:acct_sub_account": "会計/③ オントロジー",
+    "ontology:acct_tax": "会計/③ オントロジー",
+    "ontology:acct_voucher": "会計/③ オントロジー",
+    "workshop:acct_balance_sheet": "会計/④ 業務アプリ",
+    "workshop:acct_entry": "会計/④ 業務アプリ",
+    "workshop:acct_journal_book": "会計/④ 業務アプリ",
+    "workshop:acct_profit_loss": "会計/④ 業務アプリ",
+    "workshop:acct_sub_ledger": "会計/④ 業務アプリ",
+    "workshop:acct_tax_summary": "会計/④ 業務アプリ",
+    "workshop:acct_trial_balance": "会計/④ 業務アプリ",
+    "workshop:acct_voucher_check": "会計/④ 業務アプリ"
   }
 }

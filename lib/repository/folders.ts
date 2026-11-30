@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { defsDir, commitDefs } from "@/lib/branches/git";
+import { repathMap, repathProblem, movedTo, renamedTo } from "@/lib/folders/path";
 
 const foldersFile = async () => path.join(await defsDir(), "folders.json");
 
@@ -65,36 +66,41 @@ export function deleteFolder(name: string): Promise<void> {
   });
 }
 
-export function moveFolder(
-  sourcePath: string,
-  targetParent: string,
-): Promise<void> {
-  return mutate((cfg) => {
-    if (!cfg.folders.includes(sourcePath)) return;
-    const name = sourcePath.split("/").pop()!;
-    const newPath = targetParent ? `${targetParent}/${name}` : name;
-    if (newPath === sourcePath) return;
-    if (newPath.startsWith(sourcePath + "/")) return;
-    if (cfg.folders.includes(newPath)) return;
+/** 別の親へ移す。 */
+export function moveFolder(sourcePath: string, targetParent: string): Promise<string | null> {
+  return repathFolder(sourcePath, movedTo(sourcePath, targetParent));
+}
 
-    const oldPrefix = sourcePath + "/";
-    const renames = new Map<string, string>();
-    renames.set(sourcePath, newPath);
-    for (const f of cfg.folders) {
-      if (f.startsWith(oldPrefix)) {
-        renames.set(f, newPath + f.slice(sourcePath.length));
-      }
-    }
+/** 名前を変える（親はそのまま）。 */
+export function renameFolder(sourcePath: string, newName: string): Promise<string | null> {
+  return repathFolder(sourcePath, renamedTo(sourcePath, newName));
+}
 
-    cfg.folders = cfg.folders
+/**
+ * フォルダのパスを付け替える（名前の変更と移動の共通実装）。
+ *
+ * 配下のフォルダと、そこに割り当てた定義の所属も一緒に付け替える。
+ * 断る理由は返して画面に出す ―― 黙って何もしないと、
+ * 「ドラッグしたのに動かない」を利用者に考えさせることになる。
+ */
+async function repathFolder(from: string, to: string): Promise<string | null> {
+  const cfg = await readFoldersConfig();
+  if (!cfg.folders.includes(from)) return "そのフォルダはありません。";
+  const problem = repathProblem(from, to, cfg.folders);
+  if (problem) return problem;
+  const renames = repathMap(cfg.folders, from, to);
+  if (renames.size === 0) return null; // 変化なし
+
+  await mutate((c) => {
+    c.folders = c.folders
       .map((f) => renames.get(f) ?? f)
       .sort((a, b) => a.localeCompare(b));
-
-    for (const [k, v] of Object.entries(cfg.assignments)) {
+    for (const [k, v] of Object.entries(c.assignments)) {
       const renamed = renames.get(v);
-      if (renamed !== undefined) cfg.assignments[k] = renamed;
+      if (renamed !== undefined) c.assignments[k] = renamed;
     }
   });
+  return null;
 }
 
 export function assignDefToFolder(

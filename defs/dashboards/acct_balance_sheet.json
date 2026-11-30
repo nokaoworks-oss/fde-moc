@@ -1,6 +1,7 @@
 {
   "id": "acct_balance_sheet",
   "title": "③ 貸借対照表 B/S",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

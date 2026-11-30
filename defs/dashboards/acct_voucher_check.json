@@ -1,6 +1,7 @@
 {
   "id": "acct_voucher_check",
   "title": "⑦ 伝票チェック",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

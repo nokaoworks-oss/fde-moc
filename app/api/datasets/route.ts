@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { parseTable, SUPPORTED_EXT } from "@/lib/ingest/table";
+import { parseTable, SUPPORTED_EXT, unsupportedMessage } from "@/lib/ingest/table";
 import { attributeType } from "@/lib/ontology/schema";
 import { registerDataset, listDatasets, DuplicateKeyError } from "@/lib/datasets/store";
 import { withRoute } from "@/lib/api/with-validation";
@@ -36,7 +36,7 @@ async function postRoute(req: Request) {
   if (!name)
     return NextResponse.json({ error: "データセット名を入力してください" }, { status: 400 });
   if (!SUPPORTED_EXT.test(file.name))
-    return NextResponse.json({ error: "対応外の形式です" }, { status: 400 });
+    return NextResponse.json({ error: unsupportedMessage(file.name) }, { status: 400 });
 
   let columns: z.infer<typeof columnsSchema>;
   try {

@@ -1,6 +1,7 @@
 {
   "id": "acct_journal_book",
   "title": "① 仕訳帳",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

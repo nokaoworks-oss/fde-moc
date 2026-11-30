@@ -2,10 +2,16 @@ import * as XLSX from "xlsx";
 import type { AttributeType } from "@/lib/ontology/schema";
 
 /**
- * 汎用テーブル取込（server専用）。CSV / TSV / Excel / JSON を統一的に読み、
+ * 汎用テーブル取込（server専用）。CSV / TSV / Excel を統一的に読み、
  * 「列 × 行」と、値から推定した各列の型を返す。オントロジー型には依存しない
  * 独立のデータビューア用（＝何を取り込んだかを確認する）。
  * バンドラ環境では XLSX.readFile が fs を解決できないため XLSX.read(buffer) を使う。
+ *
+ * **取り込めるのは表形式だけ。JSON は受け取らない。**
+ * JSON は入れ子も型の混在も自由なので、「どれが列か」をこちらが推し量ることになる。
+ * 推し量った結果は当たっているように見えて、入れ子が潰れていても気づけない
+ * （値が `[object Object]` になっているのに、行数と列名は揃っている）。
+ * 表計算で開ける形にしてもらえば、何が列で何が行かは人が決めたとおりになる。
  */
 
 export type ParsedTable = {
@@ -44,16 +50,28 @@ export type TableColumn = {
   compatibleTypes: AttributeType[];
 };
 
-const isJson = (f: string) => /\.json$/i.test(f);
 const isTsv = (f: string) => /\.tsv$/i.test(f);
 
 /** 対応拡張子かどうか（アップロード検証と共用） */
-export const SUPPORTED_EXT = /\.(csv|tsv|xlsx|xls|json)$/i;
+export const SUPPORTED_EXT = /\.(csv|tsv|xlsx|xls)$/i;
+
+/** 画面と説明文で同じ並びを使う（表記がずれると、どれが正しいのか分からなくなる）。 */
+export const SUPPORTED_LABEL = "CSV / TSV / Excel";
+
+/**
+ * 受け取れないファイルを断る文言。
+ *
+ * 「対応外です」だけでは、何に直せばよいかが分からない。
+ * とくに JSON は以前は取り込めたので、理由と直し方まで書く。
+ */
+export function unsupportedMessage(filename: string): string {
+  if (/\.json$/i.test(filename))
+    return `JSON は取り込めません。表形式（${SUPPORTED_LABEL}）にしてから取り込んでください。`;
+  return `取り込めない形式です（${SUPPORTED_LABEL}）。`;
+}
 
 /** ファイル名と中身から「列・行」を取り出す。 */
 export function parseTable(filename: string, buf: Buffer): ParsedTable {
-  if (isJson(filename)) return parseJson(buf);
-
   // CSV/TSV/Excel は SheetJS で統一処理。TSV はタブ区切りを明示。
   // raw:true で数値書式の自動適用を無効化。型推定は inferColumnType で行う。
   // Excel は cellDates:true で日付セルを Date オブジェクトとして取得し、fmtDate で文字列化する。
@@ -89,41 +107,6 @@ export function parseTable(filename: string, buf: Buffer): ParsedTable {
   return { columns, rows, encoding: decoded?.encoding };
 }
 
-/** JSON（オブジェクトの配列を想定）を列・行へ正規化。ネストは表示用に文字列化。 */
-function parseJson(buf: Buffer): ParsedTable {
-  const data: unknown = JSON.parse(decodeText(buf).text);
-
-  const arr: unknown[] | null = Array.isArray(data)
-    ? data
-    : data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).rows)
-      ? ((data as Record<string, unknown>).rows as unknown[])
-      : null;
-
-  if (!arr) {
-    throw new Error("テーブル形式ではありません（オブジェクトの配列が必要です）");
-  }
-
-  // 各要素をレコード化（プリミティブは value 列に）
-  const records = arr.map((r) =>
-    r && typeof r === "object" && !Array.isArray(r)
-      ? (r as Record<string, unknown>)
-      : { value: r },
-  );
-
-  const columns: string[] = [];
-  for (const rec of records)
-    for (const k of Object.keys(rec)) if (!columns.includes(k)) columns.push(k);
-
-  const rows = records.map((rec) => {
-    const o: Record<string, unknown> = {};
-    for (const k of columns) {
-      const v = rec[k];
-      o[k] = v !== null && typeof v === "object" ? JSON.stringify(v) : (v ?? "");
-    }
-    return o;
-  });
-  return { columns, rows };
-}
 
 /** SheetJS の sheet_to_json と同じルールで重複列名をリネーム（_1, _2, ...） */
 function dedup(names: string[]): string[] {

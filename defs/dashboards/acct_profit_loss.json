@@ -1,6 +1,7 @@
 {
   "id": "acct_profit_loss",
   "title": "④ 損益計算書 P/L",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

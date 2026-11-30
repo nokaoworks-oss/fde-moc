@@ -1,6 +1,7 @@
 {
   "id": "acct_entry",
   "title": "⓪ 仕訳入力",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

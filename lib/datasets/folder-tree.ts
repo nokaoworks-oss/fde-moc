@@ -44,3 +44,14 @@ export function buildFolderTree<T extends { folder?: string }>(
 export function countItems<T>(n: FolderNode<T>): number {
   return n.datasets.length + n.folders.reduce((s, f) => s + countItems(f), 0);
 }
+
+/**
+ * 画面に並ぶ順にデータセットを平らに並べる。
+ *
+ * Shift クリックの範囲選択に使う ―― 範囲は「見えている順」で決まるので、
+ * 描画と同じ順（フォルダを先に、同じ深さでは自分のデータセットを後に）で返す。
+ * 描画側と別々に順を決めると、Shift で選ばれる範囲が見た目とずれる。
+ */
+export function flattenDatasets<T>(n: FolderNode<T>): T[] {
+  return [...n.folders.flatMap(flattenDatasets), ...n.datasets];
+}

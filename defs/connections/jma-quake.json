@@ -1,0 +1,26 @@
+{
+  "id": "jma-quake",
+  "label": "気象庁 地震情報（震源・震度）",
+  "source": {
+    "kind": "rest",
+    "url": "https://www.jma.go.jp/bosai/quake/data/list.json",
+    "method": "GET",
+    "headers": [],
+    "rowsPath": "",
+    "fields": [
+      "json",
+      "ctt",
+      "at",
+      "anm",
+      "mag",
+      "maxi",
+      "ttl",
+      "ift",
+      "eid",
+      "cod"
+    ]
+  },
+  "dataset": "気象庁_地震情報",
+  "schedule": "manual",
+  "transaction": "snapshot"
+}

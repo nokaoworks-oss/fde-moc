@@ -15,6 +15,7 @@ import { inferColumnType } from "@/lib/ingest/table";
 import { applyMapping, describeMismatch, matchColumns } from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { fireDatasetUpdated, type TriggerFireResult } from "@/lib/triggers/engine";
+import { selectFields } from "@/lib/connections/select";
 
 /**
  * 汎用データコネクション同期エンジン（server専用）。
@@ -75,7 +76,8 @@ async function fetchRows(source: ConnectorConfig): Promise<Row[]> {
     if (!res.ok) throw new Error(`取得に失敗しました（HTTP ${res.status}）`);
     const json = (await res.json().catch(() => null)) as unknown;
     if (json === null) throw new Error("レスポンスがJSONではありません");
-    return resolveRows(json, source.rowsPath).map(normalizeRecord);
+    const rows = resolveRows(json, source.rowsPath).map(normalizeRecord);
+    return selectFields(rows, source.fields);
   }
   throw new Error("未対応のコネクタ種別です");
 }

@@ -639,6 +639,16 @@ export type DashboardParam = z.infer<typeof dashboardParam>;
 export const dashboardDef = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
+  /**
+   * 束ね（どのワークショップのものか）。空なら「その他」。
+   *
+   * 1 つの業務は 1 画面では終わらない（会計なら仕訳入力・仕訳帳・試算表…）。
+   * 束ねが無いと、増えるほど一覧がただ長くなって「どれを開けばよいか」が分からなくなる。
+   * **コードで分類しない** ―― 何を同じ束ねにするかは業務の都合なので、定義で宣言する。
+   */
+  group: z.string().default(""),
+  /** 一覧に出す一行説明（何をする画面か）。 */
+  description: z.string().default(""),
   params: z.array(dashboardParam).default([]),
   tiles: z.array(dashboardTile),
 });
@@ -780,6 +790,15 @@ export const connectorConfig = z.discriminatedUnion("kind", [
       .default([]), // 認証ヘッダ等（デモ用。本番は秘匿値を外部化すること）
     // レスポンスJSON中で行配列がある場所（"" = ルートが配列 / "records" = data.records のドット区切り）
     rowsPath: z.string().default(""),
+    /**
+     * 列にする項目を宣言する（空＝受信した項目を全部）。
+     *
+     * API の応答には入れ子や、こちらで使わない項目が混ざる。全部受けると
+     * 入れ子が JSON 文字列のままセルに入り、**表として読めないものが黙って列になる**。
+     * 何を列にするかは受信データに推し量らせず、定義で決める。
+     * 宣言した項目が受信データに無ければ同期を止める（空欄で埋めない）。
+     */
+    fields: z.array(z.string().min(1)).default([]),
   }),
 ]);
 export type ConnectorConfig = z.infer<typeof connectorConfig>;

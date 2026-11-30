@@ -1,6 +1,7 @@
 {
   "id": "acct_trial_balance",
   "title": "② 合計残高試算表",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

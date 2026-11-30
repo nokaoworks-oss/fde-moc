@@ -1,6 +1,7 @@
 {
   "id": "acct_sub_ledger",
   "title": "⑤ 補助科目残高",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",

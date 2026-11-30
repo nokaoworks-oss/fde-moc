@@ -19,6 +19,7 @@ import {
   Trash2,
   GripVertical,
   Plus,
+  Pencil,
   type LucideIcon,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -36,6 +37,15 @@ type RepoItem = {
   href: string;
   meta?: string;
 };
+
+type RepoResponse = {
+  items?: RepoItem[];
+  foldersConfig?: { folders?: string[]; assignments?: Record<string, string> };
+};
+
+/** リポジトリの中身を取りに行くだけ（反映は呼び出し側）。 */
+const fetchRepo = (): Promise<RepoResponse> =>
+  fetch("/api/repository").then((r) => r.json());
 
 type FolderNode = {
   name: string;
@@ -109,16 +119,38 @@ export function RepositoryView() {
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState("");
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  // 断られた理由を出すため。黙って戻ると「操作したのに変わらない」としか分からない
+  const [error, setError] = useState("");
+
+  // 取得（fetchRepo）と反映（apply）を分ける。効果の中で同期的に setState すると
+  // 描画のあとにもう一度描画が走る（React の set-state-in-effect）
+  const apply = useCallback((d: RepoResponse) => {
+    setItems(d.items ?? []);
+    setFolders(d.foldersConfig?.folders ?? []);
+    setAssignments(d.foldersConfig?.assignments ?? {});
+  }, []);
+  const reload = useCallback(() => fetchRepo().then(apply), [apply]);
 
   useEffect(() => {
-    fetch("/api/repository")
-      .then((r) => r.json())
-      .then((d) => {
-        setItems(d.items ?? []);
-        setFolders(d.foldersConfig?.folders ?? []);
-        setAssignments(d.foldersConfig?.assignments ?? {});
-      });
-  }, []);
+    fetchRepo().then(apply);
+  }, [apply]);
+
+  /**
+   * フォルダの名前を変える。
+   * 中身（配下のフォルダと、割り当てた定義）は一緒に動く。
+   */
+  async function handleRenameFolder(path: string, name: string) {
+    if (!name.trim() || name.trim() === path.split("/").pop()) return;
+    const res = await fetch("/api/repository/folders", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: path, name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data.error ?? "フォルダの名前を変更できません");
+    setError("");
+    await reload();
+  }
 
   function open(item: RepoItem) {
     router.push(item.href);
@@ -281,6 +313,7 @@ export function RepositoryView() {
       ) : (
         <Card>
           <CardContent className="py-4 space-y-1">
+            {error && <p className="mb-2 text-sm text-destructive">{error}</p>}
             {/* ルートフォルダ作成 */}
             <div className="flex items-center gap-2 mb-3 pb-3 border-b">
               <FolderPlus className="size-4 shrink-0 text-muted-foreground" />
@@ -301,8 +334,7 @@ export function RepositoryView() {
               <RepoFolderNode
                 key={node.path}
                 node={node}
-                depth={0}
-                itemsByFolder={itemsByFolder}
+                  itemsByFolder={itemsByFolder}
                 allPaths={allPaths}
                 assignments={assignments}
                 dragOverTarget={dragOverTarget}
@@ -310,6 +342,7 @@ export function RepositoryView() {
                 onAssign={handleAssign}
                 onDeleteFolder={handleDeleteFolder}
                 onCreateSubfolder={handleCreateSubfolder}
+                onRenameFolder={handleRenameFolder}
                 onMoveFolder={handleMoveFolder}
                 onDrop={onDrop}
                 onDragOver={onDragOver}
@@ -352,7 +385,6 @@ export function RepositoryView() {
 
 function RepoFolderNode({
   node,
-  depth,
   itemsByFolder,
   allPaths,
   assignments,
@@ -361,13 +393,13 @@ function RepoFolderNode({
   onAssign,
   onDeleteFolder,
   onCreateSubfolder,
+  onRenameFolder,
   onMoveFolder,
   onDrop,
   onDragOver,
   onDragLeave,
 }: {
   node: FolderNode;
-  depth: number;
   itemsByFolder: Map<string, RepoItem[]>;
   allPaths: string[];
   assignments: Record<string, string>;
@@ -376,6 +408,7 @@ function RepoFolderNode({
   onAssign: (itemId: string, folder: string) => void;
   onDeleteFolder: (name: string) => void;
   onCreateSubfolder: (parent: string, name: string) => void;
+  onRenameFolder: (path: string, name: string) => void;
   onMoveFolder: (source: string, targetParent: string) => void;
   onDrop: (e: DragEvent, folder: string) => void;
   onDragOver: (e: DragEvent, target: string) => void;
@@ -384,6 +417,9 @@ function RepoFolderNode({
   const [open, setOpen] = useState(true);
   const [adding, setAdding] = useState(false);
   const [subName, setSubName] = useState("");
+  // 名前を変えている最中は、その行の名前を入力欄にする（エクスプローラーと同じ）
+  const [renaming, setRenaming] = useState(false);
+  const [newFolderName, setNewFolderName] = useState(node.name);
   const isDragOver = dragOverTarget === node.path;
   const folderItems = itemsByFolder.get(node.path) ?? [];
 
@@ -413,19 +449,52 @@ function RepoFolderNode({
         draggable
         onDragStart={handleFolderDragStart}
         className="flex items-center gap-1 group cursor-grab active:cursor-grabbing"
-        style={{ paddingLeft: depth * 16 }}
       >
         <GripVertical className="size-3 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground/70" />
+        {renaming ? (
+          <div className="flex flex-1 items-center gap-1.5 py-1">
+            <Folder className="size-4 shrink-0 text-primary" />
+            <Input
+              autoFocus
+              value={newFolderName}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  setRenaming(false);
+                  onRenameFolder(node.path, newFolderName);
+                }
+                if (e.key === "Escape") {
+                  setRenaming(false);
+                  setNewFolderName(node.name);
+                }
+              }}
+              onBlur={() => {
+                setRenaming(false);
+                onRenameFolder(node.path, newFolderName);
+              }}
+              className="h-6 text-xs flex-1 max-w-[200px]"
+            />
+          </div>
+        ) : (
+          <button
+            onClick={() => setOpen((v) => !v)}
+            className="flex flex-1 items-center gap-1.5 rounded py-1.5 pr-2 text-left text-sm font-medium hover:bg-accent/50 transition-colors"
+          >
+            {open ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
+            {open ? <FolderOpen className="size-4 shrink-0 text-primary" /> : <Folder className="size-4 shrink-0 text-primary" />}
+            <span className="truncate">{node.name}</span>
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              {folderItems.length}
+            </span>
+          </button>
+        )}
         <button
-          onClick={() => setOpen((v) => !v)}
-          className="flex flex-1 items-center gap-1.5 rounded py-1.5 pr-2 text-left text-sm font-medium hover:bg-accent/50 transition-colors"
+          onClick={() => { setNewFolderName(node.name); setRenaming(true); }}
+          className="opacity-0 group-hover:opacity-100 rounded p-1 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-opacity"
+          title="名前の変更"
         >
-          {open ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
-          {open ? <FolderOpen className="size-4 shrink-0 text-primary" /> : <Folder className="size-4 shrink-0 text-primary" />}
-          <span className="truncate">{node.name}</span>
-          <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {folderItems.length}
-          </span>
+          <Pencil className="size-3" />
         </button>
         <button
           onClick={() => { setAdding(true); setOpen(true); }}
@@ -443,7 +512,7 @@ function RepoFolderNode({
         </button>
       </div>
       {open && (
-        <div style={{ paddingLeft: depth * 16 + 20 }}>
+        <div style={{ paddingLeft: 14 }}>
           {/* サブフォルダ作成インライン */}
           {adding && (
             <div className="flex items-center gap-1.5 py-1">
@@ -471,7 +540,7 @@ function RepoFolderNode({
             <RepoFolderNode
               key={child.path}
               node={child}
-              depth={0}
+
               itemsByFolder={itemsByFolder}
               allPaths={allPaths}
               assignments={assignments}
@@ -480,6 +549,7 @@ function RepoFolderNode({
               onAssign={onAssign}
               onDeleteFolder={onDeleteFolder}
               onCreateSubfolder={onCreateSubfolder}
+              onRenameFolder={onRenameFolder}
               onMoveFolder={onMoveFolder}
               onDrop={onDrop}
               onDragOver={onDragOver}
@@ -542,8 +612,12 @@ function ItemRow({
         className="flex flex-1 items-center gap-2 min-w-0 text-left text-foreground/80 hover:text-foreground transition-colors"
       >
         <Icon className="size-3.5 shrink-0 text-primary/80" />
-        <span className="truncate">{item.name}</span>
-        <span className="shrink-0 text-[10px] text-muted-foreground">{CAT_LABEL[item.category]}</span>
+        <span className="min-w-0 flex-1 truncate">{item.name}</span>
+        {/* 種別はアイコンでも分かる。幅が足りないときは名前を優先する
+            （名前が読めないと、何が入っているフォルダなのか分からない） */}
+        <span className="ml-auto hidden shrink-0 text-[10px] text-muted-foreground xl:inline">
+          {CAT_LABEL[item.category]}
+        </span>
         {item.meta && (
           <span className="shrink-0 text-[10px] text-muted-foreground/60">{item.meta}</span>
         )}

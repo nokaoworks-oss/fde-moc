@@ -2,21 +2,48 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plug, Play, Trash2, Eye, Loader2, Plus, Send, ArrowLeftRight } from "lucide-react";
+import {
+  Plug,
+  Play,
+  Trash2,
+  Eye,
+  Loader2,
+  Plus,
+  Send,
+  ArrowLeftRight,
+  Pencil,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
+/**
+ * 画面が受け取る接続設定。
+ *
+ * 編集でそのまま書き戻せるよう、定義の中身をほぼそのまま持つ。
+ * **ヘッダーの値だけは持たない**（名前だけ）―― 認証情報を職員のブラウザに
+ * 配らないため。値はサーバに置いたまま引き継がれる。
+ */
 export type ConnectionRow = {
   id: string;
   label: string;
-  url: string;
-  method: string;
+  source: {
+    url: string;
+    method: string;
+    rowsPath: string;
+    fields: string[];
+    headerKeys: string[];
+  };
   dataset: string;
   schedule: string;
   transaction: string;
-  outbound: { url: string; onDatasetUpdate: boolean } | null;
+  outbound: {
+    url: string;
+    method: string;
+    onDatasetUpdate: boolean;
+    headerKeys: string[];
+  } | null;
 };
 
 const SCHEDULE_LABELS: Record<string, string> = {
@@ -41,6 +68,9 @@ export function ConnectionsView({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [runMsg, setRunMsg] = useState<{ id: string; ok: boolean; msg: string } | null>(null);
+  // 編集はフォームを作り直して始める（効果で state を入れ替えると、
+  // 描画のあとにもう一度描画が走る）。key が変わるので初期値から組み直される
+  const [editing, setEditing] = useState<ConnectionRow | null>(null);
 
   async function run(id: string) {
     setBusy(id);
@@ -133,17 +163,33 @@ export function ConnectionsView({
                           <Send className="size-4" /> 送信
                         </Button>
                       )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditing(c)}
+                        disabled={busy === c.id}
+                      >
+                        <Pencil className="size-4" /> 編集
+                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => remove(c.id)} disabled={busy === c.id}>
                         <Trash2 className="size-4" />
                       </Button>
                     </div>
                   </div>
                   <div className="mt-2 text-xs text-muted-foreground break-all">
-                    受信: {c.method} {c.url} → データセット「{c.dataset}」
+                    受信: {c.source.method} {c.source.url} → データセット「{c.dataset}」
+                    <br />
+                    取る項目:{" "}
+                    {c.source.fields.length
+                      ? c.source.fields.join("、")
+                      : "受信した項目をすべて"}
+                    {c.source.rowsPath && `／行の場所: ${c.source.rowsPath}`}
+                    {c.source.headerKeys.length > 0 &&
+                      `／ヘッダー: ${c.source.headerKeys.join("、")}（値は非表示）`}
                     {c.outbound && (
                       <>
                         <br />
-                        送信: データセット「{c.dataset}」→ {c.outbound.url}
+                        送信: データセット「{c.dataset}」→ {c.outbound.method} {c.outbound.url}
                         {c.outbound.onDatasetUpdate && "（更新時に自動送信）"}
                       </>
                     )}
@@ -160,29 +206,46 @@ export function ConnectionsView({
         </ul>
       )}
 
-      <AddConnection datasetNames={datasetNames} />
+      <AddConnection
+        key={editing?.id ?? "new"}
+        datasetNames={datasetNames}
+        initial={editing}
+        onDone={() => setEditing(null)}
+      />
     </div>
   );
 }
 
-function AddConnection({ datasetNames }: { datasetNames: string[] }) {
+function AddConnection({
+  datasetNames,
+  initial,
+  onDone,
+}: {
+  datasetNames: string[];
+  /** 編集するときの既存設定（新規は null）。 */
+  initial?: ConnectionRow | null;
+  onDone: () => void;
+}) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState("");
-  const [id, setId] = useState("");
-  const [url, setUrl] = useState("");
-  const [method, setMethod] = useState("GET");
-  const [rowsPath, setRowsPath] = useState("");
+  const editing = initial != null;
+  const [open, setOpen] = useState(editing);
+  const [label, setLabel] = useState(initial?.label ?? "");
+  const [id, setId] = useState(initial?.id ?? "");
+  const [url, setUrl] = useState(initial?.source.url ?? "");
+  const [method, setMethod] = useState(initial?.source.method ?? "GET");
+  const [rowsPath, setRowsPath] = useState(initial?.source.rowsPath ?? "");
+  // 取る項目は「、」「,」「空白」どれで区切ってもよい（人が書くので揃わない）
+  const [fieldsText, setFieldsText] = useState((initial?.source.fields ?? []).join("、"));
   const [headerKey, setHeaderKey] = useState("");
   const [headerVal, setHeaderVal] = useState("");
-  const [dataset, setDataset] = useState("");
-  const [schedule, setSchedule] = useState("manual");
-  const [transaction, setTransaction] = useState("snapshot");
+  const [dataset, setDataset] = useState(initial?.dataset ?? "");
+  const [schedule, setSchedule] = useState(initial?.schedule ?? "manual");
+  const [transaction, setTransaction] = useState(initial?.transaction ?? "snapshot");
   // 送信設定（outbound・双方向）
-  const [outEnabled, setOutEnabled] = useState(false);
-  const [outUrl, setOutUrl] = useState("");
-  const [outMethod, setOutMethod] = useState("POST");
-  const [outOnUpdate, setOutOnUpdate] = useState(false);
+  const [outEnabled, setOutEnabled] = useState(initial?.outbound != null);
+  const [outUrl, setOutUrl] = useState(initial?.outbound?.url ?? "");
+  const [outMethod, setOutMethod] = useState(initial?.outbound?.method ?? "POST");
+  const [outOnUpdate, setOutOnUpdate] = useState(initial?.outbound?.onDatasetUpdate ?? false);
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [busy, setBusy] = useState<"" | "preview" | "save">("");
   const [error, setError] = useState("");
@@ -196,6 +259,11 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
         url,
         method,
         rowsPath,
+        fields: fieldsText
+          .split(/[,、\s]+/)
+          .map((f) => f.trim())
+          .filter((f) => f !== ""),
+        // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
         headers: headerKey ? [{ key: headerKey, value: headerVal }] : [],
       },
       dataset,
@@ -208,7 +276,11 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
   }
 
   function validate(): boolean {
-    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(id) || !dataset.trim()) {
+    // 編集では機械キーを変えさせない（入力も無効）ので、形は見ない。
+    // ここで見ると、画面の外で作った定義を画面が拒んで保存できなくなる。
+    // ハイフンを許すのも同じ理由 ―― defs には既にハイフン入りの id がある
+    const idOk = editing || /^[a-z][a-z0-9_-]*$/.test(id);
+    if (!label.trim() || !idOk || !dataset.trim()) {
       setError("同期名・機械キー（英小文字始まり）・取込先データセット名が必要です。");
       return false;
     }
@@ -257,6 +329,7 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
         return;
       }
       setOpen(false);
+      onDone();
       router.refresh();
     } finally {
       setBusy("");
@@ -274,7 +347,9 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
   return (
     <Card>
       <CardContent className="pt-6 space-y-5">
-        <div className="text-sm font-medium">同期の編集</div>
+        <div className="text-sm font-medium">
+          {editing ? `同期の編集: ${initial?.label}` : "同期の追加"}
+        </div>
 
         {/* 接続元（外部システム API） */}
         <Section title="接続元（REST API）">
@@ -283,7 +358,13 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
               <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
             </Field>
             <Field label="機械キー（英小文字）">
-              <Input value={id} onChange={(e) => setId(e.target.value)} placeholder="snake_case" />
+              {/* 編集では変えさせない。変えると別のファイルが作られ、元の定義が取り残される */}
+              <Input
+                value={id}
+                onChange={(e) => setId(e.target.value)}
+                placeholder="snake_case"
+                disabled={editing}
+              />
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
@@ -305,6 +386,23 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
               <Input value={headerVal} onChange={(e) => setHeaderVal(e.target.value)} placeholder="Bearer …" />
             </Field>
           </div>
+          {editing && initial.source.headerKeys.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              保存済みのヘッダー「{initial.source.headerKeys.join("、")}」は、値を画面に出さず
+              そのまま引き継ぎます。入れ替えるときだけ、上に名前と値を入力してください。
+            </p>
+          )}
+          <Field label="列にする項目（任意・空なら受信した項目をすべて）">
+            <Input
+              value={fieldsText}
+              onChange={(e) => setFieldsText(e.target.value)}
+              placeholder="id、name、updated_at"
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              入れ子や使わない項目を列にしないための指定です。ここで挙げた項目が受信データに
+              無いときは、空欄で埋めずに同期を止めます。プレビューで項目名を確かめられます。
+            </p>
+          </Field>
         </Section>
 
         {/* データセット */}
@@ -384,7 +482,14 @@ function AddConnection({ datasetNames }: { datasetNames: string[] }) {
             {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
             保存する
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setOpen(false);
+              onDone();
+            }}
+          >
             キャンセル
           </Button>
         </div>

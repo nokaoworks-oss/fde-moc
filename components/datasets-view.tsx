@@ -19,6 +19,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { MaterializePanel } from "@/components/materialize-panel";
 import { LockPanel } from "@/components/lock-panel";
 import { ExportButtons } from "@/components/export-buttons";
@@ -134,11 +135,39 @@ export function DatasetsView() {
     await loadList();
   }
 
+  /**
+   * フォルダを削除する。
+   *
+   * 中身があるときは、**何が起きるかを先に見せてから**消す。
+   * 中のデータセットは消さず 1 つ上へ移す ―― フォルダは置き場所の名札であって、
+   * データの入れ物ではないため（エクスプローラーと意図的に違える 1 点）。
+   */
   async function deleteFolder(path: string) {
-    const res = await fetch(`/api/datasets/folders?path=${encodeURIComponent(path)}`, {
-      method: "DELETE",
-    });
+    const url = `/api/datasets/folders?path=${encodeURIComponent(path)}`;
+    const has = (await fetch(
+      `/api/datasets/folders?contents=${encodeURIComponent(path)}`,
+    ).then((r) => r.json())) as { datasets: number; folders: number };
+
+    if (has.datasets > 0 || has.folders > 0) {
+      setConfirmDelete({ path, ...has });
+      return;
+    }
+    const res = await fetch(url, { method: "DELETE" });
     if (!res.ok) setNotice((await res.json()).error ?? "フォルダを削除できません");
+    await loadList();
+  }
+
+  /** 中身ごと削除する（確認したあと）。 */
+  async function deleteFolderWithContents(path: string) {
+    setConfirmDelete(null);
+    const res = await fetch(
+      `/api/datasets/folders?path=${encodeURIComponent(path)}&contents=move`,
+      { method: "DELETE" },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) setNotice(data.error ?? "フォルダを削除できません");
+    else if (data.moved > 0)
+      setNotice(`フォルダを削除し、${data.moved}件を 1 つ上へ移しました。`);
     await loadList();
   }
 
@@ -214,19 +243,100 @@ export function DatasetsView() {
     }
   }
 
-  async function moveFolder(id: string, folder: string) {
-    setActing("フォルダ移動中…");
+  // 名前を変えているフォルダ（Windows と同じで、その場で書き換える）
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+  /**
+   * 選んでいるデータセット（エクスプローラーと同じ複数選択）。
+   * Ctrl で足し引き、Shift で範囲。まとめてドラッグすると全部動く。
+   */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Shift の範囲選択の起点。 */
+  const [anchor, setAnchor] = useState<string | null>(null);
+  /** 中身のあるフォルダを消そうとしている（確認を出す）。 */
+  const [confirmDelete, setConfirmDelete] = useState<{
+    path: string;
+    datasets: number;
+    folders: number;
+  } | null>(null);
+
+  /**
+   * フォルダの名前を変える／別の親へ移す。
+   * 中身（配下のフォルダと、入っているデータセット）は一緒に動く。
+   */
+  /**
+   * 行をクリックしたとき。
+   *
+   * 素のクリックは「1 つ選んで中身を出す」（これまでと同じ）。
+   * Ctrl は足し引き、Shift は起点からの範囲。複数選んでいる間は
+   * 中身の表示を切り替えない ―― 選び直すたびに右側が入れ替わると落ち着かない。
+   */
+  function pick(id: string, mod: { ctrl: boolean; shift: boolean }, order: string[]) {
+    if (mod.shift && anchor) {
+      const i = order.indexOf(anchor);
+      const j = order.indexOf(id);
+      if (i >= 0 && j >= 0) {
+        setSelected(new Set(order.slice(Math.min(i, j), Math.max(i, j) + 1)));
+        return;
+      }
+    }
+    if (mod.ctrl) {
+      const next = new Set(selected);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      setSelected(next);
+      setAnchor(id);
+      return;
+    }
+    setSelected(new Set([id]));
+    setAnchor(id);
+    void open(id);
+  }
+
+  // 画面に並ぶ順（Shift の範囲選択に使う）。描画に使うツリーから作るので、
+  // 見た目と範囲がずれない
+  const tree = buildFolderTree(list ?? [], folders, (a, b) => a.name.localeCompare(b.name));
+  const order = flattenDatasets(tree).map((d) => d.id);
+
+  async function repathFolder(source: string, body: { name?: string; parent?: string }) {
+    const res = await fetch("/api/datasets/folders", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, ...body }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setRenamingFolder(null);
+    // 断られた理由はそのまま出す。黙って戻ると「動かない」としか分からない
+    if (!res.ok) return setNotice(data.error ?? "フォルダを変更できません");
+    await loadList();
+  }
+
+  /**
+   * データセットをフォルダへ移す。
+   *
+   * 選んでいるものを **まとめて**動かす（エクスプローラーと同じ）。
+   * 1 件ずつしか動かせないと、22 件を分類するのに 22 回ドラッグすることになる。
+   */
+  async function moveFolder(ids: string[], folder: string) {
+    if (ids.length === 0) return;
+    setActing(ids.length > 1 ? `${ids.length}件を移動中…` : "フォルダ移動中…");
     try {
-      await fetch(`/api/datasets/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder }),
-      });
+      for (const id of ids) {
+        await fetch(`/api/datasets/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folder }),
+        });
+      }
       await loadList();
-      await open(id);
+      await open(ids[ids.length - 1]);
     } finally {
       setActing("");
     }
+  }
+
+  /** ドラッグされたものを決める ―― 選択の中なら選択ごと、外なら掴んだ 1 件だけ。 */
+  function dragged(id: string): string[] {
+    return selected.has(id) && selected.size > 1 ? [...selected] : [id];
   }
 
   async function removeRow(id: string, rowid: number) {
@@ -320,9 +430,15 @@ export function DatasetsView() {
           <CardContent
             className="py-3"
             onDragOver={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // 空きをクリックしたら選択を外す（エクスプローラーと同じ）
+              if (e.target === e.currentTarget) setSelected(new Set());
+            }}
             onDrop={(e) => {
-              const id = e.dataTransfer.getData("id");
-              if (id) moveFolder(id, ""); // ルートへ移動
+              const ids = readDragIds(e.dataTransfer);
+              if (ids.length) moveFolder(ids, ""); // ルートへ移動
+              const src = e.dataTransfer.getData("folder");
+              if (src) repathFolder(src, { parent: "" });
             }}
             onContextMenu={(e) => {
               // 空きエリアの右クリック → ルートに新規フォルダ
@@ -330,6 +446,13 @@ export function DatasetsView() {
               setMenu({ x: e.clientX, y: e.clientY, kind: "root", target: "" });
             }}
           >
+            {/* 右クリックだけだと気づけない。エクスプローラーと同じく、
+                見える場所にも「新しいフォルダ」を置く */}
+            <div className="mb-1 flex justify-end">
+              <Button size="sm" variant="ghost" onClick={() => setCreating("")}>
+                <FolderPlus className="size-4" /> 新しいフォルダ
+              </Button>
+            </div>
             {creating !== null && (
               <CreateFolderInline
                 parent={creating}
@@ -341,15 +464,22 @@ export function DatasetsView() {
               />
             )}
             <FolderTree
-              node={buildFolderTree(list, folders, (a, b) => a.name.localeCompare(b.name))}
+              node={tree}
               depth={0}
               selectedId={detail?.meta.id}
+              selected={selected}
+              onPick={(id, mod) => pick(id, mod, order)}
+              onDragIds={dragged}
               onOpen={open}
               onMove={moveFolder}
+              onMoveFolder={(src, parent) => repathFolder(src, { parent })}
+              renaming={renamingFolder}
+              onRename={(path, name) => repathFolder(path, { name })}
+              onCancelRename={() => setRenamingFolder(null)}
               onMenu={(x, y, kind, target) => setMenu({ x, y, kind, target })}
             />
             <p className="mt-2 px-1 text-[11px] text-muted-foreground">
-              ダブルクリックで開く・ドラッグでフォルダへ移動・右クリックで操作メニュー
+              {selected.size > 1 ? `${selected.size} 件を選択中 ―― まとめてドラッグできます` : "クリックで選択（Ctrl で複数・Shift で範囲）・ダブルクリックで開く・ドラッグでフォルダへ移動・右クリックで名前の変更や削除"}
             </p>
           </CardContent>
         </Card>
@@ -374,8 +504,40 @@ export function DatasetsView() {
           onRecompute={recompute}
           onRemove={remove}
           onNewFolder={(parent) => setCreating(parent)}
+          onRenameFolder={(path) => setRenamingFolder(path)}
           onDeleteFolder={deleteFolder}
         />
+      )}
+
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4">
+          <Card className="max-w-md">
+            <CardContent className="space-y-3 py-5">
+              <div className="text-sm font-medium">
+                「{confirmDelete.path}」を削除しますか？
+              </div>
+              <p className="text-sm text-muted-foreground">
+                このフォルダには
+                {confirmDelete.folders > 0 && `サブフォルダ ${confirmDelete.folders} 個と`}
+                データセット {confirmDelete.datasets} 件が入っています。
+                <br />
+                <strong>データセットは消えません。</strong>1 つ上のフォルダへ移ります。
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => deleteFolderWithContents(confirmDelete.path)}
+                >
+                  削除して移す
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>
+                  やめる
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {mismatch && (
@@ -392,7 +554,7 @@ export function DatasetsView() {
       <input
         ref={replaceInput}
         type="file"
-        accept=".csv,.tsv,.xlsx,.xls,.json"
+        accept=".csv,.tsv,.xlsx,.xls"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -627,57 +789,105 @@ function AddRowForm({
 
 /* ---------- フォルダ構造（Windows 風） ---------- */
 
-import { buildFolderTree, countItems, type FolderNode } from "@/lib/datasets/folder-tree";
+import {
+  buildFolderTree,
+  countItems,
+  flattenDatasets,
+  type FolderNode,
+} from "@/lib/datasets/folder-tree";
 
 type MenuCb = (x: number, y: number, kind: "dataset" | "folder", target: string) => void;
 
-function FolderTree({
-  node,
-  depth,
-  selectedId,
-  onOpen,
-  onMove,
-  onMenu,
-}: {
+/**
+ * ドラッグで運ばれてきたデータセットを読む。
+ *
+ * 1 件なら "id"、複数なら "ids"。受け取る側を 1 つにしておかないと、
+ * 「フォルダへは複数入るのにルートへは 1 件しか戻せない」といった差が出る。
+ */
+function readDragIds(dt: DataTransfer): string[] {
+  const many = dt.getData("ids");
+  if (many) {
+    try {
+      const v = JSON.parse(many) as unknown;
+      if (Array.isArray(v)) return v.map((x) => String(x));
+    } catch {
+      // 壊れていれば 1 件として読み直す
+    }
+  }
+  const one = dt.getData("id");
+  return one ? [one] : [];
+}
+
+type TreeProps = {
   node: FolderNode<Meta>;
   depth: number;
   selectedId?: string;
+  /** 選んでいるデータセット。 */
+  selected: Set<string>;
+  onPick: (id: string, mod: { ctrl: boolean; shift: boolean }) => void;
+  /** ドラッグで動かす対象（選択の中なら選択ごと）。 */
+  onDragIds: (id: string) => string[];
   onOpen: (id: string, scroll?: boolean) => void;
-  onMove: (id: string, folder: string) => void;
+  onMove: (ids: string[], folder: string) => void;
+  /** フォルダごと別の親へ移す。 */
+  onMoveFolder: (source: string, parent: string) => void;
+  /** いま名前を変えているフォルダ（その行が入力欄になる）。 */
+  renaming: string | null;
+  onRename: (path: string, name: string) => void;
+  onCancelRename: () => void;
   onMenu: MenuCb;
-}) {
+};
+
+function FolderTree({ node, depth, ...rest }: TreeProps) {
   return (
     <div>
       {node.folders.map((f) => (
-        <FolderBranch key={f.path} node={f} depth={depth} selectedId={selectedId} onOpen={onOpen} onMove={onMove} onMenu={onMenu} />
+        <FolderBranch key={f.path} node={f} depth={depth} {...rest} />
       ))}
       {node.datasets.map((d) => (
-        <DatasetRow key={d.id} d={d} depth={depth} selected={selectedId === d.id} onOpen={onOpen} onMenu={onMenu} />
+        <DatasetRow
+          key={d.id}
+          d={d}
+          depth={depth}
+          current={rest.selectedId === d.id}
+          selected={rest.selected.has(d.id)}
+          onPick={rest.onPick}
+          onDragIds={rest.onDragIds}
+          onOpen={rest.onOpen}
+          onMenu={rest.onMenu}
+        />
       ))}
     </div>
   );
 }
 
-function FolderBranch({
-  node,
-  depth,
-  selectedId,
-  onOpen,
-  onMove,
-  onMenu,
-}: {
-  node: FolderNode<Meta>;
-  depth: number;
-  selectedId?: string;
-  onOpen: (id: string, scroll?: boolean) => void;
-  onMove: (id: string, folder: string) => void;
-  onMenu: MenuCb;
-}) {
+function FolderBranch({ node, depth, ...rest }: TreeProps) {
+  const { onMove, onMoveFolder, renaming, onRename, onCancelRename, onMenu } = rest;
   const [open, setOpen] = useState(true);
   const [dragOver, setDragOver] = useState(false);
+
+  // 名前を変えている最中は、その行を入力欄にする（エクスプローラーと同じ）
+  if (renaming === node.path)
+    return (
+      <div>
+        <RenameFolderInline
+          depth={depth}
+          current={node.name}
+          onSubmit={(name) => onRename(node.path, name)}
+          onCancel={onCancelRename}
+        />
+        <FolderTree node={node} depth={depth + 1} {...rest} />
+      </div>
+    );
+
   return (
     <div>
       <button
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          e.dataTransfer.setData("folder", node.path);
+        }}
         onClick={() => setOpen((v) => !v)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -693,8 +903,10 @@ function FolderBranch({
         onDrop={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          const id = e.dataTransfer.getData("id");
-          if (id) onMove(id, node.path);
+          const ids = readDragIds(e.dataTransfer);
+          if (ids.length) onMove(ids, node.path);
+          const src = e.dataTransfer.getData("folder");
+          if (src) onMoveFolder(src, node.path);
           setDragOver(false);
         }}
         style={{ paddingLeft: `${depth * 16 + 4}px` }}
@@ -708,7 +920,7 @@ function FolderBranch({
         <span className="truncate">{node.name}</span>
         <span className="ml-1 text-[10px] font-normal text-muted-foreground">{countItems(node)}</span>
       </button>
-      {open && <FolderTree node={node} depth={depth + 1} selectedId={selectedId} onOpen={onOpen} onMove={onMove} onMenu={onMenu} />}
+      {open && <FolderTree node={node} depth={depth + 1} {...rest} />}
     </div>
   );
 }
@@ -716,21 +928,34 @@ function FolderBranch({
 function DatasetRow({
   d,
   depth,
+  current,
   selected,
+  onPick,
+  onDragIds,
   onOpen,
   onMenu,
 }: {
   d: Meta;
   depth: number;
+  /** いま中身を出しているもの。 */
+  current: boolean;
+  /** 選択に入っているもの。 */
   selected: boolean;
+  onPick: (id: string, mod: { ctrl: boolean; shift: boolean }) => void;
+  onDragIds: (id: string) => string[];
   onOpen: (id: string, scroll?: boolean) => void;
   onMenu: MenuCb;
 }) {
   return (
     <div
       draggable
-      onDragStart={(e) => e.dataTransfer.setData("id", d.id)}
-      onClick={() => onOpen(d.id)}
+      onDragStart={(e) => {
+        const ids = onDragIds(d.id);
+        // 複数なら ids、1 件なら id。受け取る側は readDragIds がどちらも読む
+        if (ids.length > 1) e.dataTransfer.setData("ids", JSON.stringify(ids));
+        else e.dataTransfer.setData("id", d.id);
+      }}
+      onClick={(e) => onPick(d.id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })}
       onDoubleClick={() => onOpen(d.id, true)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -738,10 +963,14 @@ function DatasetRow({
         onMenu(e.clientX, e.clientY, "dataset", d.id);
       }}
       style={{ paddingLeft: `${depth * 16 + 4}px`, userSelect: "none" }}
-      title="ダブルクリックで開く"
+      title="ダブルクリックで開く（Ctrl クリックで複数選択）"
       className={
         "flex cursor-pointer items-center gap-2 rounded py-1.5 pr-2 text-sm transition-colors " +
-        (selected ? "bg-primary/10 text-foreground" : "hover:bg-accent/50")
+        (selected
+          ? "bg-primary/20 text-foreground ring-1 ring-primary/40"
+          : current
+            ? "bg-primary/10 text-foreground"
+            : "hover:bg-accent/50")
       }
     >
       <Database className="size-4 shrink-0 text-muted-foreground" />
@@ -767,6 +996,7 @@ function ContextMenu({
   onRecompute,
   onRemove,
   onNewFolder,
+  onRenameFolder,
   onDeleteFolder,
 }: {
   menu: { x: number; y: number; kind: "dataset" | "folder" | "root"; target: string };
@@ -778,6 +1008,7 @@ function ContextMenu({
   onRecompute: (id: string) => void;
   onRemove: (id: string) => void;
   onNewFolder: (parent: string) => void;
+  onRenameFolder: (path: string) => void;
   onDeleteFolder: (path: string) => void;
 }) {
   const item = (label: string, icon: ReactNode, fn: () => void, danger = false) => (
@@ -812,14 +1043,52 @@ function ContextMenu({
       )}
       {menu.kind === "folder" && (
         <>
+          {item("名前の変更", <Pencil className="size-3.5" />, () => onRenameFolder(menu.target))}
           {item("新規サブフォルダ", <FolderPlus className="size-3.5" />, () => onNewFolder(menu.target))}
           <div className="my-1 border-t" />
-          {item("フォルダを削除（空のみ）", <Trash2 className="size-3.5" />, () => onDeleteFolder(menu.target), true)}
+          {item("フォルダを削除", <Trash2 className="size-3.5" />, () => onDeleteFolder(menu.target), true)}
         </>
       )}
       {menu.kind === "root" && (
         <>{item("新規フォルダ", <FolderPlus className="size-3.5" />, () => onNewFolder(""))}</>
       )}
+    </div>
+  );
+}
+
+/**
+ * 名前変更のインライン入力。
+ *
+ * 既定で全選択しておく（エクスプローラーと同じ）。
+ * Enter で確定、Esc で取り消し。
+ */
+function RenameFolderInline({
+  depth,
+  current,
+  onSubmit,
+  onCancel,
+}: {
+  depth: number;
+  current: string;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(current);
+  return (
+    <div style={{ paddingLeft: `${depth * 16 + 4}px` }} className="flex items-center gap-1.5 py-1">
+      <Folder className="size-4 shrink-0 text-primary" />
+      <Input
+        autoFocus
+        value={name}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onSubmit(name);
+          if (e.key === "Escape") onCancel();
+        }}
+        onBlur={() => onSubmit(name)}
+        className="h-7 max-w-56 text-sm"
+      />
     </div>
   );
 }

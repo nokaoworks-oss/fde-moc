@@ -2,6 +2,12 @@ import { getConnection, withTransaction } from "@/lib/ontology/store";
 import { conditionsToSql, type Condition } from "@/lib/ontology/filter";
 import type { AttributeType, EditLockDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
+import {
+  repathMap,
+  repathProblem,
+  normalize as normalizeFolderPath,
+  parentOf as parentFolderOf,
+} from "@/lib/folders/path";
 import { recordChanges } from "@/lib/datasets/history";
 import { revisionOf } from "@/lib/datasets/revision";
 import { loadEditLocks } from "@/lib/defs/loader";
@@ -644,20 +650,101 @@ export async function createFolder(path: string): Promise<void> {
 }
 
 /** フォルダを削除する（データセット・サブフォルダを含まない空フォルダのみ）。 */
-export async function deleteFolder(path: string): Promise<{ ok: boolean; reason?: string }> {
+/**
+ * フォルダの名前を変える／別の親へ移す。
+ *
+ * 名前の変更も移動も、やることは同じ「パスの先頭の付け替え」なので 1 つにしてある。
+ * 配下のフォルダと、そこに入っているデータセットの所属も一緒に付け替える ――
+ * 片方だけ変えると、画面から消えたように見えるデータセットが出る。
+ *
+ * 断る場面（自分の中へ移す・同名が既にある・使えない名前）は
+ * `lib/folders/path.ts` に寄せてある。リポジトリ側と同じ規則にするため。
+ */
+export async function repathFolder(
+  from: string,
+  to: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const folders = await listFolders();
+  const problem = repathProblem(from, to, folders);
+  if (problem) return { ok: false, reason: problem };
+  const map = repathMap(folders, from, to);
+  if (map.size === 0) return { ok: true }; // 変化なし
+
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 移動先の親（と祖先）を先に作っておく。無い親の下には置けない
+    await createFolder(normalizeFolderPath(to));
+    for (const [before, after] of map) {
+      const up = await c.prepare(
+        `insert into dataset_folders values ($1) on conflict (path) do nothing`,
+      );
+      up.bindVarchar(1, after);
+      await up.run();
+      const mv = await c.prepare(`update datasets set folder=$1 where folder=$2`);
+      mv.bindVarchar(1, after);
+      mv.bindVarchar(2, before);
+      await mv.run();
+      const rm = await c.prepare(`delete from dataset_folders where path=$1`);
+      rm.bindVarchar(1, before);
+      await rm.run();
+    }
+    return { ok: true };
+  });
+}
+
+/** フォルダの中にあるもの（配下のフォルダと、そこに入っているデータセット）。 */
+export async function folderContents(
+  path: string,
+): Promise<{ datasets: number; folders: number }> {
+  const norm = normFolder(path);
+  const inside = (f: string | undefined) =>
+    f === norm || (f ?? "").startsWith(norm + "/");
+  return {
+    datasets: (await listDatasets()).filter((d) => inside(d.folder)).length,
+    folders: (await listFolders()).filter((p) => p !== norm && p.startsWith(norm + "/"))
+      .length,
+  };
+}
+
+/**
+ * フォルダを削除する。
+ *
+ * **中のデータセットは消さず、1 つ上のフォルダへ移す。**
+ * ここはエクスプローラーと意図的に違える ―― フォルダは置き場所の名札であって、
+ * データの入れ物ではない。名札を外した拍子に台帳が消えるほうが驚きが大きい。
+ *
+ * 中身があるときは `withContents` を明示させる。既定で畳めてしまうと、
+ * 「空だと思って消したら 50 件が動いていた」が起きる。
+ */
+export async function deleteFolder(
+  path: string,
+  withContents = false,
+): Promise<{ ok: boolean; reason?: string; moved?: number }> {
   const norm = normFolder(path);
   if (!norm) return { ok: false, reason: "パスが不正です" };
-  const hasDatasets = (await listDatasets()).some(
-    (d) => d.folder === norm || (d.folder ?? "").startsWith(norm + "/"),
-  );
-  const hasSub = (await listFolders()).some((p) => p !== norm && p.startsWith(norm + "/"));
-  if (hasDatasets || hasSub)
+  const has = await folderContents(norm);
+  if ((has.datasets > 0 || has.folders > 0) && !withContents)
     return { ok: false, reason: "空でないフォルダは削除できません" };
-  const c = await ensure();
-  const st = await c.prepare(`delete from dataset_folders where path=$1`);
-  st.bindVarchar(1, norm);
-  await st.run();
-  return { ok: true };
+
+  const parent = parentFolderOf(norm);
+  return withTransaction(async () => {
+    const c = await ensure();
+    // 中のデータセットは親へ。配下のフォルダに入っていたものも同じ場所に集める
+    const mv = await c.prepare(
+      `update datasets set folder=$1 where folder=$2 or starts_with(coalesce(folder,''), $3)`,
+    );
+    mv.bindVarchar(1, parent);
+    mv.bindVarchar(2, norm);
+    mv.bindVarchar(3, norm + "/");
+    await mv.run();
+    const rm = await c.prepare(
+      `delete from dataset_folders where path=$1 or starts_with(path, $2)`,
+    );
+    rm.bindVarchar(1, norm);
+    rm.bindVarchar(2, norm + "/");
+    await rm.run();
+    return { ok: true, moved: has.datasets };
+  });
 }
 
 /** rowid を指定して 1 行読む（履歴の変更前を取るため）。 */

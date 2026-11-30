@@ -37,7 +37,7 @@ const TYPES: { value: AttributeType; label: string }[] = [
 ];
 
 /**
- * 取込＆データビューア。CSV/TSV/Excel/JSON を取り込み、構造（列＋推定型）と行を確認し、
+ * 取込＆データビューア。CSV/TSV/Excel を取り込み、構造（列＋推定型）と行を確認し、
  * スキーマを確定して「登録」できる。登録したデータセットは後続の加工・結合の対象になる。
  */
 export function DataImportView() {
@@ -99,14 +99,14 @@ export function DataImportView() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">データ取り込み</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            CSV / TSV / Excel / JSON を取り込み、構造（列と型）を確認・確定して登録します。
+            表形式のファイル（CSV / TSV / Excel）を取り込み、構造（列と型）を確認・確定して登録します。
           </p>
         </div>
         <div className="shrink-0">
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,.tsv,.xlsx,.xls,.json"
+            accept=".csv,.tsv,.xlsx,.xls"
             className="hidden"
             onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])}
           />
@@ -127,7 +127,7 @@ export function DataImportView() {
               <>
                 ファイルをドラッグ＆ドロップ、または右上の「ファイルを取り込む」から選択してください。
                 <br />
-                <span className="text-xs">CSV / TSV / Excel / JSON に対応</span>
+                <span className="text-xs">CSV / TSV / Excel に対応（表形式のみ）</span>
               </>
             )}
           </CardContent>

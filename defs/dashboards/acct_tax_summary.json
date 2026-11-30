@@ -1,6 +1,7 @@
 {
   "id": "acct_tax_summary",
   "title": "⑥ 消費税区分別集計",
+  "group": "会計アプリ",
   "params": [
     {
       "name": "year",
