@@ -158,32 +158,56 @@ workspace.depsmind.app  この基盤（Cloudflare Tunnel の公開先）
 住民向けの LINE 窓口（アンケート・予約・一斉送信）を動かすのに必要。
 コードとテストは入っているが、**実機の往復だけは資格情報が無いと確かめられない**。
 
+**窓口は別のサービスになった**（`../line-gateway`）。この基盤は回答の保存先として
+API（`app/api/service/`）で借りられるだけで、Webhook は向こうが受ける。
+
 1. [LINE Developers](https://developers.line.biz/console/) でプロバイダーを作り、
    **Messaging API チャネル**を 1 つ作る
 2. 「Messaging API設定」で
-   - **Webhook URL** に `https://<FDE_moc の公開ホスト>/api/line/webhook`
+   - **Webhook URL** に `https://<line-gateway の公開ホスト>/api/line/webhook`
    - **Webhookの利用** をオン
    - **応答メッセージ** をオフ（自動応答が混ざると窓口の返信と二重になる）
    - **あいさつメッセージ** は任意（窓口は友だち追加時に手続きの一覧を返す）
 3. **チャネルシークレット**（チャネル基本設定）と
    **長期のチャネルアクセストークン**（Messaging API設定）を発行
-4. FDE_moc の `.env` に足して再起動
+4. **line-gateway** の `.env` に足して再起動
 
 ```
 LINE_CHANNEL_SECRET=<チャネルシークレット>
 LINE_CHANNEL_ACCESS_TOKEN=<長期アクセストークン>
+PLATFORM_URL=https://<FDE_moc の公開ホスト>
+PLATFORM_TOKEN=<下の合言葉と同じ値>
 ```
 
-`LINE_CHANNEL_SECRET` が未設定なら **Webhook はすべて 403**（設定を忘れても危険側に倒れない）。
+5. **FDE_moc** 側に合言葉を置く（これが無いと窓口は 1 行も書けない）
+
+```
+FDEMOC_SERVICE_TOKEN=<十分に長いランダム文字列>
+FDEMOC_SERVICE_TENANT=<作業空間 id。単体なら未設定でよい>
+```
+
+**手元（このマシン）は済んでいる。** 両方の `.env.local` に同じ合言葉を入れてある
+（64 桁の乱数。`.env*` は両リポジトリで Git の対象外なので、**公開先では作り直す** ――
+手元の値を本番に持っていかない）。残っているのは上の 1〜4、つまり LINE の資格情報だけ。
+
+`LINE_CHANNEL_SECRET` が未設定なら **Webhook はすべて 403**、
+`FDEMOC_SERVICE_TOKEN` が未設定なら **連携の口はすべて 401**
+（どちらも設定を忘れたときに危険側へ倒れない）。
 
 ### 動かすまでにもう 1 つ要るもの
 
 アンケートは**回答を書く入れ物**（取込元データセット）が先に無いと受け付けられない。
 列は `defs/surveys/*.json` の `idColumn` / `userColumn` / `answeredAtColumn` と
-各質問の `column` に対応するものが必要。足りなければ `/ci` の
-「LINE 窓口の整合性」が**デプロイ前に**具体的な列名で止める。
+各質問の `column` に対応するものが必要。足りなければ **窓口側の画面**が
+具体的な列名で止める（基盤の `/ci` からは外した ―― 基盤は窓口を知らない）。
 
-定義の書き方・例の JSON は [住民向け LINE 窓口](/docs/line/index.md)。
+**手元には 1 本置いてある。** 入れ物「通報受付（LINE窓口）」（列だけ・行は 0）と、
+`../line-gateway/defs/surveys/tsuho.json`（通報）・`defs/broadcasts/tsuho_all.json`。
+ただし**入れ物の id は このインストールにしかない**ので、公開先では入れ物を作り直して
+宣言の `dataset` を差し替える。
+
+定義の書き方・例の JSON は `../line-gateway/docs/playbook.md`。
+連携の口の仕様は [別サービス向けの口](/docs/service-api/index.md)。
 
 ### 確認の順番
 
@@ -192,7 +216,7 @@ LINE_CHANNEL_ACCESS_TOKEN=<長期アクセストークン>
 | 1 | LINE コンソールの「検証」ボタン | 成功（署名が通る） |
 | 2 | 友だち追加 | 手続きの一覧が返る |
 | 3 | 手続きの名前を送る | 1 問目が返る |
-| 4 | 最後まで答える | 受付番号が返り、データセットに 1 行増える |
+| 4 | 最後まで答える | 受付番号が返り、**FDE_moc の**データセットに 1 行増える |
 | 5 | 同じ枠で 2 人目が予約 | 「先に埋まりました」でその質問だけ聞き直される |
 
 ---
@@ -324,4 +348,5 @@ where id in ('...', '...');
 - [要件マップとの統合](/docs/depsmind/index.md) — 設定・運用・判断の記録
 - [ログイン後の戻り先](/docs/depsmind/safe-next-subdomain.md) — 6 の全文
 - [移行 SQL](/docs/depsmind/0011_workspace_tenant.sql) — 1 の内容
-- [住民向け LINE 窓口](/docs/line/index.md) — 8 の全文（定義の書き方・判断の記録・まだ無いもの）
+- [別サービス向けの口](/docs/service-api/index.md) — 用途特化のサービスがこの基盤を借りる 4 本（関門・排他）
+- 住民向け LINE 窓口の全文は別リポジトリへ移した（`../line-gateway/docs/playbook.md`）

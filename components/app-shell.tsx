@@ -20,7 +20,6 @@ import {
   CircleDot,
   FolderTree,
   Archive,
-  MessageCircle,
   Search,
   PanelLeftClose,
   PanelLeftOpen,
@@ -33,7 +32,6 @@ import { UserSwitcher } from "@/components/user-switcher";
 const NAV = [
   { href: "/", label: "ホーム", icon: Home },
   { href: "/requirements", label: "要件マップ", icon: Lightbulb },
-  { href: "/line", label: "LINE 窓口", icon: MessageCircle },
   { href: "/sources", label: "データ取り込み", icon: Database },
   { href: "/connections", label: "データコネクション", icon: Plug },
   { href: "/datasets", label: "データセット", icon: Table2 },
