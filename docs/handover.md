@@ -63,6 +63,10 @@ cookie の形（名前 `sb-<ref>-auth-token` / `base64-` 接頭辞 / `.0 .1` の
 
 ## 4. FDE_moc のデプロイ
 
+**VM も Cloudflare も無い状態からなら [VM と Cloudflare の立て方](/docs/deploy/index.md)**
+―― VM の作成・Docker の導入・トンネルの作成・Access の掛け方・窓口の相乗りまで全文。
+以下は **すでに VM とトンネルがある場合**の更新手順。
+
 2 が緑であることを確認したうえで、VM で:
 
 ```bash
@@ -254,11 +258,14 @@ docker compose up -d --build # 違っていれば .env に PLATFORM_NETWORK=... 
 
 3. **基盤の `.env` に `FDEMOC_SERVICE_TOKEN` を足して基盤を入れ直す**
    （compose は既に `app` へ渡す）。未設定なら連携の口は全部 401 で、窓口は 1 行も書けない。
-4. Cloudflare Zero Trust →［Networks］→［Tunnels］→ 既存のトンネル →
-   **Public Hostname を追加**（例 `line.<ドメイン>` → `http://line:3000`）。
+4. Cloudflare →［Networking］→［Tunnels］→ 既存のトンネル →［Routes］→
+   ［Add route］→［Published application］（例 `line.<ドメイン>` → `http://line:3000`）。
    **［Access］を Webhook に掛けない** ―― `/api/line/webhook` に認証を掛けると
-   LINE は通れず、［検証］が落ちる。パス `/api/line/webhook` に Bypass（Everyone）を
-   **一番上**に置き、残り（職員画面 `/line`）に Allow を置く。
+   LINE は通れず、［検証］が落ちる。ポリシーにパスの条件は無いので、
+   **Access アプリを 2 つに分けて**表す ―― `line.<ドメイン>/api/line/webhook` に
+   Bypass（Everyone）、`line.<ドメイン>` に Allow（職員）。
+   重なったパスをどちらが拾うかは公式が明文化していないので、**下の 5 で必ず叩いて
+   確かめる**。効かないときの代案は [VM と Cloudflare の立て方](/docs/deploy/index.md) の 6。
 5. 署名なしで叩いて **403 が返ることを確かめる**（200 なら関門が外れている）:
 
 ```bash
@@ -422,6 +429,7 @@ where id in ('...', '...');
 
 ## 関連
 
+- [VM と Cloudflare の立て方](/docs/deploy/index.md) — 4 と 8 の「公開先」の全文（VM・Docker・Tunnel・Access）
 - [要件マップとの統合](/docs/depsmind/index.md) — 設定・運用・判断の記録
 - [ログイン後の戻り先](/docs/depsmind/safe-next-subdomain.md) — 6 の全文
 - [移行 SQL](/docs/depsmind/0011_workspace_tenant.sql) — 1 の内容
