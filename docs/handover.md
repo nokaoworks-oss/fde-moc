@@ -161,21 +161,41 @@ workspace.depsmind.app  この基盤（Cloudflare Tunnel の公開先）
 **窓口は別のサービスになった**（`../line-gateway`）。この基盤は回答の保存先として
 API（`app/api/service/`）で借りられるだけで、Webhook は向こうが受ける。
 
-1. [LINE Developers](https://developers.line.biz/console/) でプロバイダーを作り、
-   **Messaging API チャネル**を 1 つ作る
-2. 「Messaging API設定」で
-   - **Webhook URL** に `https://<line-gateway の公開ホスト>/api/line/webhook`
-   - **Webhookの利用** をオン
-   - **応答メッセージ** をオフ（自動応答が混ざると窓口の返信と二重になる）
-   - **あいさつメッセージ** は任意（窓口は友だち追加時に手続きの一覧を返す）
-3. **チャネルシークレット**（チャネル基本設定）と
-   **長期のチャネルアクセストークン**（Messaging API設定）を発行
+**先に公開先を立てる。** Webhook URL の［検証］は、窓口が公開先で動いていないと
+成功しない（下の「公開先の立て方」）。
+
+1. **LINE 公式アカウントを作る**（[LINE公式アカウント](https://www.linebiz.com/jp/entry/)）。
+   ビジネス ID の登録から始まる。ここで決めるアカウント名が住民に見える名前。
+
+   **Messaging API チャネルを LINE Developers コンソールから直接作ることはできない**
+   （2024-09-04 に廃止）。公式アカウントを作り、そこで Messaging API を有効にすると
+   チャネルができる、という順番になった。
+
+2. **LINE Official Account Manager** →［設定］→［Messaging API］→
+   **Messaging API を利用する**。開発者情報（名前・メール）とプロバイダーを聞かれる。
+
+   **プロバイダーの選択は後から変えられない**（Messaging API との連携解除もできない）。
+   要件マップ側のチャネルと束ねるつもりがあるなら、ここで同じプロバイダーにする。
+   プロバイダーが違うと、同じ人でも別の利用者 ID が割り当てられる。
+
+3. **LINE Developers コンソール**でそのチャネルを開き、
+   - ［チャネル基本設定］→ **チャネルシークレット**
+   - ［Messaging API設定］→ **チャネルアクセストークン（長期）** を発行
+
+   LINE の推奨は有効期間付き（v2.1）だが、**こちらは長期を使う** ――
+   窓口はトークンを環境変数で静的に持つ作りで、更新の仕組みを持たない。
+   v2.1 にするなら先に更新を実装する（黙って期限切れで止まるほうが悪い）。
+
+   ［セキュリティ設定］の **IP 制限は使わない**。あれは API を呼ぶ側の制限で、
+   Webhook の送信元を絞るものではない（LINE は送信元 IP を公表していない）。
+   窓口の関門は署名検証だけ、で正しい。
+
 4. **line-gateway** の `.env` に足して再起動
 
 ```
 LINE_CHANNEL_SECRET=<チャネルシークレット>
 LINE_CHANNEL_ACCESS_TOKEN=<長期アクセストークン>
-PLATFORM_URL=https://<FDE_moc の公開ホスト>
+PLATFORM_URL=http://app:3000          # 同じ compose なら内側で届く（外へ出さない）
 PLATFORM_TOKEN=<下の合言葉と同じ値>
 ```
 
@@ -188,11 +208,49 @@ FDEMOC_SERVICE_TENANT=<作業空間 id。単体なら未設定でよい>
 
 **手元（このマシン）は済んでいる。** 両方の `.env.local` に同じ合言葉を入れてある
 （64 桁の乱数。`.env*` は両リポジトリで Git の対象外なので、**公開先では作り直す** ――
-手元の値を本番に持っていかない）。残っているのは上の 1〜4、つまり LINE の資格情報だけ。
+手元の値を本番に持っていかない）。残っているのは 1〜3 と 6〜7、つまり LINE 側の操作だけ。
+
+6. Developers コンソールに戻って ［Messaging API設定］→
+   - **Webhook URL** に `https://<line-gateway の公開ホスト>/api/line/webhook`
+   - ［検証］→ 成功（失敗するなら下の「公開先の立て方」の 4 を疑う）
+   - **Webhookの利用** をオン
+7. **LINE Official Account Manager** で **応答メッセージをオフ**
+   （既定でオンなので、忘れると自動応答が窓口の返信と二重になる）。
+   あいさつメッセージは任意 ―― 窓口は友だち追加時に手続きの一覧を返す。
 
 `LINE_CHANNEL_SECRET` が未設定なら **Webhook はすべて 403**、
 `FDEMOC_SERVICE_TOKEN` が未設定なら **連携の口はすべて 401**
 （どちらも設定を忘れたときに危険側へ倒れない）。
+
+### 公開先の立て方
+
+**基盤と同じ VM に 2 つめのサービスとして置く。** 窓口は基盤に API で繋ぐので、
+同じ Docker ネットワークに入れれば `PLATFORM_URL=http://app:3000` で済み、
+**合言葉がインターネットに出ない**。受信ポートも増えない（トンネルは外向き接続）。
+TLS は Cloudflare のものなので、LINE の「自己署名は不可」も満たす。
+
+1. VM に clone: `git clone https://github.com/nokaoworks-oss/line-gateway.git`
+2. 基盤の `docker-compose.yml` に `line` サービスを足す（同じプロジェクト＝同じネットワーク）。
+   宣言（`/defs`）は **ホストのクローンごと** mount して `DEFS_DIR` をその中に向ける ――
+   `defs` だけ mount すると Git の作業ツリーの外になり、
+   職員が画面で直した理由が履歴に残らない（保存はできる。警告が 1 行出るだけ）。
+   コンテナは `node`（uid 1000）で動くので、mount 元の所有者を合わせる。
+3. **基盤の `.env` に `FDEMOC_SERVICE_TOKEN` を足す**（compose にも
+   `app` の environment として渡す）。未設定なら連携の口は全部 401 で、窓口は 1 行も書けない。
+4. Cloudflare Zero Trust →［Networks］→［Tunnels］→ 既存のトンネル →
+   **Public Hostname を追加**（例 `line.<ドメイン>` → `http://line:3000`）。
+   **［Access］を Webhook に掛けない** ―― `/api/line/webhook` に認証を掛けると
+   LINE は通れず、［検証］が落ちる。パス `/api/line/webhook` に Bypass（Everyone）を
+   **一番上**に置き、残り（職員画面 `/line`）に Allow を置く。
+5. 立ち上げて、署名なしで叩いて 403 が返ることを確かめる（200 なら関門が外れている）:
+
+```bash
+docker compose up -d --build
+curl -i -X POST https://line.<ドメイン>/api/line/webhook   # → 403 invalid signature
+```
+
+6. 本番の基盤で**回答を書く入れ物を作り**、`defs/surveys/*.json` の `dataset` を
+   その id に差し替える。手元の id（`line_lz6rpb`）は手元の基盤にしか無い。
 
 ### 動かすまでにもう 1 つ要るもの
 
