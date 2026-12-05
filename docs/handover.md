@@ -93,6 +93,8 @@ FDEMOC_ALLOWED_PLANS=pro
 DEPSMIND_SITE_URL=https://depsmind.app
 TUNNEL_TOKEN=...               # Cloudflare で発行したトンネルトークン
 ANTHROPIC_API_KEY=...          # 省略可（未設定ならモックで動く）
+FDEMOC_SERVICE_TOKEN=...       # 別サービス（LINE 窓口）からの連携の合言葉。未設定なら全拒否
+FDEMOC_SERVICE_TENANT=         # 連携の口が触る作業空間。単体なら未設定でよい
 ```
 
 - `SUPABASE_URL` と `SUPABASE_ANON_KEY` の両方があると**認証が必ず有効になる**。
@@ -229,25 +231,42 @@ FDEMOC_SERVICE_TENANT=<作業空間 id。単体なら未設定でよい>
 **合言葉がインターネットに出ない**。受信ポートも増えない（トンネルは外向き接続）。
 TLS は Cloudflare のものなので、LINE の「自己署名は不可」も満たす。
 
-1. VM に clone: `git clone https://github.com/nokaoworks-oss/line-gateway.git`
-2. 基盤の `docker-compose.yml` に `line` サービスを足す（同じプロジェクト＝同じネットワーク）。
-   宣言（`/defs`）は **ホストのクローンごと** mount して `DEFS_DIR` をその中に向ける ――
-   `defs` だけ mount すると Git の作業ツリーの外になり、
-   職員が画面で直した理由が履歴に残らない（保存はできる。警告が 1 行出るだけ）。
-   コンテナは `node`（uid 1000）で動くので、mount 元の所有者を合わせる。
-3. **基盤の `.env` に `FDEMOC_SERVICE_TOKEN` を足す**（compose にも
-   `app` の environment として渡す）。未設定なら連携の口は全部 401 で、窓口は 1 行も書けない。
+1. VM に clone して、所有者をコンテナの実行ユーザー（uid 1000）に合わせる:
+
+```bash
+git clone https://github.com/nokaoworks-oss/line-gateway.git
+sudo chown -R 1000:1000 line-gateway
+cp line-gateway/.env.example line-gateway/.env   # 値を埋める
+```
+
+2. **窓口側の `docker-compose.yml` を使う**（基盤の compose には書き足さない ――
+   書き足すと基盤が「LINE 窓口」を知っていることになる。借りる向きは一方向）。
+   窓口が **基盤のネットワークに入りにいく**ので、基盤側の変更は要らない:
+
+```bash
+cd line-gateway
+docker network ls            # 基盤のネットワーク名を確かめる（既定 fde-moc_default）
+docker compose up -d --build # 違っていれば .env に PLATFORM_NETWORK=... を書く
+```
+
+   `.env` の `PLATFORM_URL` は **`http://app:3000`**。同じネットワークなので
+   合言葉を乗せた呼び出しがインターネットに出ない。
+
+3. **基盤の `.env` に `FDEMOC_SERVICE_TOKEN` を足して基盤を入れ直す**
+   （compose は既に `app` へ渡す）。未設定なら連携の口は全部 401 で、窓口は 1 行も書けない。
 4. Cloudflare Zero Trust →［Networks］→［Tunnels］→ 既存のトンネル →
    **Public Hostname を追加**（例 `line.<ドメイン>` → `http://line:3000`）。
    **［Access］を Webhook に掛けない** ―― `/api/line/webhook` に認証を掛けると
    LINE は通れず、［検証］が落ちる。パス `/api/line/webhook` に Bypass（Everyone）を
    **一番上**に置き、残り（職員画面 `/line`）に Allow を置く。
-5. 立ち上げて、署名なしで叩いて 403 が返ることを確かめる（200 なら関門が外れている）:
+5. 署名なしで叩いて **403 が返ることを確かめる**（200 なら関門が外れている）:
 
 ```bash
-docker compose up -d --build
 curl -i -X POST https://line.<ドメイン>/api/line/webhook   # → 403 invalid signature
 ```
+
+   基盤に届いているかは窓口の画面（`/line` の検証）で見る。
+   繋がらないときも「見れなかった」として 1 件返るので、0 件＝問題なしと読める。
 
 6. 本番の基盤で**回答を書く入れ物を作り**、`defs/surveys/*.json` の `dataset` を
    その id に差し替える。手元の id（`line_lz6rpb`）は手元の基盤にしか無い。

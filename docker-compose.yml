@@ -30,6 +30,11 @@ services:
       - FDEMOC_ALLOWED_PLANS=${FDEMOC_ALLOWED_PLANS:-}
       # 要件マップの取込・仕様マップの作成に使う
       - DEPSMIND_SITE_URL=${DEPSMIND_SITE_URL:-}
+      # 別サービス（用途特化）からの連携の合言葉。未設定なら app/api/service/* は全拒否。
+      # ここに何のサービスが繋がるかは基盤の関心事ではない ―― 合言葉と作業空間だけ。
+      - FDEMOC_SERVICE_TOKEN=${FDEMOC_SERVICE_TOKEN:-}
+      # 連携の口が触る作業空間。要求の本文からは決めない（単体なら未設定でよい）
+      - FDEMOC_SERVICE_TENANT=${FDEMOC_SERVICE_TENANT:-}
 
   tunnel:
     image: cloudflare/cloudflared:latest
