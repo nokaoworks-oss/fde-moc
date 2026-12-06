@@ -33,6 +33,26 @@ function newId(): string {
   return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
+/** newId() が作る形だけを id と認める（例 2026-12-06T08-30-29-950Z）。 */
+const ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+
+/**
+ * 受け取った id から置き場を決める（復元・削除の共通の入口）。
+ *
+ * 作業空間の分離は **物理パスだけ** で行っている（lib/storage/paths.ts）ので、
+ * 連結する id を検証しないと分離そのものが無くなる。実際
+ * `DELETE /api/backups?id=../../<他の作業空間>` で他社のデータを丸ごと消せた。
+ * 形を課すのと、解決後のパスが置き場の下にあることの二重で確かめる
+ * ―― 形の正規表現はいつか緩められるが、下の確認は緩められない。
+ */
+async function snapshotPath(id: string): Promise<string> {
+  if (!ID.test(id)) throw new Error(`スナップショットがありません: ${id}`);
+  const root = await snapshotRoot();
+  const abs = path.resolve(root, id);
+  if (!abs.startsWith(root + path.sep)) throw new Error(`スナップショットがありません: ${id}`);
+  return abs;
+}
+
 async function dbFiles(): Promise<string[]> {
   const dir = await dbDir();
   if (!(await exists(dir))) return [];
@@ -103,7 +123,7 @@ export async function snapshotOnStartup(minIntervalHours = 6): Promise<void> {
  * 接続を閉じてファイルを差し替えるので、以後のアクセスで自動的に開き直される。
  */
 export async function restoreSnapshot(id: string): Promise<void> {
-  const src = path.join(await snapshotRoot(), id);
+  const src = await snapshotPath(id);
   if (!(await exists(path.join(src, META)))) throw new Error(`スナップショットがありません: ${id}`);
   await createSnapshot("復元前の自動退避");
   await closeAllConnections();
@@ -117,5 +137,5 @@ export async function restoreSnapshot(id: string): Promise<void> {
 }
 
 export async function deleteSnapshot(id: string): Promise<void> {
-  await fs.rm(path.join(await snapshotRoot(), id), { recursive: true, force: true });
+  await fs.rm(await snapshotPath(id), { recursive: true, force: true });
 }

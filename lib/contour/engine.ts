@@ -18,6 +18,7 @@ import {
   applyText,
   applyMath,
   applyDateExtract,
+  qid,
   type Resolved,
 } from "@/lib/datasets/sql-ops";
 
@@ -108,6 +109,19 @@ export async function previewContour(
   return { columns, rows, rowCount, colCount: columns.length };
 }
 
+/**
+ * 図の軸・系列に使う列名を、SQL に埋める前に実在確認してから引用する。
+ *
+ * 表の加工（sql-ops）は列名を必ず実在確認＋`qid()` で通しているのに、
+ * **図を描く問い合わせだけが素の文字列連結だった**。列名に `"` を混ぜれば
+ * 任意の SQL が実行でき、`read_text('/etc/passwd')` でホストのファイルや
+ * 他の作業空間の DB が読めた。図も表と同じ作法に揃える。
+ */
+function col(base: Resolved, name: string): string {
+  if (!base.columns.some((c) => c.name === name)) throw new Error(`列「${name}」が入力に無い`);
+  return qid(name);
+}
+
 export type ContourChartData =
   | { kind: "kv"; data: { key: string; value: number }[] }
   | { kind: "scatter"; data: { x: number; y: number }[] }
@@ -128,7 +142,7 @@ export async function contourChart(
     const xc = step.xColumn ?? "";
     const yc = step.yColumn ?? "";
     if (!xc || !yc) throw new Error("散布図には X/Y 列が必要です");
-    const qx = `"${xc}"`, qy = `"${yc}"`;
+    const qx = col(base, xc), qy = col(base, yc);
     const r = await c.run(`select ${qx}::double as x, ${qy}::double as y from (${base.sql}) where ${qx} is not null and ${qy} is not null limit 500`);
     const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
     return { kind: "scatter", data: rows.map((r) => ({ x: Number(r.x ?? 0), y: Number(r.y ?? 0) })) };
@@ -137,8 +151,8 @@ export async function contourChart(
   // kpi: 全行を1つの集計値にまとめる
   if (step.viz === "kpi") {
     const fnNeedsCol = step.fn !== "count";
-    const col = fnNeedsCol && step.column ? `"${step.column}"` : "*";
-    const r = await c.run(`select ${step.fn}(${col})::double as value from (${base.sql})`);
+    const target = fnNeedsCol && step.column ? col(base, step.column) : "*";
+    const r = await c.run(`select ${step.fn}(${target})::double as value from (${base.sql})`);
     const rows = (await r.getRowObjects()) as { value: number }[];
     const label = step.title || `${step.fn}`;
     return { kind: "kv", data: [{ key: label, value: Number(rows[0]?.value ?? 0) }] };
@@ -147,9 +161,9 @@ export async function contourChart(
   // stacked: groupBy × colorBy の2軸で集計
   if (step.viz === "stacked" && step.colorBy && step.groupBy) {
     const fnNeedsCol = step.fn !== "count";
-    const aggExpr = fnNeedsCol && step.column ? `${step.fn}("${step.column}")` : `${step.fn}(*)`;
+    const aggExpr = fnNeedsCol && step.column ? `${step.fn}(${col(base, step.column)})` : `${step.fn}(*)`;
     const r = await c.run(
-      `select "${step.groupBy}" as k, "${step.colorBy}" as s, ${aggExpr}::double as value ` +
+      `select ${col(base, step.groupBy)} as k, ${col(base, step.colorBy)} as s, ${aggExpr}::double as value ` +
       `from (${base.sql}) group by 1, 2 order by 1, 2 limit 200`,
     );
     const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);

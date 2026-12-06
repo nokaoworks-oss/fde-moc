@@ -16,6 +16,7 @@ import { applyMapping, describeMismatch, matchColumns } from "@/lib/ingest/colum
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { fireDatasetUpdated, type TriggerFireResult } from "@/lib/triggers/engine";
 import { selectFields } from "@/lib/connections/select";
+import { fetchExternal } from "@/lib/connections/outbound";
 
 /**
  * 汎用データコネクション同期エンジン（server専用）。
@@ -69,7 +70,7 @@ async function fetchRows(source: ConnectorConfig): Promise<Row[]> {
     const headers = Object.fromEntries(source.headers.map((h) => [h.key, h.value]));
     let res: Response;
     try {
-      res = await fetch(source.url, { method: source.method, headers });
+      res = await fetchExternal(source.url, { method: source.method, headers });
     } catch (e) {
       throw new Error(`接続に失敗しました: ${e instanceof Error ? e.message : "unknown"}`);
     }
@@ -171,7 +172,7 @@ export async function sendConnection(def: ConnectionDef): Promise<ConnectionSend
   };
   let res: Response;
   try {
-    res = await fetch(def.outbound.url, {
+    res = await fetchExternal(def.outbound.url, {
       method: def.outbound.method,
       headers,
       body: JSON.stringify({ dataset: def.dataset, rows }),

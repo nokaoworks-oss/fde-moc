@@ -24,25 +24,53 @@ export const POST = withValidation(body, async ({ connection }) => {
  * 空で上書きすると、編集ボタンを押しただけで認証が外れて同期が落ちる。
  *
  * 入れ替えたいときは画面でヘッダー名と値を入力する（そのときだけ差し替わる）。
+ *
+ * ただし **宛先（オリジン）が変わったら引き継がない**。以前は URL だけを
+ * `https://attacker.example` に書き換えて保存すれば、保存済みの API キーが
+ * そのまま相手のホストへ送られた。宛先が変わったら入れ直してもらう。
  */
 async function keepSecrets(next: ConnectionDef): Promise<ConnectionDef> {
   const before = (await loadRegistry()).connections.find((c) => c.id === next.id);
   if (!before) return next;
+  // 値が空のヘッダーは「送られてこなかった」と同じに扱う（画面には名前だけ出している）
+  const given = (hs: { key: string; value: string }[]) => hs.filter((h) => h.value !== "");
+  const inherit = (
+    nextUrl: string,
+    beforeUrl: string | undefined,
+    nextHeaders: { key: string; value: string }[],
+    beforeHeaders: { key: string; value: string }[],
+  ) => {
+    const mine = given(nextHeaders);
+    if (mine.length) return mine;
+    return sameOrigin(nextUrl, beforeUrl) ? beforeHeaders : [];
+  };
   return {
     ...next,
     source: {
       ...next.source,
-      headers: next.source.headers.length ? next.source.headers : before.source.headers,
+      headers: inherit(next.source.url, before.source.url, next.source.headers, before.source.headers),
     },
     ...(next.outbound
       ? {
           outbound: {
             ...next.outbound,
-            headers: next.outbound.headers.length
-              ? next.outbound.headers
-              : (before.outbound?.headers ?? []),
+            headers: inherit(
+              next.outbound.url,
+              before.outbound?.url,
+              next.outbound.headers,
+              before.outbound?.headers ?? [],
+            ),
           },
         }
       : {}),
   };
+}
+
+function sameOrigin(a: string, b: string | undefined): boolean {
+  if (!b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
 }
