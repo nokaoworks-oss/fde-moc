@@ -8,6 +8,7 @@ import { referencedIds } from "@/lib/datasets/transform";
 import { referencedDatasetsOfGraph } from "@/lib/datasets/pipeline-graph";
 import { materializeStatuses } from "@/lib/datasets/materialize";
 import { runChecks as runDataChecks } from "@/lib/checks/engine";
+import { validateCheck } from "@/lib/checks/validate";
 import { isAccessError } from "@/lib/auth/session";
 import type { CIIssue, CheckResult } from "@/lib/ci/types";
 // ここは **検証の合成点**。用途特化の機能の検証を足すならこの 1 箇所に足す
@@ -118,6 +119,10 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
     }
   }
 
+  // 検証ルール: object / 条件属性・比較先の属性
+  // 間違っていても判定は 0 件＝緑に見えるので、ここで必ず挙げる。
+  for (const c of reg.checks) issues.push(...validateCheck(c, reg.objects));
+
   // ダッシュボード: object / groupBy 属性
   for (const d of reg.dashboards)
     for (const t of d.tiles) {
@@ -178,27 +183,6 @@ export async function checkPipelines(reg: OntologyRegistry): Promise<CIIssue[]> 
           cause: "パイプラインが参照している入力データセットが削除された、またはまだ取り込まれていません",
           fix: `「データ取り込み」で元データを再取込するか、不要なら ${plFile(p.id)} を削除してください`,
         });
-      if (!dsIds.has(p.output.dataset))
-        issues.push({
-          message: `${p.id}: 出力先データセット ${p.output.dataset} が存在しない`,
-          cause: "パイプラインの出力先データセットが削除されました。パイプラインを一度も実行していないか、出力が手動削除された可能性があります",
-          fix: `「パイプライン」画面で再実行して出力を再生成するか、不要なら ${plFile(p.id)} を削除してください`,
-        });
-      continue;
-    }
-    if (p.kind === "steps") {
-      if (!dsIds.has(p.source)) issues.push({
-        message: `${p.id}: 入力データセット ${p.source} が存在しない`,
-        cause: "パイプラインの入力元データセットが削除された、またはまだ取り込まれていません",
-        fix: `「データ取り込み」で元データを再取込するか、不要なら ${plFile(p.id)} を削除してください`,
-      });
-      for (const s of p.steps)
-        if ((s.op === "join" || s.op === "union") && !dsIds.has(s.dataset))
-          issues.push({
-            message: `${p.id}: ${s.op === "join" ? "結合" : "ユニオン"}先データセット ${s.dataset} が存在しない`,
-            cause: `ステップの${s.op === "join" ? "結合（JOIN）" : "ユニオン（UNION）"}先として指定されたデータセットが削除されました`,
-            fix: `「データ取り込み」で該当データを再取込するか、「パイプライン」画面でステップの参照先を修正してください`,
-          });
       if (!dsIds.has(p.output.dataset))
         issues.push({
           message: `${p.id}: 出力先データセット ${p.output.dataset} が存在しない`,

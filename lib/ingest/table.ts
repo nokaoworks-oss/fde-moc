@@ -127,6 +127,17 @@ function fmtDate(d: Date): string {
   return `${base} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/**
+ * 日付に見える値。**終端まで見て、月日の範囲も確かめる。**
+ *
+ * 以前は終端アンカーが無く、月日の範囲も見ていなかったので、電話番号
+ * `0768-20-1000` が日付と判定されていた（`0768` を年、`20` を月、`10` を日と読み、
+ * 余った `00` を捨てていた）。取込は一度きりなので、列の型を取り違えると
+ * そのまま保存され、後から気づけない。先頭 0 の年も日付として扱わない。
+ */
+const DATE_LIKE =
+  /^(?!0)\d{4}[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])([ T]\d{1,2}:\d{2}(:\d{2})?)?$/;
+
 /** 1列の値から型を推定（空値は無視。全空なら string）。 */
 export function inferColumnType(values: unknown[]): AttributeType {
   const vals = values.map((v) => String(v ?? "").trim()).filter((s) => s !== "");
@@ -136,7 +147,7 @@ export function inferColumnType(values: unknown[]): AttributeType {
   if (all((s) => /^(true|false)$/i.test(s))) return "boolean";
   if (all((s) => /^-?\d+$/.test(s))) return "number";
   if (all((s) => /^-?\d+(\.\d+)?$/.test(s) && Number.isFinite(Number(s)))) return "number";
-  if (all((s) => /^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T]\d{1,2}:\d{2})?/.test(s))) return "date";
+  if (all((s) => DATE_LIKE.test(s))) return "date";
   return "string";
 }
 
@@ -151,7 +162,7 @@ export function inferCompatibleTypes(values: unknown[]): AttributeType[] {
   const allInt = all((s) => /^-?\d+$/.test(s));
   const allNum = all((s) => /^-?\d+(\.\d+)?$/.test(s) && Number.isFinite(Number(s)));
   if (allInt || allNum) { types.push("number"); }
-  if (all((s) => /^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T]\d{1,2}:\d{2})?/.test(s))) types.push("date");
+  if (all((s) => DATE_LIKE.test(s))) types.push("date");
   return types;
 }
 

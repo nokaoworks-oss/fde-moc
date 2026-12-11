@@ -97,3 +97,21 @@ export function describeMismatch(match: ColumnMatch): string {
     parts.push(`使われない列があります: 「${match.extra.join("」「")}」`);
   return parts.join("。");
 }
+
+/**
+ * 行に、データセットに無い列が混じっていないか（純粋関数）。混じっていれば名前を返す。
+ *
+ * 取り込みと同じ構えで、**黙って捨てずに食い違いを見せる**。
+ * 以前は定義に無い列を付けて行を足しても 200 が返り、その列は警告もなく消えていた。
+ * 列名の綴り違いに気づけず、入れたはずの値が無いまま業務が進む。
+ *
+ * `__rowid` のような内部の列は、読んだ行をそのまま送り返す使い方があるので数えない。
+ */
+export function unknownColumns(known: string[], rows: Record<string, unknown>[]): string[] {
+  const ok = new Set(known);
+  const out: string[] = [];
+  for (const r of rows)
+    for (const k of Object.keys(r))
+      if (!k.startsWith("__") && !ok.has(k) && !out.includes(k)) out.push(k);
+  return out;
+}

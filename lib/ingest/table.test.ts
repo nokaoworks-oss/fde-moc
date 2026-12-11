@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decodeText, parseTable } from "./table";
+import { decodeText, parseTable, inferColumnType, inferCompatibleTypes } from "./table";
 
 /**
  * 取り込むファイルの文字コード。
@@ -62,5 +62,28 @@ describe("parseTable の文字コード", () => {
     const t = parseTable("x.csv", Buffer.from("科目,金額\n通信費,720\n", "utf8"));
     expect(t.encoding).toBe("utf-8");
     expect(t.rows[0]).toEqual({ 科目: "通信費", 金額: "720" });
+  });
+});
+
+describe("日付の型推定が電話番号を誤判定しない", () => {
+  it("固定電話の市外局番つき番号を日付にしない", () => {
+    expect(inferColumnType(["0768-20-1000", "0768-20-1001"])).toBe("string");
+    expect(inferCompatibleTypes(["0768-20-1000"])).not.toContain("date");
+  });
+
+  it("月が 13 以上・日が 32 以上のものは日付にしない", () => {
+    expect(inferColumnType(["2024-13-01"])).toBe("string");
+    expect(inferColumnType(["2024-01-32"])).toBe("string");
+  });
+
+  it("末尾に余りがあるものは日付にしない", () => {
+    expect(inferColumnType(["2024-01-01-99"])).toBe("string");
+  });
+
+  it("ふつうの日付はこれまでどおり日付と判定する", () => {
+    expect(inferColumnType(["2024-01-01", "2026-12-11"])).toBe("date");
+    expect(inferColumnType(["2024/1/1", "2024/12/31"])).toBe("date");
+    expect(inferColumnType(["2024-01-01 09:30"])).toBe("date");
+    expect(inferCompatibleTypes(["2024-01-01"])).toContain("date");
   });
 });

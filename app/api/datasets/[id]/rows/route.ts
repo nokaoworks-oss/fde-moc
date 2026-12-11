@@ -7,6 +7,7 @@ import {
   keyValues,
 } from "@/lib/datasets/store";
 import { recomputeDataset } from "@/lib/datasets/transform";
+import { unknownColumns } from "@/lib/ingest/columns";
 import { updateRow, replaceGroup } from "@/lib/datasets/store";
 import { withValidation, errorResponse, withRoute } from "@/lib/api/with-validation";
 
@@ -34,6 +35,13 @@ async function postRoute(req: Request, ctx: { params: Promise<{ id: string }> })
       { status: 400 },
     );
   return withValidation(postBody, async (data) => {
+    // 定義に無い列は黙って捨てない（捨てると綴り違いに気づけない）
+    const unknown = unknownColumns(meta.columns.map((c) => c.name), data.rows);
+    if (unknown.length)
+      return NextResponse.json(
+        { error: `「${unknown.join("」「")}」は ${meta.name} に無い列です（列を増やすことはできません）` },
+        { status: 400 },
+      );
     // 主キーチェック: 主キー列の値が空・既存と重複・バッチ内で重複なら追加を拒否
     const key = meta.keyColumn ?? meta.columns[0]?.name;
     if (key) {
@@ -113,6 +121,17 @@ async function patchRoute(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     | null;
   if (!body) return NextResponse.json({ error: "invalid input" }, { status: 400 });
+
+  const given = [
+    ...(body.values ? [body.values] : []),
+    ...(Array.isArray(body.rows) ? body.rows : []),
+  ];
+  const unknown = unknownColumns(meta.columns.map((c) => c.name), given);
+  if (unknown.length)
+    return NextResponse.json(
+      { error: `「${unknown.join("」「")}」は ${meta.name} に無い列です（列を増やすことはできません）` },
+      { status: 400 },
+    );
 
   try {
     if (typeof body.rowid === "number" && body.values) {

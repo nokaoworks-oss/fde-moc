@@ -11,6 +11,11 @@ export const dynamic = "force-dynamic";
 const putBody = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_]*$/, "英小文字・数字・_ が使えます"),
   title: z.string().optional(),
+  // 束ねと一行説明も保存できる。setDashboard は以前から受け取れたのに、ここに無いせいで
+  // 画面からも API からも設定できず、defs のファイルを直接書くしかなかった。
+  // 省略時は保存済みの値を引き継ぐ（setDashboard 側で処理）。
+  group: z.string().optional(),
+  description: z.string().optional(),
   params: z.array(dashboardParam).optional(), // 省略時は既存の定義を保つ
   tiles: z.array(dashboardTile),
 });

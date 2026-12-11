@@ -57,7 +57,7 @@ export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
   const s = String(raw ?? "");
   switch (op) {
     case "ne":
-      return s !== String(value ?? "");
+      return cmp(raw, value) !== 0;
     case "contains":
       return s.includes(String(value ?? ""));
     case "includes":
@@ -78,7 +78,11 @@ export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
     case "notEmpty":
       return s.trim() !== "";
     default:
-      return s === String(value ?? "");
+      // 一致も cmp で判定する（大小比較と同じ尺度）。文字列のままだと、計算列の 0 が
+      // "0.0" と出て eq "0" に当たらない一方、gte "0" には当たる ―― 同じ列を同じ値で
+      // 絞ったのに演算子で結果が変わり、画面の件数が静かにずれる。
+      // 副作用として "007" と "7" は等しくなる（大小比較は以前からそう扱っている）。
+      return cmp(raw, value) === 0;
   }
 }
 
@@ -151,7 +155,7 @@ export const asNum = (e: string) =>
 export const asStr = (e: string) => `coalesce(${asText(e)}, '')`;
 
 /** 両方が数値として読めるなら数値で、そうでなければ文字列で比べる（= cmp）。 */
-function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">="): string {
+function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">=" | "=" | "<>"): string {
   return (
     `case when ${asNum(l)} is not null and ${asNum(r)} is not null` +
     ` then ${asNum(l)} ${op} ${asNum(r)}` +
@@ -173,7 +177,7 @@ export function compareSql(left: string, right: string, op: CompareOp): string {
     case "notEmpty":
       return `trim(${asStr(left)}) <> ''`;
     case "ne":
-      return `${asStr(left)} <> ${asStr(right)}`;
+      return cmpSql(left, right, "<>");
     case "contains":
       return `contains(${asStr(left)}, ${asStr(right)})`;
     case "includes":
@@ -192,7 +196,7 @@ export function compareSql(left: string, right: string, op: CompareOp): string {
     case "lte":
       return cmpSql(left, right, "<=");
     default:
-      return `${asStr(left)} = ${asStr(right)}`;
+      return cmpSql(left, right, "=");
   }
 }
 

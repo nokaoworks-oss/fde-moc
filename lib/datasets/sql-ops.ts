@@ -1,7 +1,7 @@
 import { getDatasetMeta, type DatasetColumn } from "@/lib/datasets/store";
 import { compareSql, type CompareOp, type MatchMode } from "@/lib/ontology/filter";
 import { compileFormula } from "@/lib/datasets/formula";
-import type { AttributeType, FormulaDef } from "@/lib/ontology/schema";
+import type { AttributeType, FormulaDef, TransformStep, UnaryStep } from "@/lib/ontology/schema";
 
 /**
  * SQL 合成の共通基盤（server専用・純関数）。
@@ -140,6 +140,15 @@ export type AggCfg = {
   aggregations: { fn: "count" | "sum" | "avg" | "min" | "max"; column?: string; name: string }[];
 };
 /** 集計(GROUP BY): count は整数、sum/avg/min/max は数値（try_cast）。 */
+/**
+ * min/max は数でない列にも使える（最終実施日・最後の状態）。
+ * 数として扱うと `try_cast(日付 as double)` が NULL になり、結果が全行 NULL・型 number になる
+ * ―― 件数だけ合っていて中身が空なので、気づかないまま使われる。
+ * 数でないと意味がない sum/avg は、これまでどおり数として扱う。
+ */
+const keepsInputType = (fn: AggCfg["aggregations"][number]["fn"], t: AttributeType): boolean =>
+  (fn === "min" || fn === "max") && t !== "number";
+
 export function applyAggregate(input: Resolved, cfg: AggCfg): Resolved {
   for (const g of cfg.groupBy)
     if (!hasCol(input, g)) throw new Error(`集計キー「${g}」が入力に無い`);
@@ -154,7 +163,10 @@ export function applyAggregate(input: Resolved, cfg: AggCfg): Resolved {
     const out = qid(outNames[g + i]);
     if (a.fn === "count")
       return a.column ? `count(${qid(a.column)}) as ${out}` : `count(*) as ${out}`;
-    return `${a.fn}(try_cast(${qid(a.column as string)} as double)) as ${out}`;
+    const col = a.column as string;
+    return keepsInputType(a.fn, typeOfR(input, col))
+      ? `${a.fn}(${qid(col)}) as ${out}`
+      : `${a.fn}(try_cast(${qid(col)} as double)) as ${out}`;
   });
   const sql =
     `select ${[...groupSel, ...aggSel].join(", ")} from ${asSub(input, "t")}` +
@@ -163,7 +175,10 @@ export function applyAggregate(input: Resolved, cfg: AggCfg): Resolved {
     ...cfg.groupBy.map((col, i) => ({ name: outNames[i], type: typeOfR(input, col) })),
     ...cfg.aggregations.map((a, i) => ({
       name: outNames[g + i],
-      type: "number" as AttributeType,
+      type:
+        a.fn !== "count" && a.column && keepsInputType(a.fn, typeOfR(input, a.column))
+          ? typeOfR(input, a.column)
+          : ("number" as AttributeType),
     })),
   ];
   return { sql, columns };
@@ -366,4 +381,63 @@ export function applyCast(input: Resolved, cfg: CastCfg): Resolved {
     type: castType.get(c.name) ?? c.type,
   }));
   return { sql, columns };
+}
+
+/**
+ * 1 入力のステップを 1 段適用する。**加工の種類を分岐する場所はここだけ。**
+ *
+ * かつてこの分岐は線形（transform.ts の composeSteps）とグラフ
+ * （pipeline-graph.ts の composeGraph）に別々に書かれていて、グラフ側は
+ * 6 種類しか知らなかった。ステップを足したのに片方の画面では使えない、という
+ * ずれが静かに起きるので、分岐を 1 本にして両方がこれを呼ぶ形にしてある。
+ *
+ * ステップを足すときに触るのは「schema の unaryStepOptions」と「ここ」の 2 つだけ。
+ */
+export function applyUnaryStep(input: Resolved, s: UnaryStep): Resolved {
+  switch (s.op) {
+    case "filter":
+      // 絞り込みは「全列そのまま＋条件」の射影として表す（列の増減をしない）
+      return applySelect(input, {
+        columns: input.columns.map((c) => ({ source: c.name, name: c.name })),
+        where: s.where,
+        match: s.match,
+      });
+    case "cast":
+      return applyCast(input, { casts: s.casts });
+    case "aggregate":
+      return applyAggregate(input, { groupBy: s.groupBy, aggregations: s.aggregations });
+    case "select":
+      return applyColumnSelect(input, s.columns);
+    case "rename":
+      return applyRename(input, s.renames);
+    case "sort":
+      return applySort(input, s.by);
+    case "deduplicate":
+      return applyDeduplicate(input, s.columns);
+    case "limit":
+      return applyLimit(input, s.count);
+    case "fillNull":
+      return applyFillNull(input, s.fills);
+    case "compute":
+      return applyCompute(input, s.name, s.formula);
+    case "text":
+      return applyText(input, s.fn, s.column, s.output, s.arg1, s.arg2);
+    case "math":
+      return applyMath(input, s.fn, s.column, s.output, s.precision);
+    case "dateExtract":
+      return applyDateExtract(input, s.fn, s.column, s.output);
+  }
+}
+
+/**
+ * 線形のステップ列の 1 段を適用する（パイプラインの直列・分析ボードの共通の口）。
+ *
+ * 2 入力の結合・ユニオンは、線形では相手を定義に書く（グラフでは接続が供給する）。
+ * その違いだけをここで吸収し、1 入力の加工は applyUnaryStep に渡す。
+ */
+export async function applyStep(input: Resolved, s: TransformStep): Promise<Resolved> {
+  if (s.op === "join")
+    return applyJoin(input, await resolveDataset(s.dataset), { kind: s.kind, on: s.on });
+  if (s.op === "union") return applyUnion([input, await resolveDataset(s.dataset)]);
+  return applyUnaryStep(input, s);
 }

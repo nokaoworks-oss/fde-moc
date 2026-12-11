@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchColumns, applyOverrides, applyMapping, normalizeName } from "./columns";
+import { matchColumns, applyOverrides, applyMapping, normalizeName, unknownColumns } from "./columns";
 
 /**
  * 再取込の列対応。
@@ -96,5 +96,29 @@ describe("normalizeName", () => {
     expect(normalizeName("　金 額　")).toBe("金額");
     expect(normalizeName("Ｎｏ．")).toBe("no.");
     expect(normalizeName("借方金額")).not.toBe(normalizeName("金額"));
+  });
+});
+
+describe("unknownColumns", () => {
+  it("定義どおりの列だけなら空", () => {
+    expect(unknownColumns(["氏名", "住所"], [{ 氏名: "佐伯", 住所: "港町" }])).toEqual([]);
+  });
+
+  it("綴り違いの列を見逃さない", () => {
+    expect(unknownColumns(["氏名"], [{ 氏名: "佐伯", 氏名漢字: "佐伯" }])).toEqual(["氏名漢字"]);
+  });
+
+  it("複数行にまたがっても重複なく挙げる", () => {
+    expect(
+      unknownColumns(["a"], [{ a: 1, x: 2 }, { a: 3, x: 4, y: 5 }]),
+    ).toEqual(["x", "y"]);
+  });
+
+  it("内部の列（__rowid）は数えない", () => {
+    expect(unknownColumns(["a"], [{ __rowid: 7, a: 1 }])).toEqual([]);
+  });
+
+  it("行が空でも落ちない", () => {
+    expect(unknownColumns(["a"], [])).toEqual([]);
   });
 });

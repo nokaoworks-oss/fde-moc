@@ -267,3 +267,33 @@ describe("multiValues", () => {
     expect(multiValues(null)).toEqual([]);
   });
 });
+
+describe("eq / ne を大小比較と同じ尺度で判定する", () => {
+  it("計算列の 0 が \"0.0\" と出ても eq \"0\" に当たる", () => {
+    expect(compare("eq", "0.0", "0")).toBe(true);
+    expect(compare("ne", "0.0", "0")).toBe(false);
+  });
+
+  it("同じ列・同じ値なら eq と gte で食い違わない", () => {
+    expect(compare("eq", "0.0", "0")).toBe(compare("gte", "0.0", "0"));
+  });
+
+  it("桁区切りのある数も一致する", () => {
+    expect(compare("eq", "1,000", "1000")).toBe(true);
+  });
+
+  it("前後の空白は無視する", () => {
+    expect(compare("eq", " 交付済 ", "交付済")).toBe(true);
+  });
+
+  it("数として読めない値は、これまでどおり文字列で比べる", () => {
+    expect(compare("eq", "交付済", "交付済")).toBe(true);
+    expect(compare("eq", "交付済", "未交付")).toBe(false);
+    expect(compare("ne", "交付済", "未交付")).toBe(true);
+  });
+
+  it("空どうしは一致する", () => {
+    expect(compare("eq", "", "")).toBe(true);
+    expect(compare("eq", null, "")).toBe(true);
+  });
+});
