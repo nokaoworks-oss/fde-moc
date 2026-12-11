@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withRoute } from "@/lib/api/with-validation";
 import { loadRegistry } from "@/lib/defs/loader";
+import { condition } from "@/lib/ontology/schema";
 import { listMembers } from "@/lib/accounts/store";
 import {
   allMemberGroups,
@@ -52,7 +53,12 @@ async function getRoute() {
     listMembers(),
     allMemberGroups(),
   ]);
-  const objects = reg.objects.map((o) => ({ type: o.type, label: o.label }));
+  const objects = reg.objects.map((o) => ({
+    type: o.type,
+    label: o.label,
+    // 行の条件を画面で書くために、属性の名前・表示名・型を渡す
+    attributes: o.attributes.map((a) => ({ name: a.name, label: a.label, type: a.type })),
+  }));
   const dashboards = reg.dashboards.map((d) => ({ id: d.id, label: d.title }));
   return NextResponse.json({
     groups,
@@ -89,6 +95,8 @@ const putBody = z.discriminatedUnion("kind", [
     label: z.string().min(1),
     objects: z.array(z.string().min(1)).default([]),
     dashboards: z.array(z.string().min(1)).default([]),
+    /** 型ごとの「見えてよい行」。書かなければその型は全行。 */
+    rows: z.record(z.string(), z.array(condition)).optional(),
   }),
   z.object({
     kind: z.literal("grant"),
@@ -110,7 +118,13 @@ async function putRoute(req: Request) {
 
   if (b.kind === "group") await putGroup({ id: b.id, label: b.label });
   else if (b.kind === "scope")
-    await putScope({ id: b.id, label: b.label, objects: b.objects, dashboards: b.dashboards });
+    await putScope({
+      id: b.id,
+      label: b.label,
+      objects: b.objects,
+      dashboards: b.dashboards,
+      rows: b.rows,
+    });
   else if (b.kind === "memberGroups") await setMemberGroups(b.userId, b.groupIds);
   else {
     // 配れない権限（admin:members）が混じっていたら断る。黙って落とすと、

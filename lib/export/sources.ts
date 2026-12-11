@@ -3,6 +3,7 @@ import { getObjects } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { indexObjects } from "@/lib/ontology/schema";
 import { computeDashboard } from "@/lib/dashboard/compute";
+import { visibleRows } from "@/lib/accounts/context";
 import { previewContour, type ContourAnalysis } from "@/lib/contour/engine";
 import type { ExportDoc, ExportTable } from "@/lib/export/types";
 
@@ -35,7 +36,8 @@ export async function fromDataset(id: string): Promise<ExportDoc | null> {
 export async function fromObjectType(type: string): Promise<ExportDoc | null> {
   const def = indexObjects((await loadRegistry()).objects)[type];
   if (!def) return null;
-  const objs = await getObjects(type);
+  // 画面で見えない行は書き出しにも出さない（片方だけ塞ぐと、塞いだつもりの穴になる）
+  const objs = await visibleRows(type, await getObjects(type));
   return {
     title: def.label,
     tables: [

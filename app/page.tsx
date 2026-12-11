@@ -16,11 +16,14 @@ import {
   CheckCircle2,
   CircleDot,
   FolderTree,
+  Lock,
   Archive,
   type LucideIcon,
 } from "lucide-react";
 import { LinkPending } from "@/components/link-pending";
 import { currentTenant } from "@/lib/tenants/context";
+import { currentAccess } from "@/lib/accounts/context";
+import { SCREENS, type Capability } from "@/lib/accounts/capabilities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,7 +109,15 @@ const FOUNDATION: Card[] = [
   { icon: Archive, label: "バックアップ", note: "復元・保存", href: "/backups" },
 ];
 
-function FeatureCard({ card, keystone }: { card: Card; keystone?: boolean }) {
+function FeatureCard({
+  card,
+  keystone,
+  caps,
+}: {
+  card: Card;
+  keystone?: boolean;
+  caps: readonly Capability[];
+}) {
   const Icon = card.icon;
   const inner = keystone ? (
     // 柱は 1 枚しかないので、列の高さいっぱいに見せる
@@ -136,9 +147,19 @@ function FeatureCard({ card, keystone }: { card: Card; keystone?: boolean }) {
   const base = keystone
     ? "flex h-full min-h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-card px-1.5 py-3 @2xl:px-2.5"
     : "flex items-center gap-1.5 rounded-md border bg-card px-2 py-1.5";
-  // 画面がまだ無いものはリンクにしない
-  if (!card.href) {
-    return <div className={`${base} opacity-70`}>{inner}</div>;
+  // 画面がまだ無いものはリンクにしない。
+  // **配られていない画面も同じ扱い**にする ―― 押したら断られるリンクを出すと、
+  // 「壊れている」と「配られていない」の区別がつかない（図からは消さない。
+  // 消すと全体像の図が人によって違う形になり、図として使えなくなる）
+  const screen = card.href ? SCREENS.find((x) => x.href === card.href) : undefined;
+  const locked = screen !== undefined && !caps.includes(screen.cap);
+  if (!card.href || locked) {
+    return (
+      <div className={`${base} opacity-70`} title={locked ? "配られていません" : undefined}>
+        {inner}
+        {locked && <Lock className="ml-auto size-3 shrink-0 text-muted-foreground" />}
+      </div>
+    );
   }
   return (
     <Link href={card.href} className={`${base} transition-colors hover:border-primary/50 hover:bg-accent`}>
@@ -180,6 +201,7 @@ function StageHeader({ stage }: { stage: Stage }) {
 export default async function Home() {
   // 入れない人をここで落とす（表示する中身が無くても、関門は外さない）。
   await currentTenant();
+  const caps = (await currentAccess()).capabilities;
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-3 py-1">
@@ -199,7 +221,7 @@ export default async function Home() {
               }`}
             >
               {stage.cards.map((c) => (
-                <FeatureCard key={c.label} card={c} keystone={stage.keystone} />
+                <FeatureCard key={c.label} card={c} keystone={stage.keystone} caps={caps} />
               ))}
             </div>
           </section>
@@ -207,19 +229,7 @@ export default async function Home() {
       </div>
 
       {/* 全工程にかかる追跡 */}
-      <Link
-        href="/lineage"
-        className="flex items-center justify-center gap-2.5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5 transition-colors hover:bg-primary/10"
-      >
-        <Route className="size-4 text-primary" />
-        <span className="text-sm font-bold">データ来歴</span>
-        <span className="text-[10px] font-medium tracking-wider text-muted-foreground">
-          (DATA LINEAGE)
-        </span>
-        <span className="hidden text-[11px] text-muted-foreground sm:inline">
-          どこから来た値か、全工程で辿る
-        </span>
-      </Link>
+      <LineageBand caps={caps} />
 
       {/* 土台 */}
       <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
@@ -231,10 +241,42 @@ export default async function Home() {
         </div>
         <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-4 @3xl:grid-cols-7">
           {FOUNDATION.map((c) => (
-            <FeatureCard key={c.label} card={c} />
+            <FeatureCard key={c.label} card={c} caps={caps} />
           ))}
         </div>
       </section>
     </div>
+  );
+}
+
+/** データ来歴の帯。配られていなければリンクにしない（カードと同じ扱い）。 */
+function LineageBand({ caps }: { caps: readonly Capability[] }) {
+  const screen = SCREENS.find((x) => x.href === "/lineage");
+  const locked = screen !== undefined && !caps.includes(screen.cap);
+  const inner = (
+    <>
+      <Route className="size-4 text-primary" />
+      <span className="text-sm font-bold">データ来歴</span>
+      <span className="text-[10px] font-medium tracking-wider text-muted-foreground">
+        (DATA LINEAGE)
+      </span>
+      <span className="hidden text-[11px] text-muted-foreground sm:inline">
+        どこから来た値か、全工程で辿る
+      </span>
+      {locked && <Lock className="size-3 text-muted-foreground" />}
+    </>
+  );
+  const base =
+    "flex items-center justify-center gap-2.5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5";
+  if (locked)
+    return (
+      <div className={`${base} opacity-70`} title="配られていません">
+        {inner}
+      </div>
+    );
+  return (
+    <Link href="/lineage" className={`${base} transition-colors hover:bg-primary/10`}>
+      {inner}
+    </Link>
   );
 }

@@ -9,6 +9,8 @@ import {
   multiValues,
   kindOfType,
   kindLookup,
+  conditionGroupsToSql,
+  matchesGroups,
 } from "./filter";
 
 /**
@@ -392,5 +394,43 @@ describe("比べ方を型で決める（007 と 7）", () => {
     const parts = sql.split(" and ");
     expect(parts[0]).not.toContain("case when"); // 文字型
     expect(parts[1]).toContain("case when"); // 数値型
+  });
+});
+
+describe("条件のまとまり（or of and）", () => {
+  const groups = [
+    [{ attribute: "地区", value: "東" }, { attribute: "区分", value: "要支援" }],
+    [{ attribute: "地区", value: "西" }],
+  ];
+
+  it("どれかのまとまりに全部当てはまれば通る", () => {
+    expect(matchesGroups({ 地区: "東", 区分: "要支援" }, groups)).toBe(true);
+    expect(matchesGroups({ 地区: "西", 区分: "なし" }, groups)).toBe(true);
+  });
+
+  it("まとまりの中は and なので、片方だけでは通らない", () => {
+    expect(matchesGroups({ 地区: "東", 区分: "なし" }, groups)).toBe(false);
+  });
+
+  it("どれにも当てはまらなければ通らない", () => {
+    expect(matchesGroups({ 地区: "南" }, groups)).toBe(false);
+  });
+
+  it("まとまりが 0 個は false（配られていないを全部見えるにしない）", () => {
+    expect(matchesGroups({ 地区: "東" }, [])).toBe(false);
+    expect(conditionGroupsToSql([], (c) => `"${c}"`).sql).toBe("false");
+  });
+
+  it("SQL も同じ形で、パラメータの番号が続く", () => {
+    const f = conditionGroupsToSql(groups, (c) => `"${c}"`, 0);
+    expect(f.params).toEqual(["東", "要支援", "西"]);
+    expect(f.sql).toContain(" or ");
+    expect(f.sql).toContain("$1");
+    expect(f.sql).toContain("$3");
+  });
+
+  it("offset を渡すと番号がずれる（他の条件と併せて使える）", () => {
+    const f = conditionGroupsToSql([[{ attribute: "a", value: "x" }]], (c) => `"${c}"`, 5);
+    expect(f.sql).toContain("$6");
   });
 });

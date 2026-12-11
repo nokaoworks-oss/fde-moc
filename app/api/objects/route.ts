@@ -4,7 +4,7 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { applyRules } from "@/lib/rules/engine";
 import { fireInstanceTriggers } from "@/lib/triggers/engine";
 import { withRoute } from "@/lib/api/with-validation";
-import { requireObject } from "@/lib/accounts/context";
+import { requireObject, visibleRows } from "@/lib/accounts/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,9 +13,12 @@ export const dynamic = "force-dynamic";
 async function getRoute(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
-  // 配られていない型は空で返さず止める（「無い」と「見せない」を区別する）
-  await requireObject(type);
-  return NextResponse.json({ objects: await getObjects(type) });
+  // 配られていない型は空で返さず止める（「無い」と「見せない」を区別する）。
+  // 行は絞って返す ―― こちらは「無い」として返すしかない（その行の存在自体を見せない）
+  const access = await requireObject(type);
+  return NextResponse.json({
+    objects: await visibleRows(type, await getObjects(type), access),
+  });
 }
 
 /**
@@ -28,9 +31,12 @@ async function postRoute(req: Request) {
   if (!type || !id || !key) {
     return NextResponse.json({ error: "type,id,key required" }, { status: 400 });
   }
-  await requireObject(type);
+  const access = await requireObject(type);
   const obj = await getObject(type, id);
   if (!obj) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // 見えない行は書き換えもさせない。読めないものを id だけで更新できては意味がない
+  if ((await visibleRows(type, [obj], access)).length === 0)
+    return NextResponse.json({ error: "not found" }, { status: 404 });
   const prev = { ...obj.attrs };
   obj.attrs[key] = value;
   await upsertObject(type, id, obj.attrs);

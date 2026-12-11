@@ -95,8 +95,13 @@ async function denyIfNotPermitted(req: Request): Promise<NextResponse | null> {
   // 役割だけでなく、所属・個人への付与も見る（管理者は素通し）
   const access = await currentAccess();
   if (cap && canOpen(access, cap)) return null;
+  // **「管理者になれ」と言わないこと。** ほとんどの画面は付与で開くので、
+  // 管理者の話にすると、利用者も管理者も直し方を取り違える
   return NextResponse.json(
-    { error: "この操作には管理者の権限が必要です", plan: true },
+    {
+      error: `この操作（${cap ?? "不明"}）は、あなたに配られていません。アクセス管理で所属か本人に配ってもらってください。`,
+      plan: true,
+    },
     { status: 403 },
   );
 }

@@ -1,3 +1,4 @@
+import type { Condition } from "@/lib/ontology/filter";
 import type { Role } from "./roles";
 import { capabilitiesOf, type Capability } from "./capabilities";
 
@@ -41,6 +42,13 @@ export type Scope = {
   objects: string[];
   /** 開いてよい業務アプリ（ダッシュボード）。 */
   dashboards: string[];
+  /**
+   * 型ごとの「見えてよい行」。**書かなければその型は全行**。
+   *
+   * 条件の書式は検証ルール・アプリの絞り込みと同じ（`lib/ontology/filter.ts`）。
+   * 認可のためだけの書式を作ると、「検証では書ける条件が権限では書けない」穴が空く。
+   */
+  rows?: Record<string, Condition[]>;
 };
 
 /** 付与の相手。所属にまとめて配るか、1 人だけに配るか。 */
@@ -80,6 +88,14 @@ export type Access = {
   capabilities: readonly Capability[];
   objects: "all" | readonly string[];
   dashboards: "all" | readonly string[];
+  /**
+   * 型 → 行の条件のまとまり（**まとまり同士は or、中は and**）。
+   *
+   * 型が `objects` にあって、ここに **無ければ全行**。
+   * 2 つの業務が同じ型を配っていて片方だけ条件付きなら、条件無しのほうが勝つ
+   * （足し算なので、広いほうに寄る）。
+   */
+  rows: ReadonlyMap<string, readonly (readonly Condition[])[]>;
 };
 
 export type AccessInput = {
@@ -111,6 +127,7 @@ export function effectiveAccess(input: AccessInput): Access {
       capabilities: capabilitiesOf("admin"),
       objects: "all",
       dashboards: "all",
+      rows: new Map(),
     };
 
   const mine = input.grants.filter(
@@ -131,11 +148,24 @@ export function effectiveAccess(input: AccessInput): Access {
     .map((id) => byId.get(id))
     .filter((s): s is Scope => s !== undefined);
 
+  // 型ごとに、配っている業務の条件を集める。
+  // **条件を書いていない業務が 1 つでもあれば、その型は全行**（足し算なので広いほうに寄る）
+  const rows = new Map<string, Condition[][]>();
+  const unrestricted = new Set<string>();
+  for (const sc of used)
+    for (const t of sc.objects) {
+      const conds = sc.rows?.[t];
+      if (!conds || conds.length === 0) unrestricted.add(t);
+      else (rows.get(t) ?? (rows.set(t, []), rows.get(t)!)).push(conds);
+    }
+  for (const t of unrestricted) rows.delete(t);
+
   return {
     role: "member",
     capabilities,
     objects: uniq(used.flatMap((s) => s.objects)),
     dashboards: uniq(used.flatMap((s) => s.dashboards)),
+    rows,
   };
 }
 
@@ -147,6 +177,17 @@ export function canOpen(access: Access, cap: Capability): boolean {
 /** そのオブジェクト型を読んでよいか。 */
 export function canReadObject(access: Access, type: string): boolean {
   return access.objects === "all" || access.objects.includes(type);
+}
+
+/**
+ * その型で見えてよい行の条件（まとまり同士は or）。
+ * `null` は **行の制限なし**（全行）。読めない型には呼ばないこと。
+ */
+export function rowGroupsFor(
+  access: Access,
+  type: string,
+): readonly (readonly Condition[])[] | null {
+  return access.rows.get(type) ?? null;
 }
 
 /** その業務アプリを開いてよいか。 */

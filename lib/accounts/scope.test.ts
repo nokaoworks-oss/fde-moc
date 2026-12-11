@@ -8,6 +8,7 @@ import {
   unassignedObjects,
   isGrantable,
   dashboardLeaks,
+  rowGroupsFor,
   type Grant,
   type Scope,
 } from "./scope";
@@ -206,5 +207,60 @@ describe("業務アプリ越しに漏れる型を挙げる", () => {
   it("アプリが読む型が全部その業務に入っていれば挙げない", () => {
     const map = new Map([["dv_health_followup", ["dv_support"]]]);
     expect(dashboardLeaks(SCOPES, map)).toEqual([]);
+  });
+});
+
+describe("行の見える範囲", () => {
+  const withRows = (rows: Scope["rows"]): Scope[] => [
+    { id: "sc_a", label: "A", objects: ["dv_victim"], dashboards: [], rows },
+    { id: "sc_b", label: "B", objects: ["dv_victim"], dashboards: [], rows: undefined },
+  ];
+  const member = (scopeIds: string[], scopes: Scope[]) =>
+    effectiveAccess({
+      role: "member",
+      userId: "u1",
+      groupIds: ["g"],
+      grants: [grant("group", "g", ["ontology:read"], scopeIds)],
+      scopes,
+    });
+
+  it("条件を書かなければ全行（null）", () => {
+    const a = member(["sc_b"], withRows(undefined));
+    expect(rowGroupsFor(a, "dv_victim")).toBeNull();
+  });
+
+  it("条件を書いた業務だけを配れば、その条件で絞られる", () => {
+    const a = member(["sc_a"], withRows({ dv_victim: [{ attribute: "居所（現在）", op: "contains", value: "東" }] }));
+    expect(rowGroupsFor(a, "dv_victim")).toEqual([
+      [{ attribute: "居所（現在）", op: "contains", value: "東" }],
+    ]);
+  });
+
+  it("条件なしの業務も配られていれば、全行に戻る（足し算なので広いほうが勝つ）", () => {
+    const a = member(["sc_a", "sc_b"], withRows({ dv_victim: [{ attribute: "x", value: "1" }] }));
+    expect(rowGroupsFor(a, "dv_victim")).toBeNull();
+  });
+
+  it("2 つの業務が別々の条件を付けていたら、どちらかに当てはまる行（or）", () => {
+    const scopes: Scope[] = [
+      { id: "sc_a", label: "A", objects: ["dv_victim"], dashboards: [], rows: { dv_victim: [{ attribute: "地区", value: "東" }] } },
+      { id: "sc_c", label: "C", objects: ["dv_victim"], dashboards: [], rows: { dv_victim: [{ attribute: "地区", value: "西" }] } },
+    ];
+    const a = member(["sc_a", "sc_c"], scopes);
+    expect(rowGroupsFor(a, "dv_victim")).toHaveLength(2);
+  });
+
+  it("管理者は行の制限なし", () => {
+    const a = effectiveAccess({ role: "admin", userId: null, groupIds: [], grants: [], scopes: [] });
+    expect(rowGroupsFor(a, "dv_victim")).toBeNull();
+  });
+
+  it("配っていない型には条件も付かない", () => {
+    const scopes: Scope[] = [
+      { id: "sc_a", label: "A", objects: ["dv_victim"], dashboards: [], rows: { dv_assessment: [{ attribute: "x", value: "1" }] } },
+    ];
+    const a = member(["sc_a"], scopes);
+    expect(canReadObject(a, "dv_assessment")).toBe(false);
+    expect(rowGroupsFor(a, "dv_assessment")).toBeNull();
   });
 });

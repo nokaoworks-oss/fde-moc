@@ -10,11 +10,15 @@ import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
 import { queryObjects } from "@/lib/ontology/store";
 import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
-import { groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
+import { attrExpr, groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
 import { currentAccess } from "@/lib/accounts/context";
-import { canOpenDashboard } from "@/lib/accounts/scope";
+import { canOpenDashboard, rowGroupsFor } from "@/lib/accounts/scope";
 import { NotEntitledError } from "@/lib/auth/session";
-import { kindLookup } from "@/lib/ontology/filter";
+import {
+  conditionGroupsToSql,
+  kindLookup,
+  type Condition,
+} from "@/lib/ontology/filter";
 
 /**
  * ダッシュボードのウィジェットを実データで計算する（server専用）。
@@ -122,6 +126,12 @@ async function computeForm(form: TileForm | undefined): Promise<{
 export async function computeTile(
   tile: DashboardTile,
   idx: Record<string, ObjectDef>,
+  /**
+   * アクセス権の行の条件（`rowGroupsFor`）。`undefined` は行の制限なし。
+   * ウィジェット側の条件とは別に渡す ―― ウィジェットの条件は「どれか（any）」に
+   * できるので、混ぜると権限の条件まで or の片側になる。
+   */
+  required?: readonly (readonly Condition[])[],
 ): Promise<ComputedTile> {
   const objDef = idx[tile.object];
   const objectLabel = objDef?.label ?? tile.object;
@@ -141,7 +151,7 @@ export async function computeTile(
     (await queryObjects(frag.sql, frag.params))[0];
 
   if (tile.viz === "stat") {
-    const row = await one(measureSql(tile.object, filters, tile.measure, match, kindOf));
+    const row = await one(measureSql(tile.object, filters, tile.measure, match, kindOf, required));
     return { ...tile, objectLabel, measureLabel, value: Number(row?.v ?? 0) };
   }
 
@@ -159,14 +169,17 @@ export async function computeTile(
       ...s,
       numeric: types.get(s.attribute) === "number",
     }));
-    const q = tableSql(tile.object, filters, names, sort, tile.limit ?? 50, match, kindOf);
+    const q = tableSql(tile.object, filters, names, sort, tile.limit ?? 50, match, kindOf, required);
     // 絞り込み・並び替え・件数制限は DB 側で済んでいる。ここで触るのは表示する分だけ
     // （既定 50 件・最大 500 件）なので、件数が増えても重くならない。
     const rows = (await queryObjects(q.sql, q.params)).map((r) => restoreTypes(r, names, types));
     // 集計指定があれば合計行の値も返す（試算表の「合計」など）
     const total =
       tile.measure && tile.measure.fn !== "count"
-        ? Number((await one(measureSql(tile.object, filters, tile.measure, match, kindOf)))?.v ?? 0)
+        ? Number(
+            (await one(measureSql(tile.object, filters, tile.measure, match, kindOf, required)))
+              ?.v ?? 0,
+          )
         : undefined;
     return { ...tile, objectLabel, measureLabel, cols, rows, total };
   }
@@ -176,7 +189,16 @@ export async function computeTile(
   if (!tile.groupBy) return { ...tile, objectLabel, attrLabel, measureLabel, data: [] };
   const first = (tile.sort ?? [])[0];
   const byValue = first?.attribute === "__value" ? { order: first.order } : undefined;
-  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue, match, kindOf);
+  const g = groupSql(
+    tile.object,
+    filters,
+    tile.groupBy,
+    tile.measure,
+    byValue,
+    match,
+    kindOf,
+    required,
+  );
   const grouped = await queryObjects(g.sql, g.params);
   const data = grouped.map((g) => ({ key: String(g.k ?? ""), count: Number(g.v ?? 0) }));
   return { ...tile, objectLabel, attrLabel, measureLabel, data };
@@ -193,15 +215,24 @@ export type ResolvedParam = {
 async function resolveParams(
   params: DashboardParam[],
   chosen: Record<string, string>,
+  /** 型 → アクセス権の行の条件。選択肢も見えない行からは作らない。 */
+  requiredOf: (type: string) => readonly (readonly Condition[])[] | null,
+  idx: Record<string, ObjectDef>,
 ): Promise<ResolvedParam[]> {
   const out: ResolvedParam[] = [];
   for (const p of params) {
+    // 選択肢を全行から作ると、**値そのものが漏れる**
+    // （見えない地区の名前が、絞り込みの選択肢として並ぶ）
+    const req = requiredOf(p.object);
+    const r = req
+      ? conditionGroupsToSql(req, attrExpr, 1, kindLookup(idx[p.object]?.attributes ?? []))
+      : { sql: "true", params: [] as string[] };
     // 選択肢は DISTINCT で取る（年度を出すために仕訳を全件運ぶ必要はない）
     const rows = await queryObjects(
       `select distinct ${textExpr(p.attribute)} as v from objects
-       where type = $1 and ${textExpr(p.attribute)} <> ''
+       where type = $1 and ${textExpr(p.attribute)} <> '' and (${r.sql})
        order by v collate ja ${p.order === "asc" ? "asc" : "desc"}`,
-      [p.object],
+      [p.object, ...r.params],
     );
     const values = rows.map((r) => String(r.v ?? ""));
     const picked = chosen[p.name] && values.includes(chosen[p.name])
@@ -292,7 +323,12 @@ export async function computeDashboard(
   const apps = listApps({ ...reg, dashboards: visible });
   const dash = (id && visible.find((d) => d.id === id)) || visible[0];
   if (!dash) return { id: "", title: "ダッシュボード", tiles: [], def: [], apps, params: [] };
-  const params = await resolveParams(dash.params ?? [], chosen);
-  const tiles = await Promise.all(dash.tiles.map((t) => computeTile(applyParams(t, params), idx)));
+  const requiredOf = (type: string) => rowGroupsFor(access, type);
+  const params = await resolveParams(dash.params ?? [], chosen, requiredOf, idx);
+  const tiles = await Promise.all(
+    dash.tiles.map((t) =>
+      computeTile(applyParams(t, params), idx, requiredOf(t.object) ?? undefined),
+    ),
+  );
   return { id: dash.id, title: dash.title, tiles, def: dash.tiles, apps, params };
 }

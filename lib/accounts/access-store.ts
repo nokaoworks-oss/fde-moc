@@ -1,5 +1,11 @@
 import { getControlConnection } from "@/lib/ontology/store";
+import { z } from "zod";
+import { condition } from "@/lib/ontology/schema";
+import type { Condition } from "@/lib/ontology/filter";
 import { isGrantable, type Grant, type Group, type Scope, type Subject } from "./scope";
+
+/** 保存されている行の条件。読むときも検証する ―― 手で入れた行を素通りさせない。 */
+const scopeRows = z.record(z.string(), z.array(condition));
 import type { Capability } from "./capabilities";
 
 /**
@@ -32,6 +38,9 @@ async function ensure() {
        id varchar primary key, label varchar, objects varchar, dashboards varchar
      )`,
   );
+  // 行の条件はあとから足した列。既にある表にも入るように alter で足す
+  // （作り直すと、設定済みの業務が消える）
+  await c.run("alter table access_scopes add column if not exists rows varchar");
   await c.run(
     `create table if not exists access_grants (
        subject_kind varchar, subject_id varchar, capabilities varchar, scopes varchar,
@@ -85,6 +94,13 @@ export async function removeGroup(id: string): Promise<void> {
   }
 }
 
+/** 型ごとの行の条件。壊れていたら「条件なし」ではなく **その型を落とす**（広がる側に倒さない）。 */
+function rowMap(v: unknown): Record<string, Condition[]> | undefined {
+  if (v === null || v === undefined || String(v) === "") return undefined;
+  const parsed = scopeRows.safeParse(JSON.parse(String(v)));
+  return parsed.success ? parsed.data : undefined;
+}
+
 export async function listScopes(): Promise<Scope[]> {
   const c = await ensure();
   const r = await c.run("select * from access_scopes order by label");
@@ -93,20 +109,27 @@ export async function listScopes(): Promise<Scope[]> {
     label: String(x.label ?? ""),
     objects: strings(x.objects),
     dashboards: strings(x.dashboards),
+    rows: rowMap(x.rows),
   }));
 }
 
 export async function putScope(s: Scope): Promise<void> {
   const c = await ensure();
   const p = await c.prepare(
-    `insert into access_scopes values ($1,$2,$3,$4)
+    `insert into access_scopes values ($1,$2,$3,$4,$5)
        on conflict (id) do update set label = excluded.label,
-         objects = excluded.objects, dashboards = excluded.dashboards`,
+         objects = excluded.objects, dashboards = excluded.dashboards,
+         rows = excluded.rows`,
   );
   p.bindVarchar(1, s.id);
   p.bindVarchar(2, s.label);
   p.bindVarchar(3, JSON.stringify(s.objects));
   p.bindVarchar(4, JSON.stringify(s.dashboards));
+  // 配っていない型に条件だけ残しても意味が無いので落とす
+  const rows = Object.fromEntries(
+    Object.entries(s.rows ?? {}).filter(([t, c2]) => s.objects.includes(t) && c2.length > 0),
+  );
+  p.bindVarchar(5, JSON.stringify(rows));
   await p.run();
 }
 

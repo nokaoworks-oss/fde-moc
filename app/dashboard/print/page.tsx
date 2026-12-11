@@ -3,6 +3,8 @@ import { ChevronLeft } from "lucide-react";
 import { computeDashboard } from "@/lib/dashboard/compute";
 import { loadRegistry } from "@/lib/defs/loader";
 import { ReportView } from "@/components/report-view";
+import { NotPermitted } from "@/components/not-permitted";
+import { isAccessError } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +24,15 @@ export default async function ReportPage({
   const chosen: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp))
     if (k.startsWith("p_") && typeof v === "string") chosen[k.slice(2)] = v;
-  const dash = await computeDashboard(id, chosen);
+  // 配られていない業務アプリは **例外のまま投げない**。server component から投げると
+  // 本番ではメッセージが伏せられ（Next が伏せる）、「壊れた」と区別できなくなる
+  let dash;
+  try {
+    dash = await computeDashboard(id, chosen);
+  } catch (e) {
+    if (isAccessError(e)) return <NotPermitted message={e.message} />;
+    throw e;
+  }
   const print = (await loadRegistry()).printSettings;
   const subtitle = dash.params.map((p) => `${p.label}: ${p.value}`).join("　");
   const printedAt = new Date().toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });

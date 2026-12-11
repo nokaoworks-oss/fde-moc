@@ -7,8 +7,12 @@ import {
   canOpen,
   canReadObject,
   effectiveAccess,
+  rowGroupsFor,
   type Access,
 } from "./scope";
+import { loadRegistry } from "@/lib/defs/loader";
+import { indexObjects } from "@/lib/ontology/schema";
+import { kindLookup, matchesGroups } from "@/lib/ontology/filter";
 
 /**
  * いまの利用者の役割（server 専用）。
@@ -78,14 +82,43 @@ export async function requireObject(type: string): Promise<Access> {
   return access;
 }
 
-/** 読める型だけに絞る（横断検索・一覧のように、複数の型をまたいで返す場所で使う）。 */
-export async function filterReadableTypes<T>(
+/**
+ * 行の関門。読んできた行を、見えてよいものだけに絞る。
+ *
+ * 比べ方は属性の **宣言された型** で決める（検証ルール・アプリの絞り込みと同じ規則）。
+ * ここだけ別の比べ方にすると、画面に出ている件数と見えてよい件数がずれる。
+ */
+export async function visibleRows<T extends { attrs: Record<string, unknown> }>(
+  type: string,
   items: readonly T[],
-  typeOf: (item: T) => string,
+  access?: Access,
+): Promise<T[]> {
+  const a = access ?? (await currentAccess());
+  const groups = rowGroupsFor(a, type);
+  if (!groups) return [...items];
+  const def = indexObjects((await loadRegistry()).objects)[type];
+  const kindOf = kindLookup(def?.attributes ?? []);
+  return items.filter((i) => matchesGroups(i.attrs, groups, kindOf));
+}
+
+/**
+ * 読める型・読める行だけに絞る（横断検索のように、複数の型をまたいで返す場所で使う）。
+ *
+ * 型だけ絞って行を絞らないと、配っていない地区の氏名が検索結果のタイトルとして出る。
+ */
+export async function filterReadable<T extends { type: string; attrs: Record<string, unknown> }>(
+  items: readonly T[],
 ): Promise<T[]> {
   const access = await currentAccess();
   if (access.objects === "all") return [...items];
-  return items.filter((i) => canReadObject(access, typeOf(i)));
+  const kept = items.filter((i) => canReadObject(access, i.type));
+  const byType = new Map<string, T[]>();
+  for (const i of kept) (byType.get(i.type) ?? (byType.set(i.type, []), byType.get(i.type)!)).push(i);
+  const out: T[] = [];
+  for (const [type, list] of byType) out.push(...(await visibleRows(type, list, access)));
+  // 型ごとにまとめた順ではなく、元の並びに戻す（検索の並びは関門の都合で変えない）
+  const keep = new Set(out);
+  return kept.filter((i) => keep.has(i));
 }
 
 /** その画面・経路に入れるか（付与を見る版の `can`）。 */

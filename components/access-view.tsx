@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IssueButton } from "@/components/issue-button";
 import { SCREENS, can, type Capability } from "@/lib/accounts/capabilities";
+import { ConditionEditor } from "@/components/condition-editor";
+import type { ConditionDef } from "@/lib/ontology/schema";
 import type { Group, Grant, Scope, Subject } from "@/lib/accounts/scope";
 import type { Member, Role } from "@/lib/accounts/roles";
 import { generateId } from "@/lib/utils";
@@ -40,7 +42,7 @@ type Data = {
   grants: Grant[];
   members: Member[];
   memberGroups: Record<string, string[]>;
-  objects: { type: string; label: string }[];
+  objects: { type: string; label: string; attributes: { name: string; label: string }[] }[];
   dashboards: { id: string; label: string }[];
   grantable: Capability[];
   warnings: Warnings;
@@ -179,6 +181,34 @@ export function AccessView({ role }: { role: Role }) {
                       void send("PUT", { kind: "scope", ...s, dashboards: toggle(s.dashboards, v) })
                     }
                   />
+                  {s.objects.length > 0 && (
+                    <div className="space-y-2 border-t pt-2">
+                      <p className="text-xs text-muted-foreground">
+                        見えてよい行（書かなければ全行）
+                      </p>
+                      {s.objects.map((t) => {
+                        const def = d.objects.find((o) => o.type === t);
+                        return (
+                          <div key={t} className="rounded border bg-muted/30 p-2">
+                            <p className="mb-1 text-xs font-medium">{def?.label ?? t}</p>
+                            <ConditionEditor
+                              conditions={(s.rows?.[t] ?? []) as ConditionDef[]}
+                              fields={def?.attributes ?? []}
+                              addLabel="＋ 行を絞る条件を足す"
+                              emptyHint="条件なし＝この業務では全行が見えます"
+                              onChange={(next) =>
+                                void send("PUT", {
+                                  kind: "scope",
+                                  ...s,
+                                  rows: { ...(s.rows ?? {}), [t]: next },
+                                })
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               ))}
               <AddRow

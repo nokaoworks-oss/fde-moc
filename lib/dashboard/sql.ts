@@ -1,5 +1,6 @@
 import type { TileMeasure } from "@/lib/ontology/schema";
 import {
+  conditionGroupsToSql,
   conditionsToSql,
   type Condition,
   type KindOf,
@@ -76,13 +77,25 @@ export function orderExpr(attribute: string, numeric: boolean): string {
  * 型の指定と絞り込みをまとめた WHERE 句（type が $1、条件は $2 以降）。
  * `kindOf` は属性の型から比べ方を引く（渡さないと値から推し量る＝型の指定より弱い）。
  */
+/**
+ * `required` は **必ず and で足す**（アクセス権の行の条件）。
+ *
+ * ウィジェット側の条件に混ぜてはいけない ―― そちらは「どれかに当てはまる（any）」
+ * にできるので、混ぜると権限の条件まで or の片側になり、見えてはいけない行が出る。
+ */
 function whereOf(
   filters: readonly Condition[],
   match: MatchMode = "all",
   kindOf?: KindOf,
+  required?: readonly (readonly Condition[])[],
 ): SqlFragment {
   const cond = conditionsToSql(filters, attrExpr, 1, match, kindOf);
-  return { sql: `type = $1 and (${cond.sql})`, params: cond.params };
+  if (!required) return { sql: `type = $1 and (${cond.sql})`, params: cond.params };
+  const req = conditionGroupsToSql(required, attrExpr, 1 + cond.params.length, kindOf);
+  return {
+    sql: `type = $1 and (${cond.sql}) and (${req.sql})`,
+    params: [...cond.params, ...req.params],
+  };
 }
 
 /** 集計値ひとつ（KPI カード、表の合計行）。 */
@@ -92,8 +105,10 @@ export function measureSql(
   measure: TileMeasure | undefined,
   match: MatchMode = "all",
   kindOf?: KindOf,
+  /** アクセス権の行の条件。必ず and で足される。 */
+  required?: readonly (readonly Condition[])[],
 ): SqlFragment {
-  const w = whereOf(filters, match, kindOf);
+  const w = whereOf(filters, match, kindOf, required);
   return {
     sql: `select ${measureExpr(measure)} as v from objects where ${w.sql}`,
     params: [type, ...w.params],
@@ -114,8 +129,10 @@ export function tableSql(
   limit: number,
   match: MatchMode = "all",
   kindOf?: KindOf,
+  /** アクセス権の行の条件。必ず and で足される。 */
+  required?: readonly (readonly Condition[])[],
 ): SqlFragment {
-  const w = whereOf(filters, match, kindOf);
+  const w = whereOf(filters, match, kindOf, required);
   const cols = columns.map((c) => `${textExpr(c)} as ${`"${c.replace(/"/g, '""')}"`}`);
   const order = sort.length
     ? sort
@@ -147,8 +164,10 @@ export function groupSql(
   byValue: { order: "asc" | "desc" } | undefined,
   match: MatchMode = "all",
   kindOf?: KindOf,
+  /** アクセス権の行の条件。必ず and で足される。 */
+  required?: readonly (readonly Condition[])[],
 ): SqlFragment {
-  const w = whereOf(filters, match, kindOf);
+  const w = whereOf(filters, match, kindOf, required);
   const key = `case when ${textExpr(groupBy)} = '' then '(未設定)' else ${attrExpr(groupBy)} end`;
   const order = byValue ? `v ${byValue.order === "desc" ? "desc" : "asc"}` : "k collate ja asc";
   return {

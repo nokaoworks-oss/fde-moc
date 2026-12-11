@@ -272,6 +272,39 @@ export function compareSql(
  * 条件列を SQL の真偽式に翻訳する（条件が空なら true）。
  * 列名は quote で引用し、値は $(offset+1) から順のパラメータにする＝SQL に値を埋め込まない。
  */
+/**
+ * 条件のまとまりを **まとまり同士は or、まとまりの中は and** で組む。
+ *
+ * 行の見える範囲を複数の業務から配るときに要る ―― 2 つの業務が同じ型に
+ * 別々の条件を付けていたら、どちらかに当てはまる行が見える。
+ * 空（まとまりが 0 個）は **false**。`conditionsToSql` の空＝true とは逆で、
+ * 「配られていない」を「全部見える」にしないため。
+ */
+export function conditionGroupsToSql(
+  groups: readonly (readonly Condition[])[],
+  quote: (column: string) => string,
+  offset = 0,
+  kindOf?: KindOf,
+): SqlFragment {
+  if (groups.length === 0) return { sql: "false", params: [] };
+  const params: string[] = [];
+  const parts = groups.map((g) => {
+    const frag = conditionsToSql(g, quote, offset + params.length, "all", kindOf);
+    params.push(...frag.params);
+    return `(${frag.sql})`;
+  });
+  return { sql: parts.join(" or "), params };
+}
+
+/** `conditionGroupsToSql` と同じ判定を JS で。空は false。 */
+export function matchesGroups(
+  attrs: Record<string, unknown>,
+  groups: readonly (readonly Condition[])[],
+  kindOf?: KindOf,
+): boolean {
+  return groups.some((g) => matchesAll(attrs, g, kindOf));
+}
+
 export function conditionsToSql(
   conditions: readonly Condition[],
   quote: (column: string) => string,
