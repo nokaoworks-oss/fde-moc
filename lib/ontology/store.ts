@@ -468,6 +468,39 @@ export async function getObjects(type: string): Promise<StoredObject[]> {
   return parseRows((await r.getRowObjects()) as Record<string, unknown>[]);
 }
 
+/**
+ * 先頭から `limit` 件だけ読む。**画面に一覧を出すときは必ずこちらを使う。**
+ *
+ * `getObjects` は全行をメモリに載せ、画面はそれを全部 HTML にする。
+ * 43 件で HTML が 232KB だったので、1 万件なら数十 MB になる
+ * ―― 災害の規模が大きいほど開けなくなる、という最悪の壊れ方をする。
+ *
+ * 全行が要る処理（ルールの再計算・書き出し・検証）は `getObjects` のままでよい。
+ * あちらは人が待っている画面ではないし、全行を見ないと答えが出ない。
+ */
+export async function getObjectsPage(
+  type: string,
+  limit: number,
+): Promise<StoredObject[]> {
+  const c = await db();
+  const p = await c.prepare(
+    "select id, attrs from objects where type = $1 order by id limit $2",
+  );
+  p.bindVarchar(1, type);
+  p.bindInteger(2, limit);
+  const r = await p.run();
+  return parseRows((await r.getRowObjects()) as Record<string, unknown>[]);
+}
+
+/** その型の件数。一覧を絞ったときに「全体で何件か」を出すために要る。 */
+export async function countObjects(type: string): Promise<number> {
+  const c = await db();
+  const p = await c.prepare("select count(*) as n from objects where type = $1");
+  p.bindVarchar(1, type);
+  const rows = (await (await p.run()).getRowObjects()) as { n: unknown }[];
+  return Number(rows[0]?.n ?? 0);
+}
+
 export async function getObject(
   type: string,
   id: string,

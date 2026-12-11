@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadRegistry } from "@/lib/defs/loader";
-import { getObjects } from "@/lib/ontology/store";
+import { getObjectsPage, countObjects } from "@/lib/ontology/store";
 import { cn } from "@/lib/utils";
 import { OntologyGraphPanel } from "@/components/ontology-graph-panel";
 import { SchemaTable } from "@/components/schema-table";
@@ -17,16 +17,25 @@ import { ExportButtons } from "@/components/export-buttons";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** 一覧の 1 ページ分。増やすときは「さらに見る」で ?rows= を伸ばす。 */
+const ROWS_STEP = 50;
+
 export default async function OntologyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string }>;
+  searchParams: Promise<{ type?: string; rows?: string }>;
 }) {
-  const { type } = await searchParams;
+  const { type, rows: rowsParam } = await searchParams;
   const reg = await loadRegistry();
   const selected =
     reg.objects.find((o) => o.type === type) ?? reg.objects[0];
-  const rows = selected ? await getObjects(selected.type) : [];
+  // **一覧は全行を読まない。** 43 件で HTML が 232KB だったので、1 万件なら
+  // 数十 MB になる ―― 災害の規模が大きいほど開けなくなる、という最悪の壊れ方。
+  // 「さらに見る」は URL（?rows=）でやる。JS 無しで動き、戻る・共有も効く。
+  const limit = Math.min(Math.max(Number(rowsParam) || ROWS_STEP, ROWS_STEP), 5000);
+  const [rows, total] = selected
+    ? await Promise.all([getObjectsPage(selected.type, limit), countObjects(selected.type)])
+    : [[], 0];
 
   return (
     <div className="space-y-6">
@@ -137,6 +146,20 @@ export default async function OntologyPage({
               })}
           />
           <SchemaTable objDef={selected} rows={rows} />
+          {total > rows.length && (
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span>
+                全 {total.toLocaleString("ja-JP")} 件のうち {rows.length.toLocaleString("ja-JP")}{" "}
+                件を表示しています
+              </span>
+              <Link
+                href={`/ontology?type=${selected.type}&rows=${Math.min(limit + ROWS_STEP, 5000)}`}
+                className="rounded-full border px-2.5 py-0.5 transition-colors hover:bg-accent"
+              >
+                さらに {Math.min(ROWS_STEP, total - rows.length).toLocaleString("ja-JP")} 件
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>
