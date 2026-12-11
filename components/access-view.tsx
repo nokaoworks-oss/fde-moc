@@ -59,6 +59,7 @@ type Data = {
   lineageViews: { id: string; label: string; nodes: number }[];
   grantable: Capability[];
   published: { key: string; dashboardId: string; note: string; createdAt: string; snapshotAt: string }[];
+  publicDir: string;
   /** この作業空間が公開を受け持つか（FDEMOC_PUBLIC_TENANT）。 */
   publicEnabled: boolean;
   warnings: Warnings;
@@ -465,6 +466,16 @@ function PublishPanel({
         <p className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs">
           この作業空間は公開を受け持っていません（<code>FDEMOC_PUBLIC_TENANT</code>）。
           公開してもリンクを開けません。
+        </p>
+      )}
+
+      {/* 公開すると静的 HTML も書き出す。別サーバに配る人にだけ要る情報なので、
+          公開しているものが 1 つでもあるときだけ出す */}
+      {d.published.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          公開した内容は <code className="rounded bg-muted px-1">{d.publicDir}</code>{" "}
+          に 1 枚の HTML として書き出しています（JS も外部ファイルも無し）。このフォルダを
+          別サーバや静的ホスティングに配ると、公開側にはアプリも DB も要りません。
         </p>
       )}
 

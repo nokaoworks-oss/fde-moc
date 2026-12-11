@@ -27,6 +27,8 @@ import {
 import type { Capability } from "@/lib/accounts/capabilities";
 import { listPublic, publicTenant, publish, unpublish } from "@/lib/publish/store";
 import { buildSnapshot } from "@/lib/publish/page";
+import { writePublicFile, removePublicFile } from "@/lib/publish/files";
+import { publishDirFor } from "@/lib/storage/paths";
 import {
   danglingPublications,
   groupRisk,
@@ -126,6 +128,8 @@ async function getRoute(req: Request) {
     lineageViews,
     grantable: GRANTABLE,
     published,
+    // 書き出し先。別サーバに配るのはこのフォルダ
+    publicDir: publishDirFor(publicTenant()),
     publicEnabled: tenant === publicTenant(),
     // 配ったものだけを映していると気づけないもの
     warnings: {
@@ -224,10 +228,11 @@ async function putRoute(req: Request) {
         { error: `業務アプリ「${b.dashboardId}」は見つかりません。` },
         { status: 404 },
       );
-    return NextResponse.json({
-      ok: true,
-      published: await publish(b.dashboardId, b.note, JSON.stringify(snap)),
-    });
+    const row = await publish(b.dashboardId, b.note, JSON.stringify(snap));
+    // 写しを固めるのと **同じ瞬間に** 静的 HTML も書き出す。別サーバに配る側は
+    // このフォルダを配るだけでよく、アプリも DB も要らない
+    await writePublicFile(row.key, { ...snap, note: row.note, snapshotAt: row.snapshotAt });
+    return NextResponse.json({ ok: true, published: row });
   }
   else {
     // 配れない権限（admin:members）が混じっていたら断る。黙って落とすと、
@@ -262,7 +267,12 @@ async function deleteRoute(req: Request) {
   const b = parsed.data;
   if (b.kind === "group") await removeGroup(b.id);
   else if (b.kind === "scope") await removeScope(b.id);
-  else if (b.kind === "publish") await unpublish(b.dashboardId);
+  else if (b.kind === "publish") {
+    // 書き出したファイルを先に消す。**残すと、止めたのに静的配信から出続ける。**
+    const row = (await listPublic()).find((x) => x.dashboardId === b.dashboardId);
+    if (row) await removePublicFile(row.key);
+    await unpublish(b.dashboardId);
+  }
   else await removeGrant(b.subject);
   return NextResponse.json({ ok: true });
 }

@@ -49,6 +49,18 @@ export async function dataRoot(): Promise<string> {
   return dataRootFor(await currentTenant());
 }
 
+/**
+ * 一般公開のページを **静的 HTML として書き出す場所**。
+ *
+ * ここを別サーバ（nginx / Cloudflare / 静的ホスティング）に配ると、
+ * 公開側には **アプリも DB も要らない** ―― 住民のアクセスが集中しても
+ * 職員の業務画面は巻き添えにならないし、公開側から被災者台帳には
+ * 物理的に届かない。`FDEMOC_PUBLIC_DIR` で場所を変えられる。
+ */
+export function publishDirFor(tenant: string): string {
+  return process.env.FDEMOC_PUBLIC_DIR ?? path.join(dataRootFor(tenant), "public");
+}
+
 /** DuckDB 本体（control.duckdb / data-<branch>.duckdb）。 */
 export const dbDirFor = (tenant: string) => path.join(dataRootFor(tenant), "db");
 export async function dbDir(): Promise<string> {
