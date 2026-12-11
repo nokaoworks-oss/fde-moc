@@ -15,7 +15,7 @@ import { Lock } from "lucide-react";
  *
  * 受け取る側（要件マップ）が許可リストを持つまで next は無視されるが、
  * それでも壊れないので、順番を気にせず先に入れてよい。
- * 詳細は docs/depsmind/safe-next-subdomain.md。
+ * 詳細は docs/handover.md の「ログイン後にワークスペースへ戻す」。
  */
 export function AccessGate({
   title,
