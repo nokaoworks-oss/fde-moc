@@ -28,7 +28,7 @@ import {
 import type { AttributeType } from "@/lib/ontology/schema";
 import type { ColumnDoubt } from "@/lib/ingest/doubts";
 import type { TypeViolation } from "@/lib/ingest/columns";
-import { WRITE_MODES } from "@/lib/datasets/write-modes";
+import { WRITE_MODES, WRITE_MODE_ORDER, type WriteMode } from "@/lib/datasets/write-modes";
 
 type Column = { name: string; type: AttributeType; compatibleTypes?: AttributeType[] };
 type ImportedTable = {
@@ -185,7 +185,7 @@ export function DataImportView() {
 type Draft = { source: string; name: string; type: AttributeType; compatibleTypes: AttributeType[] };
 type TargetDs = { id: string; name: string; columns: { name: string; type: string }[]; rowCount: number };
 type ImportMode = "new" | "update";
-type UpdateMode = "replace" | "merge";
+type UpdateMode = WriteMode;
 
 /** スキーマ確定（データセット名＋各列の名前/型）→ 登録 or 既存更新。key=file で切替時にリセット。 */
 function RegisterPanel({ table }: { table: ImportedTable }) {
@@ -263,9 +263,11 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
           return;
         }
         setViolations(null);
-        const msg = updateMode === "merge"
-          ? `「${target?.name}」を${WRITE_MODES.merge.label}しました（追加: ${data.inserted}件、更新: ${data.updated}件）。`
-          : `「${target?.name}」を${WRITE_MODES.replace.label}しました（${data.rowCount}行）。`;
+        const detail =
+          updateMode === "merge"
+            ? `追加: ${data.inserted}件、更新: ${data.updated}件`
+            : `${data.rowCount}行`;
+        const msg = `「${target?.name}」を${WRITE_MODES[updateMode].label}しました（${detail}）。`;
         setDone({ message: msg });
       } else {
         const fd = new FormData();
@@ -362,7 +364,7 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
                     onChange={(e) => setUpdateMode(e.target.value as UpdateMode)}
                     className="h-9 rounded-md border bg-background px-2 text-sm"
                   >
-                    {(["replace", "merge"] as const).map((m) => (
+                    {WRITE_MODE_ORDER.map((m) => (
                       <option key={m} value={m}>
                         {WRITE_MODES[m].label}
                       </option>
@@ -378,9 +380,9 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
             {target && (
               <p className="text-xs text-muted-foreground">
                 {WRITE_MODES[updateMode].desc}
-                {updateMode === "merge"
-                  ? `（主キーは「${target.columns[0]?.name}」）`
-                  : `（取り込む行数: ${table.rowCount}）`}
+                {updateMode === "replace"
+                  ? `（取り込む行数: ${table.rowCount}）`
+                  : `（主キーは「${target.columns[0]?.name}」）`}
               </p>
             )}
           </div>

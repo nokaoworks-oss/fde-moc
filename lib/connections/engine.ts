@@ -8,6 +8,7 @@ import {
   registerDataset,
   replaceImportedRows,
   appendRows,
+  upsertRows,
   getDataset,
   type DatasetColumn,
 } from "@/lib/datasets/store";
@@ -163,7 +164,11 @@ export async function runConnection(
     if (match.missing.length)
       throw new Error(`受信データの項目が「${def.dataset}」と一致しません。${describeMismatch(match)}`);
     const mapped = applyMapping(rows, match.pairs);
+    // 書き込み方は取り込み画面と同じ 3 つ（`lib/datasets/write-modes.ts`）。
+    // 片方の画面にしか無いと、同じ外部データを「取り込み」と「接続」の
+    // どちらで入れたかで結果が変わる。
     if (def.transaction === "append") await appendRows(existing.id, mapped);
+    else if (def.transaction === "merge") await upsertRows(existing.id, mapped);
     else await replaceImportedRows(existing.id, mapped);
     datasetId = existing.id;
   } else {

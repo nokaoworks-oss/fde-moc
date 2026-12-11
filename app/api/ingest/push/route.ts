@@ -6,6 +6,7 @@ import {
   registerDataset,
   replaceImportedRows,
   appendRows,
+  upsertRows,
 } from "@/lib/datasets/store";
 import { inferColumnType, inferCompatibleTypes } from "@/lib/ingest/table";
 import {
@@ -25,7 +26,10 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({
   name: z.string().min(1), // データセット名（同名があればそれを更新）
-  mode: z.enum(["replace", "append"]).default("replace"),
+  // 書き込み方は画面と同じ 3 つ（呼び名と説明は `lib/datasets/write-modes.ts`）。
+  // ここだけ 2 つにすると、同じ外部データを画面から入れたか API から入れたかで
+  // 結果が変わる。
+  mode: z.enum(["replace", "append", "merge"]).default("replace"),
   columns: z
     .array(z.object({ name: z.string().min(1), type: attributeType }))
     .optional(), // 新規作成時のみ有効。省略時は rows から推定
@@ -91,6 +95,7 @@ export const POST = withValidation(body, async (data) => {
       }
 
       if (mode === "append") await appendRows(existing.id, mapped);
+      else if (mode === "merge") await upsertRows(existing.id, mapped);
       else await replaceImportedRows(existing.id, mapped);
       const recomputed = await recomputeDataset(existing.id);
       return NextResponse.json({ ok: true, dataset: existing.id, mode, recomputed });

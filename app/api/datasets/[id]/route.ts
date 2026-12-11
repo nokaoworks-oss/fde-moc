@@ -6,11 +6,13 @@ import {
 
   replaceImportedRows,
   upsertRows,
+  appendRows,
   setFolder,
   renameDataset,
 } from "@/lib/datasets/store";
 import { errorResponse, withRoute } from "@/lib/api/with-validation";
 import { parseTable, SUPPORTED_EXT, unsupportedMessage } from "@/lib/ingest/table";
+import { isWriteMode } from "@/lib/datasets/write-modes";
 import {
   matchColumns,
   applyOverrides,
@@ -36,8 +38,9 @@ async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
 }
 
 /**
- * 取込元データセットのデータを更新する。mode=replace（既定）は全行入れ替え、
- * mode=merge は主キーで照合し一致は上書き・不一致は追加（差分マージ）。
+ * 取込元データセットのデータを更新する。書き込み方は 3 つ
+ * （呼び名と説明は `lib/datasets/write-modes.ts`。外部データ接続と同じ 3 つ）:
+ * replace=全置換（既定）/ append=追記 / merge=差分マージ（主キーで照合）。
  * その後、依存する派生データセットを連鎖再計算する。
  *
  * 列の型は最初の取り込みで人が確定させている。ここでは **型を推定し直さず**、
@@ -62,6 +65,10 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
     return NextResponse.json({ error: unsupportedMessage(file.name) }, { status: 400 });
 
   const mode = String(form?.get("mode") ?? "replace");
+  // **知らない値を既定に落とさない。** 落とすと、綴りを間違えた呼び出しが
+  // 黙って全置換になり、追記するつもりの行で既存が消える。
+  if (!isWriteMode(mode))
+    return NextResponse.json({ error: `不明な書き込み方: ${mode}` }, { status: 400 });
 
   // 人が決めた列の対応（データセット列 → ファイル列）。画面の対応表から送られてくる。
   let overrides: Record<string, string> = {};
@@ -123,6 +130,12 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
       if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
       const recomputed = await recomputeDataset(id);
       return NextResponse.json({ ok: true, ...result, recomputed });
+    }
+    if (mode === "append") {
+      const result = await appendRows(id, rows);
+      if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+      const recomputed = await recomputeDataset(id);
+      return NextResponse.json({ ok: true, rowCount: result.rowCount, recomputed });
     }
     await replaceImportedRows(id, rows);
     const recomputed = await recomputeDataset(id);

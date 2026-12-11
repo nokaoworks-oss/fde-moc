@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { StyledSelect } from "@/components/ui/styled-select";
-import { WRITE_MODES, writeModeLabel } from "@/lib/datasets/write-modes";
+import { WRITE_MODES, WRITE_MODE_ORDER, writeModeLabel } from "@/lib/datasets/write-modes";
 
 /**
  * 画面が受け取る接続設定。
@@ -651,7 +651,7 @@ function AddConnection({
         {inOn && (
         <Section title="取込先への書き込み方">
           <div className="space-y-2">
-            {(["replace", "append"] as const).map((m) => (
+            {WRITE_MODE_ORDER.map((m) => (
               <Radio
                 key={m}
                 checked={transaction === m}

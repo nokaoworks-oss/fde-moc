@@ -878,7 +878,7 @@ export const connectionDef = z
      * 書き戻すと `replace` になり、古い名前は自然に消える。
      */
     transaction: z
-      .enum(["replace", "append", "snapshot"])
+      .enum(["replace", "append", "merge", "snapshot"])
       .default("replace")
       .transform((v) => (v === "snapshot" ? ("replace" as const) : v)),
     outbound: connectorOutbound.optional(), // 送信設定。受信だけなら無し

@@ -18,7 +18,10 @@ export const WRITE_MODES: Record<WriteMode, { label: string; desc: string }> = {
   },
   append: {
     label: "追記",
-    desc: "既存の行を残したまま、新しい行を足します。同じ行が二度来ると二重になります。",
+    // **「二重になる」と書かない。** 実装（store.ts の appendRows）は主キーが
+    // 既存の行とぶつかったら拒否する。説明と中身が食い違うと、利用者は
+    // 二重を覚悟して選び、実際には止まって理由が分からない。
+    desc: "既存の行を残したまま、新しい行を足します。主キーが既存の行とぶつかると止まります。",
   },
   merge: {
     label: "差分マージ",
@@ -32,4 +35,9 @@ export const WRITE_MODE_ORDER: WriteMode[] = ["replace", "append", "merge"];
 /** 実行結果の言い方（「〜しました」に続く形）。画面ごとに言い換えない。 */
 export function writeModeLabel(mode: string): string {
   return WRITE_MODES[mode as WriteMode]?.label ?? mode;
+}
+
+/** 外から来た文字列が書き込み方かどうか。既定に落とさず弾くために使う。 */
+export function isWriteMode(v: string): v is WriteMode {
+  return v in WRITE_MODES;
 }
