@@ -27,8 +27,12 @@ export default async function OntologyPage({
 }) {
   const { type, rows: rowsParam } = await searchParams;
   const reg = await loadRegistry();
-  const selected =
-    reg.objects.find((o) => o.type === type) ?? reg.objects[0];
+  // **名指しした型が無いとき、別の型で代用しない。** 代用すると、消された型への
+  // リンクを開いた人が、自分が頼んだ型だと思ったまま別の業務のデータを読む
+  // （`computeDashboard` で同じ欠陥を踏んだ）。
+  // 「指定していない」と「指定したが無い」は別物なので、無指定だけ先頭を出す。
+  const selected = type ? reg.objects.find((o) => o.type === type) : reg.objects[0];
+  const missing = Boolean(type) && !selected;
   // **一覧は全行を読まない。** 43 件で HTML が 232KB だったので、1 万件なら
   // 数十 MB になる ―― 災害の規模が大きいほど開けなくなる、という最悪の壊れ方。
   // 「さらに見る」は URL（?rows=）でやる。JS 無しで動き、戻る・共有も効く。
@@ -74,6 +78,13 @@ export default async function OntologyPage({
         ))}
         <AddObject />
       </div>
+
+      {missing && (
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+          指定された型「{type}」は見つかりません（削除された、または名前が変わった
+          可能性があります）。上の一覧から選び直してください。
+        </p>
+      )}
 
       {reg.objects.length === 0 && (
         <p className="text-sm text-muted-foreground">

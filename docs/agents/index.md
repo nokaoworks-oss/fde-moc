@@ -79,7 +79,7 @@ def call(method, path, obj=None):
 | **行を足す** | `POST /api/datasets/{id}/rows` `{"rows":[{...}]}` |
 | **行を直す** | `PATCH /api/datasets/{id}/rows` `{"rowid": <__rowid>, "values":{...}}` |
 | オントロジーの型一覧 | `GET /api/registry` |
-| インスタンスを読む | `GET /api/objects?type=dv_victim` |
+| インスタンスを読む | `GET /api/objects?type=dv_victim[&limit=N]` → `{objects[], total}`。`limit` 省略で全件（従来どおり）。`total` と件数が違えば続きがある |
 | 検証を回す | `GET /api/ci` |
 | 検証ルール一覧 | `GET /api/checks` |
 | **issue を起票** | `POST /api/issues` `{"title":"...","body":"...","target":"..."}` |

@@ -9,16 +9,35 @@ import { requireObject, visibleRows } from "@/lib/accounts/context";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/objects?type=<type> → そのtypeの全オブジェクト */
+/**
+ * GET /api/objects?type=<type>[&limit=<n>] → そのtypeのオブジェクト
+ *
+ * **`limit` を省いたら全件。** 既にエージェント 8 体がここを「全件が返る口」として
+ * 使っている（`docs/agents/index.md`）ので、既定を絞ると
+ * 「未申請者を全員抽出する」が黙って先頭だけを見るようになる
+ * ―― 件数が合わないことに誰も気づかない、一番たちの悪い壊れ方。
+ * 絞るのは **呼ぶ側が明示したときだけ**。`/api/datasets/{id}?limit=` と同じ形。
+ *
+ * **絞るのは権限で行を落とした後。** 先に SQL で 50 件取ってから権限で 30 件
+ * 落とすと、50 件頼んだ相手に 20 件返しておいて「これで 50 件分だ」と思わせる。
+ * 代わりに `total` を必ず返すので、続きがあるかは呼ぶ側が判断できる。
+ */
 async function getRoute(req: Request) {
-  const type = new URL(req.url).searchParams.get("type");
+  const sp = new URL(req.url).searchParams;
+  const type = sp.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
+
+  const raw = sp.get("limit");
+  const limit = raw === null ? null : Number(raw);
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1))
+    return NextResponse.json({ error: "limit must be a positive integer" }, { status: 400 });
+
   // 配られていない型は空で返さず止める（「無い」と「見せない」を区別する）。
   // 行は絞って返す ―― こちらは「無い」として返すしかない（その行の存在自体を見せない）
   const access = await requireObject(type);
-  return NextResponse.json({
-    objects: await visibleRows(type, await getObjects(type), access),
-  });
+  const visible = await visibleRows(type, await getObjects(type), access);
+  const objects = limit === null ? visible : visible.slice(0, limit);
+  return NextResponse.json({ objects, total: visible.length });
 }
 
 /**
