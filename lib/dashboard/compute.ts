@@ -11,6 +11,7 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { queryObjects } from "@/lib/ontology/store";
 import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
 import { groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
+import { kindLookup } from "@/lib/ontology/filter";
 
 /**
  * ダッシュボードのウィジェットを実データで計算する（server専用）。
@@ -125,6 +126,8 @@ export async function computeTile(
   const filters = tile.filter ?? [];
   const match = tile.filterMatch ?? "all";
   const measureLabel = measureLabelOf(tile.measure, labels);
+  // 絞り込みの比べ方は属性の型で決める（検証ルールと同じ規則＝件数が一致する）
+  const kindOf = kindLookup(objDef?.attributes ?? []);
 
   if (tile.viz === "form") {
     return { ...tile, objectLabel, ...(await computeForm(tile.form)) };
@@ -135,7 +138,7 @@ export async function computeTile(
     (await queryObjects(frag.sql, frag.params))[0];
 
   if (tile.viz === "stat") {
-    const row = await one(measureSql(tile.object, filters, tile.measure, match));
+    const row = await one(measureSql(tile.object, filters, tile.measure, match, kindOf));
     return { ...tile, objectLabel, measureLabel, value: Number(row?.v ?? 0) };
   }
 
@@ -153,14 +156,14 @@ export async function computeTile(
       ...s,
       numeric: types.get(s.attribute) === "number",
     }));
-    const q = tableSql(tile.object, filters, names, sort, tile.limit ?? 50, match);
+    const q = tableSql(tile.object, filters, names, sort, tile.limit ?? 50, match, kindOf);
     // 絞り込み・並び替え・件数制限は DB 側で済んでいる。ここで触るのは表示する分だけ
     // （既定 50 件・最大 500 件）なので、件数が増えても重くならない。
     const rows = (await queryObjects(q.sql, q.params)).map((r) => restoreTypes(r, names, types));
     // 集計指定があれば合計行の値も返す（試算表の「合計」など）
     const total =
       tile.measure && tile.measure.fn !== "count"
-        ? Number((await one(measureSql(tile.object, filters, tile.measure, match)))?.v ?? 0)
+        ? Number((await one(measureSql(tile.object, filters, tile.measure, match, kindOf)))?.v ?? 0)
         : undefined;
     return { ...tile, objectLabel, measureLabel, cols, rows, total };
   }
@@ -170,7 +173,7 @@ export async function computeTile(
   if (!tile.groupBy) return { ...tile, objectLabel, attrLabel, measureLabel, data: [] };
   const first = (tile.sort ?? [])[0];
   const byValue = first?.attribute === "__value" ? { order: first.order } : undefined;
-  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue, match);
+  const g = groupSql(tile.object, filters, tile.groupBy, tile.measure, byValue, match, kindOf);
   const grouped = await queryObjects(g.sql, g.params);
   const data = grouped.map((g) => ({ key: String(g.k ?? ""), count: Number(g.v ?? 0) }));
   return { ...tile, objectLabel, attrLabel, measureLabel, data };

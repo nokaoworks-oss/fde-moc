@@ -1,6 +1,6 @@
 import { getObjects } from "@/lib/ontology/store";
 import { indexObjects, type CheckDef, type OntologyRegistry } from "@/lib/ontology/schema";
-import { matchesAll } from "@/lib/ontology/filter";
+import { kindLookup, matchesAll } from "@/lib/ontology/filter";
 import { acksFor, fingerprintOf } from "@/lib/checks/acks";
 
 /**
@@ -59,7 +59,9 @@ export async function runOne(
   const objs = await getObjects(def.object);
   const order = objDef.attributes.map((a) => a.name);
 
-  const hits = objs.filter((o) => matchesAll(o.attrs, def.when));
+  // 比べ方は属性の型で決める（数値型なら 007 = 7、文字型なら別の値）。
+  const kindOf = kindLookup(objDef.attributes);
+  const hits = objs.filter((o) => matchesAll(o.attrs, def.when, kindOf));
   if (hits.length === 0) return null;
 
   // 確認済みは数から外す。ただし確認したときの値と違っていれば失効させる

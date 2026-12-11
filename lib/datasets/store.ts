@@ -1,5 +1,5 @@
 import { getConnection, withTransaction } from "@/lib/ontology/store";
-import { conditionsToSql, type Condition } from "@/lib/ontology/filter";
+import { conditionsToSql, kindLookup, type Condition } from "@/lib/ontology/filter";
 import { viewDef, type AttributeType, type EditLockDef, type ViewDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import {
@@ -608,7 +608,7 @@ export async function distinctOptions(
   if (missing.length)
     throw new Error(`「${meta.name}」に列がありません: ${missing.join("、")}`);
 
-  const { sql: cond, params } = conditionsToSql(where, qid);
+  const { sql: cond, params } = conditionsToSql(where, qid, 0, "all", kindLookup(meta.columns));
   const val = qid(valueColumn);
   const c = await ensure();
   const p = await c.prepare(

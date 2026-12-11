@@ -2,6 +2,7 @@ import type { TileMeasure } from "@/lib/ontology/schema";
 import {
   conditionsToSql,
   type Condition,
+  type KindOf,
   type MatchMode,
   type SqlFragment,
 } from "@/lib/ontology/filter";
@@ -71,9 +72,16 @@ export function orderExpr(attribute: string, numeric: boolean): string {
   return numeric ? numExpr(attribute) : `${textExpr(attribute)} collate ja`;
 }
 
-/** 型の指定と絞り込みをまとめた WHERE 句（type が $1、条件は $2 以降）。 */
-function whereOf(filters: readonly Condition[], match: MatchMode = "all"): SqlFragment {
-  const cond = conditionsToSql(filters, attrExpr, 1, match);
+/**
+ * 型の指定と絞り込みをまとめた WHERE 句（type が $1、条件は $2 以降）。
+ * `kindOf` は属性の型から比べ方を引く（渡さないと値から推し量る＝型の指定より弱い）。
+ */
+function whereOf(
+  filters: readonly Condition[],
+  match: MatchMode = "all",
+  kindOf?: KindOf,
+): SqlFragment {
+  const cond = conditionsToSql(filters, attrExpr, 1, match, kindOf);
   return { sql: `type = $1 and (${cond.sql})`, params: cond.params };
 }
 
@@ -83,8 +91,9 @@ export function measureSql(
   filters: readonly Condition[],
   measure: TileMeasure | undefined,
   match: MatchMode = "all",
+  kindOf?: KindOf,
 ): SqlFragment {
-  const w = whereOf(filters, match);
+  const w = whereOf(filters, match, kindOf);
   return {
     sql: `select ${measureExpr(measure)} as v from objects where ${w.sql}`,
     params: [type, ...w.params],
@@ -104,8 +113,9 @@ export function tableSql(
   sort: readonly { attribute: string; order: "asc" | "desc"; numeric?: boolean }[],
   limit: number,
   match: MatchMode = "all",
+  kindOf?: KindOf,
 ): SqlFragment {
-  const w = whereOf(filters, match);
+  const w = whereOf(filters, match, kindOf);
   const cols = columns.map((c) => `${textExpr(c)} as ${`"${c.replace(/"/g, '""')}"`}`);
   const order = sort.length
     ? sort
@@ -136,8 +146,9 @@ export function groupSql(
   measure: TileMeasure | undefined,
   byValue: { order: "asc" | "desc" } | undefined,
   match: MatchMode = "all",
+  kindOf?: KindOf,
 ): SqlFragment {
-  const w = whereOf(filters, match);
+  const w = whereOf(filters, match, kindOf);
   const key = `case when ${textExpr(groupBy)} = '' then '(未設定)' else ${attrExpr(groupBy)} end`;
   const order = byValue ? `v ${byValue.order === "desc" ? "desc" : "asc"}` : "k collate ja asc";
   return {

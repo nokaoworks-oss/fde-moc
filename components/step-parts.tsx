@@ -197,7 +197,7 @@ export const STEP_META: Record<Step["op"], { icon: typeof Filter; label: string;
   cast: { icon: TypeIcon, label: "型変換", category: "列操作", keywords: "cast convert type 変換 文字列 数値 日付" },
   fillNull: { icon: ShieldOff, label: "NULL埋め", category: "列操作", keywords: "coalesce null default 空 欠損 補完" },
   compute: { icon: Braces, label: "計算列を作る", category: "列操作", keywords: "expression formula 式 計算 追加 場合分け" },
-  text: { icon: CaseSensitive, label: "テキスト関数", category: "関数", keywords: "trim upper lower replace substring concat 文字列 テキスト" },
+  text: { icon: CaseSensitive, label: "テキスト関数", category: "関数", keywords: "trim upper lower replace substring concat 文字列 テキスト pad 0埋め ゼロ埋め 桁合わせ 桁揃え" },
   math: { icon: Calculator, label: "数値関数", category: "関数", keywords: "round abs ceil floor 四捨五入 絶対値 切上 切捨" },
   dateExtract: { icon: Calendar, label: "日付部分の抽出", category: "関数", keywords: "year month day 年 月 日 曜日" },
   aggregate: { icon: Sigma, label: "集計", category: "結合・集計", keywords: "group sum avg count min max 合計 平均 件数" },
@@ -464,13 +464,15 @@ const TEXT_FN_OPTS: [string, string][] = [
   ["replace", "replace(検索, 置換)"],
   ["length", "length — 文字数"],
   ["concat", "concat — 文字列結合"],
+  ["padStart", "padStart(桁数, 埋め文字) — 先頭を0埋め"],
+  ["padEnd", "padEnd(桁数, 埋め文字) — 末尾を0埋め"],
 ];
 
 function TextEditor({ step, columns, onChange }: { step: Extract<Step, { op: "text" }>; columns: string[]; onChange: (s: Step) => void }) {
-  const needsArg1 = ["left", "right", "substring", "replace", "concat"].includes(step.fn);
-  const needsArg2 = ["substring", "replace"].includes(step.fn);
-  const arg1Label: Record<string, string> = { left: "文字数", right: "文字数", substring: "開始位置", replace: "検索文字列", concat: "結合する文字列" };
-  const arg2Label: Record<string, string> = { substring: "長さ", replace: "置換文字列" };
+  const needsArg1 = ["left", "right", "substring", "replace", "concat", "padStart", "padEnd"].includes(step.fn);
+  const needsArg2 = ["substring", "replace", "padStart", "padEnd"].includes(step.fn);
+  const arg1Label: Record<string, string> = { left: "文字数", right: "文字数", substring: "開始位置", replace: "検索文字列", concat: "結合する文字列", padStart: "桁数", padEnd: "桁数" };
+  const arg2Label: Record<string, string> = { substring: "長さ", replace: "置換文字列", padStart: "埋め文字（既定 0）", padEnd: "埋め文字（既定 0）" };
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">

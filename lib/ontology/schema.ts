@@ -170,7 +170,9 @@ export type TransformSpec = z.infer<typeof transformSpec>;
  *   オブジェクト型＋インスタンスを生成。パイプライン由来属性は再計算で洗い替え、
  *   アプリ/手入力の属性は保持＝origin分離）
  */
-export const textFn = z.enum(["trim", "upper", "lower", "left", "right", "substring", "replace", "length", "concat"]);
+// padStart / padEnd は桁合わせ（0埋め）。結果は文字型になる ――
+// 「007」を数値として持つと 7 に戻ってしまい、埋めた意味が消える。
+export const textFn = z.enum(["trim", "upper", "lower", "left", "right", "substring", "replace", "length", "concat", "padStart", "padEnd"]);
 export type TextFn = z.infer<typeof textFn>;
 
 export const mathFn = z.enum(["round", "abs", "ceil", "floor"]);

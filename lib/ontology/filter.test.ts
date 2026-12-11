@@ -7,6 +7,8 @@ import {
   compareSql,
   conditionsToSql,
   multiValues,
+  kindOfType,
+  kindLookup,
 } from "./filter";
 
 /**
@@ -295,5 +297,100 @@ describe("eq / ne を大小比較と同じ尺度で判定する", () => {
   it("空どうしは一致する", () => {
     expect(compare("eq", "", "")).toBe(true);
     expect(compare("eq", null, "")).toBe(true);
+  });
+});
+
+describe("比べ方を型で決める（007 と 7）", () => {
+  it("数値型なら 007 と 7 は等しい", () => {
+    expect(compare("eq", "007", "7", "number")).toBe(true);
+    expect(compare("ne", "007", "7", "number")).toBe(false);
+  });
+
+  it("文字型なら 007 と 7 は別の値", () => {
+    expect(compare("eq", "007", "7", "text")).toBe(false);
+    expect(compare("ne", "007", "7", "text")).toBe(true);
+  });
+
+  it("文字型では 0埋めした値を 0埋めした値で絞り込める", () => {
+    expect(compare("eq", "007", "007", "text")).toBe(true);
+    expect(compare("eq", "0768", "768", "text")).toBe(false);
+  });
+
+  it("数値型の計算列は 0.0 と 0 が等しいまま", () => {
+    expect(compare("eq", "0.0", "0", "number")).toBe(true);
+  });
+
+  it("日付は文字型として比べる（前後関係は文字列で正しく出る）", () => {
+    expect(compare("eq", "2026-12-11", "2026-12-11", "text")).toBe(true);
+    expect(compare("lt", "2026-12-11", "2026-12-12", "text")).toBe(true);
+    expect(compare("gte", "2026-12-12", "2026-12-11", "text")).toBe(true);
+  });
+
+  it("数値型に数でない値が入っていたら文字列で比べる（NaN で順序を崩さない）", () => {
+    expect(compare("eq", "未定", "未定", "number")).toBe(true);
+    expect(compare("lt", "あ", "い", "number")).toBe(true);
+  });
+
+  it("型が分からないときは値から推し量る（従来の規則）", () => {
+    expect(compare("eq", "007", "7")).toBe(true);
+    expect(cmp("007", "7")).toBe(0);
+    expect(cmp("007", "7", "text")).not.toBe(0);
+  });
+
+  it("型 → 比べ方は、数値型だけが数値", () => {
+    expect(kindOfType("number")).toBe("number");
+    expect(kindOfType("string")).toBe("text");
+    expect(kindOfType("date")).toBe("text");
+    expect(kindOfType("enum")).toBe("text");
+    expect(kindOfType("boolean")).toBe("text");
+    expect(kindOfType(undefined)).toBeUndefined();
+  });
+
+  it("属性の並びから引き当てを作れる（知らない名前は undefined）", () => {
+    const kindOf = kindLookup([
+      { name: "金額", type: "number" },
+      { name: "整理番号", type: "string" },
+    ]);
+    expect(kindOf("金額")).toBe("number");
+    expect(kindOf("整理番号")).toBe("text");
+    expect(kindOf("無い列")).toBeUndefined();
+  });
+
+  it("matchesAll は属性の型に従う（同じ値でも型で結果が変わる）", () => {
+    const row = { 整理番号: "007", 金額: "007" };
+    const kindOf = kindLookup([
+      { name: "整理番号", type: "string" },
+      { name: "金額", type: "number" },
+    ]);
+    expect(matchesAll(row, [{ attribute: "整理番号", op: "eq", value: "7" }], kindOf)).toBe(false);
+    expect(matchesAll(row, [{ attribute: "金額", op: "eq", value: "7" }], kindOf)).toBe(true);
+  });
+
+  it("SQL も同じ分岐になる（文字型は数値の場合分けを通さない）", () => {
+    const text = compareSql('"a"', "$1", "eq", "text");
+    expect(text).not.toContain("case when");
+    expect(text).toContain("trim(");
+    expect(compareSql('"a"', "$1", "eq", "number")).toContain("case when");
+    expect(compareSql('"a"', "$1", "eq")).toContain("case when");
+  });
+
+  it("conditionsToSql は列ごとに比べ方を引く", () => {
+    const kindOf = kindLookup([
+      { name: "整理番号", type: "string" },
+      { name: "金額", type: "number" },
+    ]);
+    const { sql } = conditionsToSql(
+      [
+        { attribute: "整理番号", op: "eq", value: "007" },
+        { attribute: "金額", op: "gte", value: "1000" },
+      ],
+      (c) => `"${c}"`,
+      0,
+      "all",
+      kindOf,
+    );
+    const parts = sql.split(" and ");
+    expect(parts[0]).not.toContain("case when"); // 文字型
+    expect(parts[1]).toContain("case when"); // 数値型
   });
 });

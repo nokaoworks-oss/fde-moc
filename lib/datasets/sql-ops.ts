@@ -1,5 +1,5 @@
 import { getDatasetMeta, type DatasetColumn } from "@/lib/datasets/store";
-import { compareSql, type CompareOp, type MatchMode } from "@/lib/ontology/filter";
+import { compareSql, kindOfType, type CompareOp, type MatchMode } from "@/lib/ontology/filter";
 import { compileFormula } from "@/lib/datasets/formula";
 import type { AttributeType, FormulaDef, TransformStep, UnaryStep } from "@/lib/ontology/schema";
 
@@ -72,6 +72,7 @@ export function applySelect(input: Resolved, cfg: SelectCfg): Resolved {
         qid(w.column),
         w.valueColumn ? qid(w.valueColumn) : lit(w.value ?? ""),
         w.op ?? "eq",
+        kindOfType(typeOfR(input, w.column)),
       )})`,
   );
   const joiner = cfg.match === "any" ? " or " : " and ";
@@ -275,7 +276,21 @@ export function applyCompute(input: Resolved, name: string, formula: FormulaDef)
 }
 
 /* ── テキスト関数 ── */
-export type TextFnName = "trim" | "upper" | "lower" | "left" | "right" | "substring" | "replace" | "length" | "concat";
+/**
+ * 桁合わせ（0埋め）。既定の埋め文字は `0`。
+ *
+ * **桁数より長い値は埋めずにそのまま通す。** DuckDB の lpad / rpad は長い値を
+ * 切り落とすが、切られたことは結果から分からない ―― コードの桁を揃えるための
+ * 加工で元の値を失うと、突き合わせの鍵が静かに別物になる。
+ */
+function padExpr(fn: "lpad" | "rpad", q: string, width: string, fill: string): string {
+  const n = Math.max(1, Math.floor(Number(width) || 1));
+  const c = (fill === "" ? "0" : fill).slice(0, 1);
+  const v = `cast(${q} as varchar)`;
+  return `case when length(${v}) >= ${n} then ${v} else ${fn}(${v}, ${n}, ${lit(c)}) end`;
+}
+
+export type TextFnName = "trim" | "upper" | "lower" | "left" | "right" | "substring" | "replace" | "length" | "concat" | "padStart" | "padEnd";
 export function applyText(input: Resolved, fn: TextFnName, column: string, output: string, arg1: string, arg2: string): Resolved {
   if (!hasCol(input, column)) throw new Error(`列「${column}」が入力に無い`);
   const q = qid(column);
@@ -291,6 +306,8 @@ export function applyText(input: Resolved, fn: TextFnName, column: string, outpu
     case "replace": expr = `replace(${q}, ${lit(arg1)}, ${lit(arg2)})`; break;
     case "length":  expr = `length(${q})`; outType = "number"; break;
     case "concat":  expr = `concat(${q}, ${arg1 ? lit(arg1) : "''"})`; break;
+    case "padStart": expr = padExpr("lpad", q, arg1, arg2); break;
+    case "padEnd":   expr = padExpr("rpad", q, arg1, arg2); break;
     default: expr = q;
   }
   const inPlace = output === column;

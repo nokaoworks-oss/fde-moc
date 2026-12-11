@@ -6,6 +6,8 @@
  * 画面で見えている件数と検証の件数が食い違って誰も信用できなくなる。
  */
 
+import type { AttributeType } from "@/lib/ontology/schema";
+
 export type CompareOp =
   | "eq"
   | "ne"
@@ -39,25 +41,70 @@ export function multiValues(raw: unknown): string[] {
 }
 
 /**
- * 大小比較。両方が数値として読めるなら数値で、そうでなければ文字列で比べる。
- * 日付（2026-08-31）は文字列比較で前後関係が正しく出るので、期間の判定に使える。
+ * 値をどう読んで比べるか。
+ *
+ * **値の見た目ではなく、宣言された型で決める。** 見た目で推し量ると
+ * 「007」と「7」が同じ列の中で等しくなったり等しくならなかったりして、
+ * 画面の件数が行の中身に左右される ―― 誰も再現できない食い違いになる。
+ *
+ * - `number`: 数値として比べる。`007` と `7`、`0.0` と `0` は等しい。
+ * - `text`: 文字列として比べる。`007` と `7` は別の値。日付（2026-08-31）も
+ *   文字列で前後関係が正しく出るのでこちら。
  */
-export function cmp(a: unknown, b: unknown): number {
+export type CompareKind = "number" | "text";
+
+/** 属性・列の名前から比べ方を引く。分からない名前には undefined を返してよい。 */
+export type KindOf = (attribute: string) => CompareKind | undefined;
+
+/** 属性・列の型から比べ方を決める。**数値型だけが数値**で、ほかは文字列。 */
+export function kindOfType(type: AttributeType | undefined): CompareKind | undefined {
+  if (type === undefined) return undefined;
+  return type === "number" ? "number" : "text";
+}
+
+/**
+ * `{ name, type }` の並びから引き当てを作る。
+ * オブジェクトの属性（ObjectDef.attributes）とデータセットの列（DatasetColumn）は
+ * 同じ形なので、両方がこの 1 つを使う。
+ */
+export function kindLookup(
+  typed: readonly { name: string; type: AttributeType }[],
+): KindOf {
+  const m = new Map(typed.map((t) => [t.name, kindOfType(t.type)]));
+  return (attribute) => m.get(attribute);
+}
+
+/**
+ * 大小比較。
+ *
+ * `kind` が分かっていればそれに従う。分からないとき（計算式の場合分けなど、
+ * 列の型を持っていない場所）だけ「両方が数値として読めるなら数値」と推し量る。
+ * 数値型のはずの列に数字でない値が入っていたら文字列で比べる ――
+ * NaN どうしの比較で順序が崩れるより、読める形で比べたほうが扱える。
+ */
+export function cmp(a: unknown, b: unknown, kind?: CompareKind): number {
   const sa = String(a ?? "").trim();
   const sb = String(b ?? "").trim();
-  const na = Number(sa.replace(/,/g, ""));
-  const nb = Number(sb.replace(/,/g, ""));
-  if (sa !== "" && sb !== "" && Number.isFinite(na) && Number.isFinite(nb))
-    return na === nb ? 0 : na < nb ? -1 : 1;
+  if (kind !== "text") {
+    const na = Number(sa.replace(/,/g, ""));
+    const nb = Number(sb.replace(/,/g, ""));
+    if (sa !== "" && sb !== "" && Number.isFinite(na) && Number.isFinite(nb))
+      return na === nb ? 0 : na < nb ? -1 : 1;
+  }
   return sa === sb ? 0 : sa < sb ? -1 : 1;
 }
 
-/** 1 つの条件を判定する。 */
-export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
+/** 1 つの条件を判定する。`kind` は列の型から決める（省略時は値から推し量る）。 */
+export function compare(
+  op: CompareOp,
+  raw: unknown,
+  value: unknown,
+  kind?: CompareKind,
+): boolean {
   const s = String(raw ?? "");
   switch (op) {
     case "ne":
-      return cmp(raw, value) !== 0;
+      return cmp(raw, value, kind) !== 0;
     case "contains":
       return s.includes(String(value ?? ""));
     case "includes":
@@ -66,13 +113,13 @@ export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
       // 複数選択の絞り込みは、それでは誰も気づかないまま件数がずれる
       return multiValues(s).includes(String(value ?? "").trim());
     case "gt":
-      return cmp(raw, value) > 0;
+      return cmp(raw, value, kind) > 0;
     case "lt":
-      return cmp(raw, value) < 0;
+      return cmp(raw, value, kind) < 0;
     case "gte":
-      return cmp(raw, value) >= 0;
+      return cmp(raw, value, kind) >= 0;
     case "lte":
-      return cmp(raw, value) <= 0;
+      return cmp(raw, value, kind) <= 0;
     case "empty":
       return s.trim() === "";
     case "notEmpty":
@@ -81,8 +128,8 @@ export function compare(op: CompareOp, raw: unknown, value: unknown): boolean {
       // 一致も cmp で判定する（大小比較と同じ尺度）。文字列のままだと、計算列の 0 が
       // "0.0" と出て eq "0" に当たらない一方、gte "0" には当たる ―― 同じ列を同じ値で
       // 絞ったのに演算子で結果が変わり、画面の件数が静かにずれる。
-      // 副作用として "007" と "7" は等しくなる（大小比較は以前からそう扱っている）。
-      return cmp(raw, value) === 0;
+      // 数値型なら 007 = 7、文字型なら 007 ≠ 7。どちらになるかは型が決める。
+      return cmp(raw, value, kind) === 0;
   }
 }
 
@@ -104,32 +151,42 @@ export type Condition = {
 export type MatchMode = "all" | "any";
 
 /** 条件 1 つを、その属性の値で判定する。 */
-function matchesOne(attrs: Record<string, unknown>, c: Condition): boolean {
+function matchesOne(
+  attrs: Record<string, unknown>,
+  c: Condition,
+  kindOf?: KindOf,
+): boolean {
   return compare(
     c.op ?? "eq",
     attrs[c.attribute],
     c.valueAttribute ? attrs[c.valueAttribute] : (c.value ?? ""),
+    kindOf?.(c.attribute),
   );
 }
 
-/** 条件に当てはまるか。条件が空なら真（絞り込み無し）。 */
+/**
+ * 条件に当てはまるか。条件が空なら真（絞り込み無し）。
+ * `kindOf` を渡すと、比べ方を属性の型で決める（kindLookup で作る）。
+ */
 export function matches(
   attrs: Record<string, unknown>,
   conditions: readonly Condition[],
   match: MatchMode = "all",
+  kindOf?: KindOf,
 ): boolean {
   if (conditions.length === 0) return true;
   return match === "any"
-    ? conditions.some((c) => matchesOne(attrs, c))
-    : conditions.every((c) => matchesOne(attrs, c));
+    ? conditions.some((c) => matchesOne(attrs, c, kindOf))
+    : conditions.every((c) => matchesOne(attrs, c, kindOf));
 }
 
 /** すべての条件に当てはまるか（AND）。条件が空なら真。 */
 export function matchesAll(
   attrs: Record<string, unknown>,
   conditions: readonly Condition[],
+  kindOf?: KindOf,
 ): boolean {
-  return matches(attrs, conditions, "all");
+  return matches(attrs, conditions, "all", kindOf);
 }
 
 /* ── SQL への翻訳 ──────────────────────────────────────────────
@@ -154,8 +211,14 @@ export const asNum = (e: string) =>
   `try_cast(replace(trim(${asText(e)}), ',', '') as double)`;
 export const asStr = (e: string) => `coalesce(${asText(e)}, '')`;
 
-/** 両方が数値として読めるなら数値で、そうでなければ文字列で比べる（= cmp）。 */
-function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">=" | "=" | "<>"): string {
+/** cmp と同じ規則を SQL で。kind が text なら文字列、それ以外は cmp と同じ。 */
+function cmpSql(
+  l: string,
+  r: string,
+  op: "<" | ">" | "<=" | ">=" | "=" | "<>",
+  kind?: CompareKind,
+): string {
+  if (kind === "text") return `trim(${asStr(l)}) ${op} trim(${asStr(r)})`;
   return (
     `case when ${asNum(l)} is not null and ${asNum(r)} is not null` +
     ` then ${asNum(l)} ${op} ${asNum(r)}` +
@@ -170,14 +233,19 @@ function cmpSql(l: string, r: string, op: "<" | ">" | "<=" | ">=" | "=" | "<>"):
  * **compare() と対で直すこと。** 意味がずれると、画面に出る件数と実際に取れる行が
  * 食い違って誰も信用できなくなる。計算列の場合分けもこれを通す（＝定義は 1 か所）。
  */
-export function compareSql(left: string, right: string, op: CompareOp): string {
+export function compareSql(
+  left: string,
+  right: string,
+  op: CompareOp,
+  kind?: CompareKind,
+): string {
   switch (op) {
     case "empty":
       return `trim(${asStr(left)}) = ''`;
     case "notEmpty":
       return `trim(${asStr(left)}) <> ''`;
     case "ne":
-      return cmpSql(left, right, "<>");
+      return cmpSql(left, right, "<>", kind);
     case "contains":
       return `contains(${asStr(left)}, ${asStr(right)})`;
     case "includes":
@@ -188,15 +256,15 @@ export function compareSql(left: string, right: string, op: CompareOp): string {
         `'${MULTI_SEP}' || trim(${asStr(right)}) || '${MULTI_SEP}')`
       );
     case "gt":
-      return cmpSql(left, right, ">");
+      return cmpSql(left, right, ">", kind);
     case "lt":
-      return cmpSql(left, right, "<");
+      return cmpSql(left, right, "<", kind);
     case "gte":
-      return cmpSql(left, right, ">=");
+      return cmpSql(left, right, ">=", kind);
     case "lte":
-      return cmpSql(left, right, "<=");
+      return cmpSql(left, right, "<=", kind);
     default:
-      return cmpSql(left, right, "=");
+      return cmpSql(left, right, "=", kind);
   }
 }
 
@@ -209,6 +277,7 @@ export function conditionsToSql(
   quote: (column: string) => string,
   offset = 0,
   match: MatchMode = "all",
+  kindOf?: KindOf,
 ): SqlFragment {
   const params: string[] = [];
   /** 比較の右辺。別列との比較でなければパラメータを 1 つ使う。 */
@@ -223,7 +292,7 @@ export function conditionsToSql(
     const l = quote(c.attribute);
     // 値を見ない演算子はパラメータを使わない（番号がずれる）
     const r = op === "empty" || op === "notEmpty" ? "" : rightOf(c);
-    return compareSql(l, r, op);
+    return compareSql(l, r, op, kindOf?.(c.attribute));
   });
   if (parts.length === 0) return { sql: "true", params };
   const joined = parts.map((p) => `(${p})`).join(match === "any" ? " or " : " and ");
