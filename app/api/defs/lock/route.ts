@@ -29,7 +29,7 @@ export const POST = withValidation(body, async (data) => {
   // 守れない締めを掛けさせない（掛けられると「締めたつもり」になるのが一番まずい）。
   if (meta.pipelineId !== undefined)
     return NextResponse.json(
-      { error: "派生データセットは締められません（元の取込元データセットを締めてください）" },
+      { error: "派生データセットはロックできません（元の取込元データセットをロックしてください）" },
       { status: 400 },
     );
   if (data.until.trim() && !meta.columns.some((c) => c.name === data.column))

@@ -94,7 +94,7 @@ export function changedLockedRows(
 /** 画面に出す拒否理由。なぜ止めたのかと、どうすればよいかを併せて返す。 */
 export function lockMessage(lock: EditLockDef): string {
   return (
-    `${lock.label}（${lock.column} が ${lock.until} 以前）は締め済みのため変更できません。` +
-    `訂正するときは、締めていない期間に反対の仕訳を立ててください。`
+    `${lock.label}（${lock.column} が ${lock.until} 以前）はデータロック中のため変更できません。` +
+    `訂正するときは、ロックしていない期間に反対の記録を立ててください。`
   );
 }

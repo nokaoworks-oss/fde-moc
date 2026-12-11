@@ -66,6 +66,39 @@ export function nodeStyle(
 export type LayoutNode = { id: string; depth: number };
 export type LayoutEdge = { from: string; to: string };
 
+/**
+ * つながりから各ノードの深さ（左から何列目か）を求める。
+ *
+ * 入ってくる辺が無いノードが 0 列目。あとは「親の最大 + 1」。
+ * `layoutNodes` は深さを受け取る側なので、深さを持たないグラフ
+ * （パイプラインの定義など）はこれを通してから渡す。
+ *
+ * 循環があっても止まらないようにしている ―― パイプラインは本来 DAG だが、
+ * 壊れた定義で画面が真っ白になるより、不格好でも描けたほうが直せる。
+ */
+export function depthsOf(
+  ids: string[],
+  edges: LayoutEdge[],
+): Record<string, number> {
+  const parents = new Map<string, string[]>();
+  for (const e of edges) parents.set(e.to, [...(parents.get(e.to) ?? []), e.from]);
+
+  const depth: Record<string, number> = {};
+  const visiting = new Set<string>();
+  const walk = (id: string): number => {
+    if (depth[id] !== undefined) return depth[id];
+    if (visiting.has(id)) return 0; // 循環。ここで打ち切る
+    visiting.add(id);
+    const ps = (parents.get(id) ?? []).filter((p) => ids.includes(p));
+    const d = ps.length === 0 ? 0 : Math.max(...ps.map(walk)) + 1;
+    visiting.delete(id);
+    depth[id] = d;
+    return d;
+  };
+  for (const id of ids) walk(id);
+  return depth;
+}
+
 export function layoutNodes(
   nodes: LayoutNode[],
   edges: LayoutEdge[],

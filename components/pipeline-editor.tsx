@@ -39,7 +39,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StyledSelect } from "@/components/ui/styled-select";
-import { KIND_COLORS, TOOL_BTN, TOOL_BTN_LABEL } from "@/components/graph-parts";
+import {
+  KIND_COLORS,
+  TOOL_BTN,
+  TOOL_BTN_LABEL,
+  layoutNodes,
+  depthsOf,
+} from "@/components/graph-parts";
 import {
   StepPicker,
   StepEditor,
@@ -252,6 +258,9 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     if (!p) return;
     openedRef.current = true;
     loadPipeline(p);
+    // loadPipeline は毎回作り直される。依存に入れると開き直しが走るので入れない
+    // （openedRef で一度だけに抑えているのは、まさにそのため）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId, pipes]);
 
   /** ノードの結果を合成して列と行を取る。ここが「保存前に確かめる」唯一の口。 */
@@ -372,8 +381,36 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
 
   /* ---- 保存・読み込み ---- */
 
+  /**
+   * 読み込んだノードに座標を与える。
+   *
+   * **全ノードが同じ座標なら並べ直す。** 画面を通さずに作った定義
+   * （API・エージェント）は座標を持たず、既定の 0,0 のまま保存される。
+   * そのまま描くと全部が左上に重なり、矢印だけが渦を巻いて「壊れている」
+   * ように見える（実際そう見えた）。
+   *
+   * 人が動かした配置は **1 つでも違えば**そのまま残す ―― 開くたびに
+   * 並べ直すと、整えた配置が黙って捨てられる。
+   */
+  function placed(
+    nodes: { id: string; op: GraphNodeOp; x: number; y: number }[],
+    edges: { from: string; to: string }[],
+  ): GNode[] {
+    const first = nodes[0];
+    const stacked =
+      nodes.length > 1 && nodes.every((n) => n.x === first.x && n.y === first.y);
+    if (!stacked) return nodes.map((n) => ({ id: n.id, op: n.op, x: n.x, y: n.y }));
+    const depth = depthsOf(nodes.map((n) => n.id), edges);
+    const pos = layoutNodes(
+      nodes.map((n) => ({ id: n.id, depth: depth[n.id] ?? 0 })),
+      edges,
+      { colGap: 260, rowGap: 110, originX: 40, originY: 30 },
+    );
+    return nodes.map((n) => ({ id: n.id, op: n.op, ...(pos[n.id] ?? { x: n.x, y: n.y }) }));
+  }
+
   function loadPipeline(p: SavedPipe) {
-    setGnodes(p.graph.nodes.map((n) => ({ id: n.id, op: n.op, x: n.x, y: n.y })));
+    setGnodes(placed(p.graph.nodes, p.graph.edges));
     setGedges(p.graph.edges);
     setOutputNode(p.graph.outputNode);
     setEditingId(p.id);
@@ -576,7 +613,13 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
             onConnect={onConnect}
             onNodeClick={(_, n) => { setSelectedId(n.id); setPreview(null); setError(""); }}
             onPaneClick={() => setSelectedId("")}
-            fitView
+            // **全体を収めない。** 31 ノードのパイプラインを 1 画面に収めると
+            // 文字が読めない大きさになる（収めると 0.2 倍まで縮んだ）。
+            // パイプラインは左から右へ読むものなので、**起点のある左上から**
+            // 始めて、続きは人がスクロールする。全体を見たいときは
+            // 左下の操作パネルの「全体表示」を押す。
+            defaultViewport={{ x: 20, y: 20, zoom: 0.85 }}
+            minZoom={0.2}
             proOptions={{ hideAttribution: true }}
           >
             <Background color="var(--border)" gap={16} />

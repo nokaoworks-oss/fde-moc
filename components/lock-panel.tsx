@@ -7,11 +7,14 @@ import { Input } from "@/components/ui/input";
 import { StyledSelect } from "@/components/ui/styled-select";
 
 /**
- * 締め（編集ロック）の設定。
+ * データロック（編集ロック）の設定。
  *
  * 「この列がこの値以下の行は動かせない」という 1 本の規則だけで表す。
- * 会計なら計上日で締めるが、業務固有の語はここに出てこない。
- * 締めた範囲を直したいときは、締めていない期間に反対の記録を立てる。
+ * 会計なら計上日でロックするが、業務固有の語はここに出てこない。
+ * ロックした範囲を直したいときは、ロックしていない期間に反対の記録を立てる。
+ *
+ * **「締め」とは呼ばない** ―― 会計の用語で、他の業務の利用者には通じない
+ * （実際に「意味が分からない」と指摘された）。
  */
 
 type Lock = { id: string; dataset: string; label: string; column: string; until: string };
@@ -75,14 +78,14 @@ export function LockPanel({
         ) : (
           <LockOpen className="size-4 text-muted-foreground shrink-0" />
         )}
-        <span className="font-medium">締め</span>
+        <span className="font-medium">データロック</span>
         <span className="text-xs text-muted-foreground">
           {lock
             ? `${lock.column} が ${lock.until} 以前の行は変更できません`
-            : "締めていません（どの行も自由に変更できます）"}
+            : "ロックしていません（どの行も自由に変更できます）"}
         </span>
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setOpen((v) => !v)}>
-          {open ? "閉じる" : lock ? "変更" : "締める"}
+          {open ? "閉じる" : lock ? "変更" : "ロックする"}
         </Button>
       </div>
 
@@ -98,7 +101,7 @@ export function LockPanel({
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground w-24">この値まで締める</span>
+            <span className="text-xs text-muted-foreground w-24">この値までロック</span>
             <Input
               value={until}
               onChange={(e) => setUntil(e.target.value)}
@@ -107,16 +110,16 @@ export function LockPanel({
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            指定した値<b>以下</b>の行が対象になります。日付なら「その日まで締める」という意味です。
+            指定した値<b>以下</b>の行が対象になります。日付なら「その日までロックする」という意味です。
           </p>
           <div className="flex gap-2">
             <Button size="sm" disabled={busy} onClick={() => save(until)}>
               {busy && <Loader2 className="size-4 animate-spin" />}
-              締める
+              ロックする
             </Button>
             {lock && (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => save("")}>
-                締めを解除
+                ロックを解除
               </Button>
             )}
           </div>
