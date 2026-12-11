@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
   ReactFlow,
@@ -14,96 +14,77 @@ import {
   type Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Database, GitFork, Box } from "lucide-react";
-import type { OntologyRegistry } from "@/lib/ontology/schema";
+import { Box } from "lucide-react";
 import {
   loadPos,
   savePos,
   layoutNodes,
   nodeStyle,
-  KIND_COLORS,
   useGraphContextMenu,
   ContextMenuLink,
-  GraphLegend,
-  type GraphNodeKind,
 } from "@/components/graph-parts";
+import { relationGraph, type RelObject } from "@/lib/ontology/relations";
 
-type OntNodeKind = "dataset" | "pipeline" | "object";
-
-const POS_KEY = "ontology-graph-pos-v3";
-
-function kindIcon(kind: OntNodeKind) {
-  switch (kind) {
-    case "dataset": return <Database className="size-4" />;
-    case "pipeline": return <GitFork className="size-4" />;
-    case "object": return <Box className="size-4" />;
-  }
-}
-
-export function OntologyGraph({ selectedType }: { selectedType?: string }) {
+/**
+ * 選択中のオントロジー型と、その **ひとつ隣** を描く。
+ * どの型とどの型がつながっているかの判定は lib/ontology/relations（純関数・テスト同梱）。
+ * ここは置き場所と見た目だけを決める。
+ */
+export function OntologyGraph({
+  objects,
+  selectedType,
+}: {
+  objects: RelObject[];
+  selectedType?: string;
+}) {
   const router = useRouter();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const { ctx, menuRef, onNodeContextMenu, onPaneClick, go } =
-    useGraphContextMenu<OntNodeKind>();
+  const { ctx, menuRef, onNodeContextMenu, onPaneClick, go } = useGraphContextMenu<"object">();
+
+  const graph = useMemo(() => relationGraph(objects, selectedType), [objects, selectedType]);
+
+  // 位置は型ごとに覚える。選んだ型で列が変わるので、1 つの鍵で覚えると
+  // 別の型に移ったときに自動レイアウトと食い違う。
+  const posKey = graph ? `ontology-relations-pos:${graph.selected.type}` : "";
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/registry").then((r) => r.json()),
-      fetch("/api/datasets").then((r) => r.json()).catch(() => ({ datasets: [] })),
-    ])
-      .then(([reg, dsRes]: [OntologyRegistry, { datasets: { id: string; name: string }[] }]) => {
-        const saved = loadPos(POS_KEY);
-        const dsNameMap = new Map((dsRes.datasets ?? []).map((d) => [d.id, d.name]));
+    if (!graph) {
+      setNodes([]);
+      setEdges([]);
+      return;
+    }
+    const saved = loadPos(posKey);
+    const autoPos = layoutNodes(graph.nodes, graph.edges, { originX: 40, originY: 30 });
 
-        const lnodes: { id: string; depth: number; label: string; kind: OntNodeKind }[] = [];
-        const ledges: { id: string; from: string; to: string }[] = [];
+    setNodes(
+      graph.nodes.map((n) => ({
+        id: n.id,
+        position: saved[n.id] ?? autoPos[n.id] ?? { x: 0, y: 0 },
+        data: { label: n.label, kind: "object" },
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
+        style: nodeStyle("object", {
+          active: n.id === `obj:${graph.selected.type}`,
+          width: 150,
+        }),
+      })),
+    );
 
-        const dsIds = new Set<string>();
-        const objPipelines = reg.pipelines.filter((p) => p.kind === "objectify");
-        for (const p of objPipelines) dsIds.add(p.source);
-
-        for (const dsId of dsIds)
-          lnodes.push({ id: `ds:${dsId}`, depth: 0, label: dsNameMap.get(dsId) ?? dsId, kind: "dataset" });
-
-        for (const p of objPipelines) {
-          lnodes.push({ id: `pl:${p.id}`, depth: 1, label: p.label, kind: "pipeline" });
-          ledges.push({ id: `e:${p.id}:src`, from: `ds:${p.source}`, to: `pl:${p.id}` });
-          ledges.push({ id: `e:${p.id}:tgt`, from: `pl:${p.id}`, to: `obj:${p.target}` });
-        }
-
-        for (const o of reg.objects)
-          lnodes.push({ id: `obj:${o.type}`, depth: 2, label: o.label, kind: "object" });
-
-        for (const o of reg.objects)
-          for (const l of o.links)
-            if (reg.objects.some((x) => x.type === l.to))
-              ledges.push({ id: `lk:${o.type}:${l.name}`, from: `obj:${l.to}`, to: `obj:${o.type}` });
-
-        const autoPos = layoutNodes(lnodes, ledges, { originX: 40, originY: 30 });
-
-        setNodes(
-          lnodes.map((n) => ({
-            id: n.id,
-            position: saved[n.id] ?? autoPos[n.id] ?? { x: 0, y: 0 },
-            data: { label: n.label, kind: n.kind },
-            sourcePosition: Position.Right,
-            targetPosition: Position.Left,
-            style: nodeStyle(n.kind, { active: n.id === `obj:${selectedType}`, width: 150 }),
-          })),
-        );
-
-        setEdges(
-          ledges.map((e) => ({
-            id: e.id,
-            source: e.from,
-            target: e.to,
-            style: { stroke: "var(--border)" },
-            markerEnd: { type: MarkerType.ArrowClosed, color: "var(--border)" },
-          })),
-        );
-      });
-  }, [selectedType, setNodes, setEdges]);
+    setEdges(
+      graph.edges.map((e) => ({
+        id: e.id,
+        source: e.from,
+        target: e.to,
+        label: e.label,
+        labelStyle: { fontSize: 10, fill: "var(--muted-foreground)" },
+        labelBgStyle: { fill: "var(--card)" },
+        labelBgPadding: [4, 2] as [number, number],
+        style: { stroke: "var(--border)" },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "var(--border)" },
+      })),
+    );
+  }, [graph, posKey, setNodes, setEdges]);
 
   return (
     <div className="relative h-[360px] rounded-lg border overflow-hidden">
@@ -112,13 +93,10 @@ export function OntologyGraph({ selectedType }: { selectedType?: string }) {
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onNodeDragStop={() => setNodes((nds) => (savePos(POS_KEY, nds), nds))}
+        onNodeDragStop={() => setNodes((nds) => (posKey ? (savePos(posKey, nds), nds) : nds))}
         onNodeContextMenu={onNodeContextMenu}
         onPaneClick={onPaneClick}
-        onNodeClick={(_, n) => {
-          const kind = (n.data as { kind: OntNodeKind }).kind;
-          if (kind === "object") router.push(`/ontology?type=${n.id.replace(/^obj:/, "")}`);
-        }}
+        onNodeClick={(_, n) => router.push(`/ontology?type=${n.id.replace(/^obj:/, "")}`)}
         fitView
         proOptions={{ hideAttribution: true }}
       >
@@ -133,26 +111,22 @@ export function OntologyGraph({ selectedType }: { selectedType?: string }) {
           style={{ top: ctx.y, left: ctx.x }}
         >
           <div className="flex items-center gap-2 px-3 py-1.5 border-b mb-1">
-            {kindIcon(ctx.kind)}
+            <Box className="size-4" />
             <span className="text-sm font-medium truncate">{ctx.label}</span>
           </div>
-          <div className="px-3 pb-1 text-[11px] text-muted-foreground">
-            {KIND_COLORS[ctx.kind].label}
-          </div>
-
-          {ctx.kind === "object" && (
-            <ContextMenuLink label="オントロジーを開く" onClick={() => go(`/ontology/${ctx.nodeId.replace(/^obj:/, "")}`)} />
-          )}
-          {ctx.kind === "pipeline" && (
-            <ContextMenuLink label="パイプラインを開く" onClick={() => go("/pipelines")} />
-          )}
-          {ctx.kind === "dataset" && (
-            <ContextMenuLink label="データセットを開く" onClick={() => go("/datasets")} />
-          )}
+          <ContextMenuLink
+            label="この型を開く"
+            onClick={() => go(`/ontology/${ctx.nodeId.replace(/^obj:/, "")}`)}
+          />
+          <ContextMenuLink label="データ来歴で見る" onClick={() => go("/lineage")} />
         </div>
       )}
 
-      <GraphLegend kinds={["dataset", "pipeline", "object"]} />
+      <div className="absolute top-2 right-2 z-10 rounded-md border bg-card/95 backdrop-blur px-2.5 py-1.5 shadow-sm text-[11px] text-muted-foreground">
+        {graph && graph.edges.length > 0
+          ? "矢印は 参照する型 → 参照される型"
+          : "ほかの型とのつながりはまだありません"}
+      </div>
     </div>
   );
 }

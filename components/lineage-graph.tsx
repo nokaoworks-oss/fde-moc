@@ -30,6 +30,7 @@ import {
   Plus,
   Minus,
   X,
+  Maximize2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,17 +43,15 @@ import {
   ContextMenuLink,
   ContextMenuItem,
   GraphLegend,
+  GraphNodeCard,
+  GraphToolbar,
   type GraphNodeKind,
 } from "@/components/graph-parts";
+import { StyledSelect } from "@/components/ui/styled-select";
 import { generateId } from "@/lib/utils";
 
-type LNode = {
-  id: string;
-  label: string;
-  kind: GraphNodeKind;
-  depth: number;
-};
-type LEdge = { id: string; from: string; to: string; label?: string };
+import type { LineageEdge as LEdge, LineageNode as LNode, LineageState } from "@/lib/lineage/types";
+import { COLOR_BY_LABEL, LEGENDS, swatchOf, type ColorBy } from "@/lib/lineage/coloring";
 type SavedView = { id: string; label: string; nodeIds: string[] };
 
 const POS_KEY = "lineage-graph-pos-v3";
@@ -61,7 +60,7 @@ function navTarget(nodeId: string, kind: GraphNodeKind): { href: string; label: 
   if (kind === "dataset" || kind === "derived") return { href: "/datasets", label: "データセットを開く" };
   if (kind === "pipeline") return { href: "/pipelines", label: "パイプラインを開く" };
   if (kind === "object") return { href: `/ontology/${nodeId.replace(/^obj:/, "")}`, label: "オントロジーを開く" };
-  if (kind === "dashboard") return { href: "/dashboard", label: "ワークショップを開く" };
+  if (kind === "dashboard") return { href: "/dashboard", label: "ダッシュボードを開く" };
   return null;
 }
 
@@ -99,7 +98,7 @@ function toFlowEdge(e: LEdge): Edge {
     id: e.id,
     source: e.from,
     target: e.to,
-    label: e.id.startsWith("lk:") ? undefined : e.label,
+    label: e.label,
     animated: e.id.startsWith("pl:"),
     labelStyle: { fill: "var(--muted-foreground)", fontSize: 9 },
     style: { stroke: "var(--border)" },
@@ -159,52 +158,40 @@ function buildAdjacency(edges: LEdge[]) {
   return { upSet, downSet, upstream, downstream };
 }
 
-const CollapseCtx = createContext<{ toggle: (id: string, dir: "left" | "right") => void }>({
+const CollapseCtx = createContext<{
+  toggle: (id: string, dir: "left" | "right") => void;
+  colorBy: ColorBy;
+}>({
   toggle: () => {},
+  colorBy: "kind",
 });
 
 const LineageNode = memo(function LineageNode({ id, data }: NodeProps) {
-  const { toggle } = useContext(CollapseCtx);
+  const { toggle, colorBy } = useContext(CollapseCtx);
   const kind = data.kind as GraphNodeKind;
-  const c = KIND_COLORS[kind];
-
-  const handleBtn = (dir: "left" | "right") => {
-    const isC = dir === "right" ? data.cRight : data.cLeft;
-    const pos = dir === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2";
-    return (
-      <button
-        onClick={(e) => { e.stopPropagation(); toggle(id, dir); }}
-        className={`absolute ${pos} top-1/2 -translate-y-1/2 size-5 rounded-full border shadow-sm flex items-center justify-center transition-colors z-10 ${
-          isC
-            ? "bg-primary text-primary-foreground border-primary"
-            : "bg-background text-muted-foreground border-border hover:bg-accent hover:text-foreground"
-        }`}
-        title={isC ? (dir === "right" ? "下流を展開" : "上流を展開") : (dir === "right" ? "下流を折りたたむ" : "上流を折りたたむ")}
-      >
-        {isC ? <Plus className="size-2.5" /> : <Minus className="size-2.5" />}
-      </button>
-    );
-  };
+  const state = data.state as LineageState | undefined;
+  // 色は配色条件から。凡例と同じ 1 か所（lib/lineage/coloring）から取る。
+  const c = colorBy === "kind" || !state ? KIND_COLORS[kind] : swatchOf(colorBy, state);
+  const canCollapse = !data.noCollapse;
 
   return (
-    <div
-      style={{
-        background: c.bg,
-        color: "var(--foreground)",
-        border: `1px solid ${c.border}`,
-        borderRadius: 8,
-        fontSize: 11,
-        padding: "6px 10px",
-        width: 160,
-        position: "relative",
-      }}
-    >
+    <>
       <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0 }} />
-      {!!data.hasUp && !data.noCollapse && handleBtn("left")}
-      <div className="text-center truncate">{data.label as string}</div>
-      {!!data.hasDown && !data.noCollapse && handleBtn("right")}
+      <GraphNodeCard
+        icon={KIND_ICON_MAP[kind]}
+        title={data.label as string}
+        bg={c.bg}
+        border={c.border}
+        width={160}
+        badge={state?.openIssues}
+        badgeTitle={`未解決の Issue ${state?.openIssues ?? 0} 件`}
+        onLeft={canCollapse && data.hasUp ? () => toggle(id, "left") : undefined}
+        onRight={canCollapse && data.hasDown ? () => toggle(id, "right") : undefined}
+        leftOpen={!data.cLeft}
+        rightOpen={!data.cRight}
+      />
       <Handle type="source" position={Position.Right} isConnectable={false} style={{ opacity: 0 }} />
-    </div>
+    </>
   );
 });
 
@@ -231,6 +218,8 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [hiddenNodes, setHiddenNodes] = useState<Set<string>>(new Set());
+  /** ノードの配色条件（Foundry の Node coloring）。 */
+  const [colorBy, setColorBy] = useState<ColorBy>("kind");
   const collapseActive = useRef(false);
   const adjacencyRef = useRef<{ downstream: Map<string, string[]>; upstream: Map<string, string[]> }>({
     downstream: new Map(), upstream: new Map(),
@@ -267,9 +256,27 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
     });
   }, []);
 
+  /** 凡例に出す件数。いま描かれているノードから数える（Foundry は色ごとに件数を併記する）。 */
+  const legendCounts = useMemo(() => {
+    const byKind: Partial<Record<GraphNodeKind, number>> = {};
+    const bySwatch: Record<string, number> = {};
+    for (const n of nodes) {
+      const k = n.data.kind as GraphNodeKind;
+      // ダッシュボードと業務アプリ部品は凡例で 1 行にまとめているので、数も合わせる
+      const bucket: GraphNodeKind = k === "app" ? "dashboard" : k;
+      byKind[bucket] = (byKind[bucket] ?? 0) + 1;
+      const st = n.data.state as LineageState | undefined;
+      if (st && colorBy !== "kind") {
+        const key = swatchOf(colorBy, st).key;
+        bySwatch[key] = (bySwatch[key] ?? 0) + 1;
+      }
+    }
+    return { byKind, bySwatch };
+  }, [nodes, colorBy]);
+
   const collapseCtxValue = useMemo(
-    () => ({ toggle: toggleCollapse }),
-    [toggleCollapse],
+    () => ({ toggle: toggleCollapse, colorBy }),
+    [toggleCollapse, colorBy],
   );
 
   useEffect(() => {
@@ -339,6 +346,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
         data: {
           label: n.label,
           kind: n.kind,
+          state: n.state,
           hasUp: adj.upSet.has(n.id),
           hasDown: adj.downSet.has(n.id),
           cRight: (adj.downstream.get(n.id) ?? []).some((id) => hiddenNodes.has(id)),
@@ -361,6 +369,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
       data: {
         label: n.label,
         kind: n.kind,
+        state: n.state,
         hasUp: adj.upSet.has(n.id),
         hasDown: adj.downSet.has(n.id),
         cRight: (adj.downstream.get(n.id) ?? []).some((id) => hiddenNodes.has(id)),
@@ -415,6 +424,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
               data: {
                 label: n.label,
                 kind: n.kind,
+                state: n.state,
                 hasUp: adj.upSet.has(n.id),
                 hasDown: adj.downSet.has(n.id),
                 cRight: false,
@@ -458,7 +468,9 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
           !editNodeIds.has(n.id) &&
           (n.label.toLowerCase().includes(q) ||
             KIND_COLORS[n.kind]?.label?.toLowerCase().includes(q) ||
-            n.id.toLowerCase().includes(q)),
+            n.id.toLowerCase().includes(q) ||
+            // 列名でも引ける（Foundry の Find は「ノード名または列名」）
+            (n.state.columns ?? []).some((c) => c.toLowerCase().includes(q))),
       )
       .slice(0, 12);
   }, [searchQuery, allNodes, editNodeIds]);
@@ -585,28 +597,28 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
 
   return (
     <div className="space-y-3">
-      {/* ツールバー */}
+      {/* ツールバー（Foundry の graph tools に合わせて、アイコンの下に小さな文字） */}
       <div className="flex items-center gap-2 flex-wrap">
         {!editMode && !saving && (
           <>
-            <Button size="sm" variant="outline" onClick={enterEditMode}>
-              <Pencil className="size-3.5 mr-1.5" />
-              ビューを編集
-            </Button>
+            <GraphToolbar
+              groups={[
+                [
+                  { icon: Pencil, label: "編集", title: "ビューを編集", onClick: enterEditMode },
+                  { icon: Maximize2, label: "全体", title: "全体を表示", onClick: showAll },
+                ],
+                [
+                  {
+                    icon: FolderOpen,
+                    label: savedViews.length > 0 ? `ビュー (${savedViews.length})` : "ビュー",
+                    title: "保存済みビュー",
+                    active: showViewList,
+                    onClick: () => setShowViewList((v) => !v),
+                  },
+                ],
+              ]}
+            />
             <div className="relative">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowViewList((v) => !v)}
-              >
-                <FolderOpen className="size-3.5 mr-1.5" />
-                保存済みビュー
-                {savedViews.length > 0 && (
-                  <span className="ml-1.5 text-[10px] bg-muted px-1.5 rounded-full">
-                    {savedViews.length}
-                  </span>
-                )}
-              </Button>
               {showViewList && (
                 <div className="absolute top-full left-0 mt-1 z-50 min-w-[220px] rounded-md border bg-popover shadow-lg py-1">
                   <button
@@ -848,7 +860,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
               <ContextMenuItem icon={Database} label="データ取り込みを開く" onClick={() => go("/sources")} />
             )}
             {(ctx.kind === "dataset" || ctx.kind === "derived") && (
-              <ContextMenuItem icon={GitFork} label="コンター（分析）を開く" onClick={() => go("/contour")} />
+              <ContextMenuItem icon={GitFork} label="分析ボードを開く" onClick={() => go("/analysis")} />
             )}
             {editMode && (
               <>
@@ -863,11 +875,36 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
           </div>
         )}
 
-        <GraphLegend
-          kinds={["dataset", "derived", "pipeline", "object", "dashboard"]}
-          labels={{ dashboard: "ダッシュボード / 業務アプリ部品" }}
-          className="top-3 right-3 px-3 py-2 space-y-1.5"
-        />
+        <div className="absolute top-3 right-3 z-10 w-[280px] rounded-md border bg-card/95 backdrop-blur px-2.5 py-2 space-y-1.5 text-[11px] shadow-sm">
+          <StyledSelect
+            value={colorBy}
+            onChange={(v: string) => setColorBy(v as ColorBy)}
+            options={(Object.keys(COLOR_BY_LABEL) as ColorBy[]).map(
+              (k) => [k, `色: ${COLOR_BY_LABEL[k]}`] as [string, string],
+            )}
+          />
+          {colorBy === "kind" ? (
+            <GraphLegend
+              kinds={["dataset", "derived", "pipeline", "object", "dashboard"]}
+              labels={{ dashboard: "ダッシュボード / 業務アプリ部品" }}
+              counts={legendCounts.byKind}
+              className="static border-0 bg-transparent p-0 shadow-none"
+            />
+          ) : (
+            LEGENDS[colorBy].map((sw) => (
+              <div key={sw.key} className="flex items-center gap-1.5">
+                <span
+                  className="inline-block size-3 rounded-sm shrink-0"
+                  style={{ background: sw.bg, border: `1px solid ${sw.border}` }}
+                />
+                <span className="text-muted-foreground">{sw.label}</span>
+                <span className="text-muted-foreground/70">
+                  ({legendCounts.bySwatch[sw.key] ?? 0})
+                </span>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

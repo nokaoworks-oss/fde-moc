@@ -11,6 +11,7 @@ import { AddTrigger } from "@/components/add-trigger";
 import { TriggerList } from "@/components/trigger-list";
 import { AddObject } from "@/components/add-object";
 import { sourceLabel } from "@/lib/format";
+import { IssueButton } from "@/components/issue-button";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,9 +29,24 @@ export default async function OntologyPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold tracking-tight">オントロジー</h1>
+      <div className="flex items-start justify-between gap-2">
+          <h1 className="text-xl font-semibold tracking-tight">オントロジー</h1>
+          <IssueButton target="オントロジー" />
+        </div>
 
-      <OntologyGraph selectedType={selected?.type} />
+      <OntologyGraph
+        objects={reg.objects.map((o) => ({
+          type: o.type,
+          label: o.label,
+          links: o.links.map((l) => ({
+            name: l.name,
+            label: l.label,
+            to: l.to,
+            cardinality: l.cardinality,
+          })),
+        }))}
+        selectedType={selected?.type}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         {reg.objects.map((o) => (
