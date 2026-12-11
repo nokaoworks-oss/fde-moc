@@ -8,7 +8,7 @@ import type { ConnectionDef } from "@/lib/ontology/schema";
  * 種別を間違えたテストが通ってしまい、何を確かめているのか分からなくなる。
  */
 export function restSource(c: ConnectionDef) {
-  if (c.source.kind !== "rest") throw new Error("REST の接続ではありません");
+  if (c.source?.kind !== "rest") throw new Error("REST の接続ではありません");
   return c.source;
 }
 

@@ -117,6 +117,7 @@ export async function previewConnection(
   limit = 50,
 ): Promise<ConnectionPreview> {
   // プレビューは取り込まないので、拾ったファイルは退避しない（見ただけで消えないように）
+  if (!def.source) throw new Error("この接続に受信の設定がありません（送信のみ）");
   const { rows } = await fetchRows(def.source);
   return { columns: inferColumns(rows), rows: rows.slice(0, limit) };
 }
@@ -140,7 +141,11 @@ export async function runConnection(
   reg: OntologyRegistry,
   def: ConnectionDef,
 ): Promise<ConnectionRunResult> {
-  const { rows, picked } = await fetchRows(def.source);
+  // 送信だけの接続は受信できない。**黙って 0 件として扱わない** ――
+  // 「受信データが0件」と出すと、相手のデータが空なのか設定が無いのか分からない。
+  const source = def.source;
+  if (!source) throw new Error("この接続に受信の設定がありません（送信のみ）");
+  const { rows, picked } = await fetchRows(source);
   if (rows.length === 0) throw new Error("受信データが0件でした");
   const columns = inferColumns(rows);
 
@@ -171,7 +176,7 @@ export async function runConnection(
   // 置いたままだと次回また同じ行を読み、追記だと静かに二重になる。
   // 連鎖再計算より前なのは、再計算が失敗しても行は既に入っているため
   // （退避しないまま再実行すると、やはり二重になる）。
-  if (def.source.kind === "file") await markProcessed(def.source.dir, picked);
+  if (source.kind === "file") await markProcessed(source.dir, picked);
 
   // 派生データセットの連鎖再計算 → 更新された各データセットの dataset.updated を発火／自動送信
   const recomputed = await recomputeDataset(datasetId);

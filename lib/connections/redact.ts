@@ -26,7 +26,10 @@ export function redactRegistry(reg: OntologyRegistry): OntologyRegistry {
     // そのまま漏洩になる場所なので、分からないものは伏せる側へ倒す。
     connections: reg.connections.map((c) => ({
       ...c,
-      source: c.source.kind === "file" ? c.source : withKeysOnly(c.source),
+      // 受信が無い接続（送信だけ）には伏せるものも無い。
+      ...(c.source
+        ? { source: c.source.kind === "file" ? c.source : withKeysOnly(c.source) }
+        : {}),
       ...(c.outbound
         ? { outbound: c.outbound.kind === "file" ? c.outbound : withKeysOnly(c.outbound) }
         : {}),

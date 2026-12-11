@@ -39,7 +39,7 @@ export type ConnectionRow = {
     fields: string[];
     headerKeys: string[];
     literalKeys: string[];
-  };
+  } | null;
   dataset: string;
   schedule: string;
   transaction: string;
@@ -54,6 +54,27 @@ export type ConnectionRow = {
     literalKeys: string[];
   } | null;
 };
+
+/**
+ * 接続の向き。**追加の最初に選ぶ。**
+ *
+ * 以前は受信の入力が常に出ていて、送信は下のチェックボックスだった。
+ * そのため「こちらの表を外部へ送るだけ」を作りたい人が、使わない受信先を
+ * 書かされていた。向きを先に選べば、要る入力だけが出る。
+ */
+type Dir = "in" | "out" | "both";
+
+const DIR_LABELS: Record<Dir, string> = {
+  in: "受信",
+  out: "送信",
+  both: "双方向",
+};
+
+/** 保存済みの接続がどちら向きか。`lib/ontology/schema.ts` の判定と対になる。 */
+function dirOf(c: ConnectionRow): Dir {
+  if (c.source && c.outbound) return "both";
+  return c.source ? "in" : "out";
+}
 
 const SCHEDULE_LABELS: Record<string, string> = {
   manual: "手動",
@@ -134,7 +155,7 @@ export function ConnectionsView({
       <div>
         <h1 className="text-xl font-semibold tracking-tight">外部データ接続</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          外部システムの API と連携し、受信データを取込先データセットへ同期します。
+          外部システムと連携します。受信（取り込む）・送信（送り出す）・双方向のいずれかを選べます。
         </p>
       </div>
 
@@ -151,22 +172,33 @@ export function ConnectionsView({
                   <div className="flex flex-wrap items-center gap-2">
                     <Plug className="size-4 text-primary" />
                     <span className="font-medium text-sm">{c.label}</span>
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                      {SCHEDULE_LABELS[c.schedule] ?? c.schedule}
-                    </span>
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                      {c.transaction === "append" ? "Append" : "Snapshot"}
-                    </span>
-                    {c.outbound && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-xs">
-                        <ArrowLeftRight className="size-3" /> 双方向
-                      </span>
+                    {c.source && (
+                      <>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          {SCHEDULE_LABELS[c.schedule] ?? c.schedule}
+                        </span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          {c.transaction === "append" ? "Append" : "Snapshot"}
+                        </span>
+                      </>
                     )}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-xs">
+                      {dirOf(c) === "in" ? (
+                        <Play className="size-3" />
+                      ) : dirOf(c) === "out" ? (
+                        <Send className="size-3" />
+                      ) : (
+                        <ArrowLeftRight className="size-3" />
+                      )}
+                      {DIR_LABELS[dirOf(c)]}
+                    </span>
                     <div className="ml-auto flex gap-1">
-                      <Button size="sm" variant="outline" onClick={() => run(c.id)} disabled={busy === c.id}>
-                        {busy === c.id ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-                        受信
-                      </Button>
+                      {c.source && (
+                        <Button size="sm" variant="outline" onClick={() => run(c.id)} disabled={busy === c.id}>
+                          {busy === c.id ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                          受信
+                        </Button>
+                      )}
                       {c.outbound && (
                         <Button size="sm" variant="outline" onClick={() => send(c.id)} disabled={busy === c.id}>
                           <Send className="size-4" /> 送信
@@ -186,20 +218,27 @@ export function ConnectionsView({
                     </div>
                   </div>
                   <div className="mt-2 text-xs text-muted-foreground break-all">
-                    受信: {c.source.method} {c.source.url} → データセット「{c.dataset}」
-                    <br />
-                    取る項目:{" "}
-                    {c.source.fields.length
-                      ? c.source.fields.join("、")
-                      : "受信した項目をすべて"}
-                    {c.source.rowsPath && `／行の場所: ${c.source.rowsPath}`}
-                    {c.source.headerKeys.length > 0 &&
-                      `／ヘッダー: ${c.source.headerKeys.join("、")}（値は非表示）`}
-                    {[...c.source.literalKeys, ...(c.outbound?.literalKeys ?? [])].length > 0 && (
+                    {c.source && (
+                      <>
+                        受信: {c.source.kind === "file" ? `ファイル連携 ${c.source.dir}` : `${c.source.method} ${c.source.url}`}
+                        {" → データセット「"}
+                        {c.dataset}
+                        {"」"}
+                        <br />
+                        取る項目:{" "}
+                        {c.source.fields.length
+                          ? c.source.fields.join("、")
+                          : "受信した項目をすべて"}
+                        {c.source.rowsPath && `／行の場所: ${c.source.rowsPath}`}
+                        {c.source.headerKeys.length > 0 &&
+                          `／ヘッダー: ${c.source.headerKeys.join("、")}（値は非表示）`}
+                      </>
+                    )}
+                    {[...(c.source?.literalKeys ?? []), ...(c.outbound?.literalKeys ?? [])].length > 0 && (
                       <span className="mt-1 flex items-start gap-1 text-destructive">
                         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                         <span>
-                          {[...c.source.literalKeys, ...(c.outbound?.literalKeys ?? [])].join("、")}
+                          {[...(c.source?.literalKeys ?? []), ...(c.outbound?.literalKeys ?? [])].join("、")}
                           {" の値が定義に直接書かれています。"}
                           定義は Git に残るので、環境変数名（valueFrom）に移し、
                           使われた値は発行元で作り直してください。
@@ -209,7 +248,10 @@ export function ConnectionsView({
                     {c.outbound && (
                       <>
                         <br />
-                        送信: データセット「{c.dataset}」→ {c.outbound.method} {c.outbound.url}
+                        送信: データセット「{c.dataset}」→{" "}
+                        {c.outbound.kind === "file"
+                          ? `ファイル書き出し ${c.outbound.dir}（${c.outbound.format.toUpperCase()}）`
+                          : `${c.outbound.method} ${c.outbound.url}`}
                         {c.outbound.onDatasetUpdate && "（更新時に自動送信）"}
                       </>
                     )}
@@ -251,24 +293,27 @@ function AddConnection({
   const [open, setOpen] = useState(editing);
   const [label, setLabel] = useState(initial?.label ?? "");
   const [id, setId] = useState(initial?.id ?? "");
-  const [url, setUrl] = useState(initial?.source.url ?? "");
-  const [method, setMethod] = useState(initial?.source.method ?? "GET");
-  const [rowsPath, setRowsPath] = useState(initial?.source.rowsPath ?? "");
+  const [url, setUrl] = useState(initial?.source?.url ?? "");
+  const [method, setMethod] = useState(initial?.source?.method ?? "GET");
+  const [rowsPath, setRowsPath] = useState(initial?.source?.rowsPath ?? "");
   // 取る項目は「、」「,」「空白」どれで区切ってもよい（人が書くので揃わない）
-  const [fieldsText, setFieldsText] = useState((initial?.source.fields ?? []).join("、"));
+  const [fieldsText, setFieldsText] = useState((initial?.source?.fields ?? []).join("、"));
   const [headerKey, setHeaderKey] = useState("");
   const [headerEnv, setHeaderEnv] = useState("");
   const [dataset, setDataset] = useState(initial?.dataset ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "manual");
   const [transaction, setTransaction] = useState(initial?.transaction ?? "snapshot");
   // 受信の種別（API か、ファイル連携か）
-  const [srcKind, setSrcKind] = useState<"rest" | "file">(initial?.source.kind ?? "rest");
-  const [srcDir, setSrcDir] = useState(initial?.source.dir ?? "");
+  const [srcKind, setSrcKind] = useState<"rest" | "file">(initial?.source?.kind ?? "rest");
+  const [srcDir, setSrcDir] = useState(initial?.source?.dir ?? "");
+  // **接続の向き。追加のときは未選択で始める**（選ぶまで入力項目を出さない）
+  const [dir, setDir] = useState<Dir | "">(initial ? dirOf(initial) : "");
+  const inOn = dir === "in" || dir === "both";
+  const outOn = dir === "out" || dir === "both";
   // 送信設定（outbound・双方向）
   const [outKind, setOutKind] = useState<"rest" | "file">(initial?.outbound?.kind ?? "rest");
   const [outDir, setOutDir] = useState(initial?.outbound?.dir ?? "");
   const [outFormat, setOutFormat] = useState(initial?.outbound?.format ?? "csv");
-  const [outEnabled, setOutEnabled] = useState(initial?.outbound != null);
   const [outUrl, setOutUrl] = useState(initial?.outbound?.url ?? "");
   const [outMethod, setOutMethod] = useState(initial?.outbound?.method ?? "POST");
   const [outOnUpdate, setOutOnUpdate] = useState(initial?.outbound?.onDatasetUpdate ?? false);
@@ -280,25 +325,31 @@ function AddConnection({
     return {
       id,
       label,
-      source:
-        srcKind === "file"
-          ? { kind: "file" as const, dir: srcDir }
-          : {
-              kind: "rest" as const,
-              url,
-              method,
-              rowsPath,
-              fields: fieldsText
-                .split(/[,、\s]+/)
-                .map((f) => f.trim())
-                .filter((f) => f !== ""),
-              // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
-              headers: headerKey ? [{ key: headerKey, value: "", valueFrom: headerEnv }] : [],
-            },
+      // **選んだ向きの設定だけ送る。** 送信だけの接続に受信の設定を付けると、
+      // 使われない宛先が定義に残り、やがて壊れたまま誰も気づかなくなる。
+      ...(inOn
+        ? {
+            source:
+              srcKind === "file"
+                ? { kind: "file" as const, dir: srcDir }
+                : {
+                    kind: "rest" as const,
+                    url,
+                    method,
+                    rowsPath,
+                    fields: fieldsText
+                      .split(/[,、\s]+/)
+                      .map((f) => f.trim())
+                      .filter((f) => f !== ""),
+                    // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
+                    headers: headerKey ? [{ key: headerKey, value: "", valueFrom: headerEnv }] : [],
+                  },
+          }
+        : {}),
       dataset,
       schedule,
       transaction,
-      ...(outEnabled
+      ...(outOn
         ? {
             outbound:
               outKind === "file"
@@ -329,12 +380,23 @@ function AddConnection({
       setError("同期名・機械キー（英小文字始まり）・取込先データセット名が必要です。");
       return false;
     }
-    if (!/^https?:\/\//.test(url)) {
+    // URL を見るのは **API 接続のときだけ**。ファイル連携には URL が無い。
+    // （以前は向きも種別も見ずに受信 URL を必須にしていたので、ファイル連携は
+    //   画面から保存できなかった。）
+    if (inOn && srcKind === "rest" && !/^https?:\/\//.test(url)) {
       setError("有効な受信 URL（http/https）を入力してください。");
       return false;
     }
-    if (outEnabled && !/^https?:\/\//.test(outUrl)) {
-      setError("送信を有効にする場合、有効な送信 URL（http/https）が必要です。");
+    if (inOn && srcKind === "file" && !srcDir.trim()) {
+      setError("受信の連携フォルダを入力してください。");
+      return false;
+    }
+    if (outOn && outKind === "rest" && !/^https?:\/\//.test(outUrl)) {
+      setError("有効な送信 URL（http/https）を入力してください。");
+      return false;
+    }
+    if (outOn && outKind === "file" && !outDir.trim()) {
+      setError("送信の書き出し先を入力してください。");
       return false;
     }
     return true;
@@ -393,14 +455,88 @@ function AddConnection({
     );
   }
 
+  // **向きを選ぶまで入力項目を出さない。**
+  // 以前は受信の入力が全部出ていて、送信は一番下のチェックボックスだった。
+  // そのため「送るだけ」を作りたい人が、使わない受信先を書かされていた。
+  if (!dir) {
+    return (
+      <Card>
+        <CardContent className="pt-6 space-y-4">
+          <div className="text-sm font-medium">接続の向きを選んでください</div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {(
+              [
+                ["in", Play, "受信", "外部システムから取り込んで、データセットに入れる"],
+                ["out", Send, "送信", "こちらのデータセットを、外部システムへ送り出す"],
+                ["both", ArrowLeftRight, "双方向", "取り込み、加工した結果を送り返す"],
+              ] as const
+            ).map(([v, Icon, title, desc]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setDir(v)}
+                className="rounded-lg border p-4 text-left transition-colors hover:border-primary hover:bg-primary/5"
+              >
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <Icon className="size-4 text-primary" />
+                  {title}
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground">{desc}</span>
+              </button>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setOpen(false);
+              onDone();
+            }}
+          >
+            キャンセル
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardContent className="pt-6 space-y-5">
-        <div className="text-sm font-medium">
-          {editing ? `同期の編集: ${initial?.label}` : "同期の追加"}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">
+            {editing ? `同期の編集: ${initial?.label}` : "同期の追加"}
+          </span>
+          <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 text-xs">
+            {DIR_LABELS[dir]}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => setDir("")}>
+            向きを選び直す
+          </Button>
         </div>
 
-        {/* 接続元（API かファイル連携か） */}
+        {/* 名前と機械キー。**向きによらず要る。**
+            以前は「接続元（受信）」の中にあり、しかもファイル連携を選ぶと隠れていた
+            ので、ファイル連携の接続は画面から作れなかった（保存時に名前が空で弾かれる）。 */}
+        <Section title="この接続">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="同期名">
+              <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
+            </Field>
+            <Field label="機械キー（英小文字）">
+              {/* 編集では変えさせない。変えると別のファイルが作られ、元の定義が取り残される */}
+              <Input
+                value={id}
+                onChange={(e) => setId(e.target.value)}
+                placeholder="snake_case"
+                disabled={editing}
+              />
+            </Field>
+          </div>
+        </Section>
+
+        {/* 接続元（API かファイル連携か）。受信を選んだときだけ */}
+        {inOn && (
         <Section title="接続元（受信）">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">取り込み方</span>
@@ -429,20 +565,6 @@ function AddConnection({
               </p>
             </div>
           )}
-          <div className={`grid gap-3 sm:grid-cols-2 ${srcKind === "file" ? "hidden" : ""}`}>
-            <Field label="同期名">
-              <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
-            </Field>
-            <Field label="機械キー（英小文字）">
-              {/* 編集では変えさせない。変えると別のファイルが作られ、元の定義が取り残される */}
-              <Input
-                value={id}
-                onChange={(e) => setId(e.target.value)}
-                placeholder="snake_case"
-                disabled={editing}
-              />
-            </Field>
-          </div>
           <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
             <Field label="メソッド">
               <Select value={method} onChange={setMethod} options={[["GET", "GET"], ["POST", "POST"]]} />
@@ -472,9 +594,9 @@ function AddConnection({
             値は <code className="rounded bg-muted px-1">.env.local</code> 等に置いてください
             （設定されていなければ、空のヘッダを送らずに接続を止めます）。
           </p>
-          {editing && initial.source.headerKeys.length > 0 && (
+          {editing && (initial.source?.headerKeys.length ?? 0) > 0 && (
             <p className="text-xs text-muted-foreground">
-              保存済みのヘッダー「{initial.source.headerKeys.join("、")}」は、値を画面に出さず
+              保存済みのヘッダー「{initial.source?.headerKeys.join("、")}」は、値を画面に出さず
               そのまま引き継ぎます。入れ替えるときだけ、上に名前と値を入力してください。
             </p>
           )}
@@ -490,10 +612,17 @@ function AddConnection({
             </p>
           </Field>
         </Section>
+        )}
 
         {/* データセット */}
-        <Section title="取込先データセット">
-          <Field label="データセット名（同名があれば更新／無ければ作成）">
+        <Section title={inOn ? "取込先データセット" : "送信元データセット"}>
+          <Field
+            label={
+              inOn
+                ? "データセット名（同名があれば更新／無ければ作成）"
+                : "送るデータセット名"
+            }
+          >
             <Input value={dataset} onChange={(e) => setDataset(e.target.value)} placeholder="Kintone Comments" list="ds-names" />
             <datalist id="ds-names">
               {datasetNames.map((n) => (
@@ -503,7 +632,8 @@ function AddConnection({
           </Field>
         </Section>
 
-        {/* スケジュール */}
+        {/* スケジュール・Transaction は受信の設定。送信だけなら出さない */}
+        {inOn && (
         <Section title="スケジュール">
           <Select
             value={schedule}
@@ -515,7 +645,9 @@ function AddConnection({
           )}
         </Section>
 
-        {/* Transaction タイプ */}
+        )}
+
+        {inOn && (
         <Section title="Transaction タイプ">
           <div className="space-y-2">
             <Radio
@@ -533,10 +665,12 @@ function AddConnection({
           </div>
         </Section>
 
-        {/* 送信設定（outbound・双方向） */}
-        <Section title="送信設定（outbound・双方向にするとき）">
-          {outEnabled && (
-            <div className="space-y-2">
+        )}
+
+        {/* 送信設定（outbound）。送信を選んだときだけ */}
+        {outOn && (
+        <Section title="送信設定（outbound）">
+          <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">送り方</span>
                 <div className="w-56">
@@ -567,13 +701,8 @@ function AddConnection({
                   </Field>
                 </div>
               )}
-            </div>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={outEnabled} onChange={(e) => setOutEnabled(e.target.checked)} />
-            外部システムへ送信する（データセットの全行を JSON で POST）
-          </label>
-          {outEnabled && (
+          </div>
+          {outKind === "rest" && (
             <div className="space-y-3 pt-1">
               <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
                 <Field label="メソッド">
@@ -583,21 +712,27 @@ function AddConnection({
                   <Input value={outUrl} onChange={(e) => setOutUrl(e.target.value)} placeholder="https://example.com/api/receive" />
                 </Field>
               </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={outOnUpdate} onChange={(e) => setOutOnUpdate(e.target.checked)} />
-                データセット更新時に自動送信（受信→加工→自動送信の連鎖）
-              </label>
+              <p className="text-xs text-muted-foreground">
+                データセットの全行を JSON で送ります。
+              </p>
             </div>
           )}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={outOnUpdate} onChange={(e) => setOutOnUpdate(e.target.checked)} />
+            データセット更新時に自動送信（受信→加工→自動送信の連鎖）
+          </label>
         </Section>
+        )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={doPreview} disabled={busy !== ""}>
-            {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <Eye className="size-4" />}
-            プレビュー
-          </Button>
+          {inOn && (
+            <Button size="sm" variant="outline" onClick={doPreview} disabled={busy !== ""}>
+              {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <Eye className="size-4" />}
+              プレビュー
+            </Button>
+          )}
           <Button size="sm" onClick={save} disabled={busy !== ""}>
             {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
             保存する

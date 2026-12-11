@@ -851,16 +851,40 @@ export const connectorOutbound = z.preprocess(
 );
 export type ConnectorOutbound = z.infer<typeof connectorOutbound>;
 
-export const connectionDef = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1), // 同期名（例: Sync for "Kintone"."Comments"）
-  source: connectorConfig, // 接続元（外部システム・受信）
-  dataset: z.string().min(1), // 取込先/送信元データセット名（同名があれば更新／無ければ作成）
-  schedule: z.enum(["manual", "hourly", "daily"]).default("manual"), // 実行スケジュール（定期はモック）
-  // Transaction タイプ: snapshot=洗い替え（全上書き）/ append=追記
-  transaction: z.enum(["snapshot", "append"]).default("snapshot"),
-  outbound: connectorOutbound.optional(), // 送信設定（双方向にするとき）
-});
+/**
+ * 外部データ接続。**受信だけ・送信だけ・両方のどれでもよい。**
+ *
+ * 以前は受信（`source`）が必須だった。そのため「こちらの表を外部へ送るだけ」を
+ * 作りたい人が、使いもしない受信先を書かされていた ―― 書かされた設定は誰も
+ * 管理しないので、やがて壊れたまま残る。
+ *
+ * 向きは `direction()` で判定する。`refine` で **どちらも無い接続を弾く**
+ * ―― 向きの無い接続は何もしないのに一覧に並び、「動いていない」と
+ * 「動くはずがない」の区別がつかなくなる。
+ */
+export const connectionDef = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1), // 同期名（例: Sync for "Kintone"."Comments"）
+    source: connectorConfig.optional(), // 接続元（外部システム・受信）。送信だけなら無し
+    dataset: z.string().min(1), // 取込先/送信元データセット名（同名があれば更新／無ければ作成）
+    schedule: z.enum(["manual", "hourly", "daily"]).default("manual"), // 実行スケジュール（定期はモック）
+    // Transaction タイプ: snapshot=洗い替え（全上書き）/ append=追記（受信のときだけ効く）
+    transaction: z.enum(["snapshot", "append"]).default("snapshot"),
+    outbound: connectorOutbound.optional(), // 送信設定。受信だけなら無し
+  })
+  .refine((c) => c.source || c.outbound, {
+    message: "受信と送信のどちらも設定されていません",
+  });
+
+/** その接続がどちら向きか。画面・実行・検証はこれを見る（各所で条件を書かない）。 */
+export function connectionDirection(c: {
+  source?: unknown;
+  outbound?: unknown;
+}): "in" | "out" | "both" {
+  if (c.source && c.outbound) return "both";
+  return c.source ? "in" : "out";
+}
 export type ConnectionDef = z.infer<typeof connectionDef>;
 
 /**

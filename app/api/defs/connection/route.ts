@@ -44,21 +44,23 @@ async function keepSecrets(next: ConnectionDef): Promise<ConnectionDef> {
     if (mine.length) return mine;
     return sameOrigin(nextUrl, beforeUrl) ? beforeHeaders : [];
   };
-  // ファイル連携にはヘッダが無いので、引き継ぐものもない
+  // ファイル連携にはヘッダが無いので、引き継ぐものもない。
+  // 受信が無い接続（送信だけ）も同じで、引き継ぐ元がない。
   return {
     ...next,
-    source:
-      next.source.kind === "rest"
-        ? {
+    ...(next.source?.kind === "rest"
+      ? {
+          source: {
             ...next.source,
             headers: inherit(
               next.source.url,
-              before.source.kind === "rest" ? before.source.url : undefined,
+              before.source?.kind === "rest" ? before.source.url : undefined,
               next.source.headers,
-              before.source.kind === "rest" ? before.source.headers : [],
+              before.source?.kind === "rest" ? before.source.headers : [],
             ),
-          }
-        : next.source,
+          },
+        }
+      : {}),
     ...(next.outbound
       ? {
           outbound:

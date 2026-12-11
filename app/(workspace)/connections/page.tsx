@@ -15,8 +15,9 @@ export default async function ConnectionsPage() {
   const connections = reg.connections.map((c) => ({
     id: c.id,
     label: c.label,
-    source:
-      c.source.kind === "file"
+    source: !c.source
+      ? null
+      : c.source.kind === "file"
         ? {
             kind: "file" as const,
             dir: c.source.dir,
