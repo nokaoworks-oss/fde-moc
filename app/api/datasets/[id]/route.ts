@@ -16,6 +16,8 @@ import {
   applyOverrides,
   applyMapping,
   describeMismatch,
+  typeViolations,
+  describeViolations,
 } from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { deletePipelineDef, deleteViewDef, loadRegistry } from "@/lib/defs/loader";
@@ -37,6 +39,10 @@ async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
  * 取込元データセットのデータを更新する。mode=replace（既定）は全行入れ替え、
  * mode=merge は主キーで照合し一致は上書き・不一致は追加（差分マージ）。
  * その後、依存する派生データセットを連鎖再計算する。
+ *
+ * 列の型は最初の取り込みで人が確定させている。ここでは **型を推定し直さず**、
+ * 入ってくる値が確定した型に収まるかだけを見る（スキーマチェック）。
+ * 収まらなければ 409。承知のうえで取り込むときは typeCheck=accept を送る。
  */
 async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -97,6 +103,18 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
     rows = applyMapping(table.rows, match.pairs);
   } catch {
     return NextResponse.json({ error: "ファイルを解析できませんでした" }, { status: 422 });
+  }
+
+  // 確定したスキーマに収まるか。物理は VARCHAR なので、収まらない値でも
+  // **エラーを出さずに入る** ―― 型だけが「数値」と言い続け、中身は文字列になる。
+  // 直しには行かない。見せて、人に決めさせる（取り込むか、ファイルを直すか）。
+  if (String(form?.get("typeCheck") ?? "") !== "accept") {
+    const violations = typeViolations(meta.columns, rows);
+    if (violations.length)
+      return NextResponse.json(
+        { error: `確定したスキーマに合いません。${describeViolations(violations)}`, violations },
+        { status: 409 },
+      );
   }
 
   try {

@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { matchColumns, applyOverrides, applyMapping, normalizeName, unknownColumns } from "./columns";
+import {
+  matchColumns,
+  applyOverrides,
+  applyMapping,
+  normalizeName,
+  unknownColumns,
+  typeViolations,
+  describeViolations,
+} from "./columns";
 
 /**
  * 再取込の列対応。
@@ -120,5 +128,63 @@ describe("unknownColumns", () => {
 
   it("行が空でも落ちない", () => {
     expect(unknownColumns(["a"], [])).toEqual([]);
+  });
+});
+
+/**
+ * 2 回目以降の取り込みのスキーマチェック。
+ *
+ * 物理は VARCHAR なので、型に収まらない値でも **エラーを出さずに入る**。
+ * 型だけが「数値」と言い続けて中身が文字列になる、が放っておくと起きる。
+ */
+describe("typeViolations", () => {
+  const columns = [
+    { name: "金額", type: "number" },
+    { name: "申請日", type: "date" },
+    { name: "氏名", type: "string" },
+    { name: "区分", type: "enum" },
+  ];
+
+  it("型に収まる行は何も挙げない", () => {
+    expect(
+      typeViolations(columns, [
+        { 金額: "1000", 申請日: "2026-12-11", 氏名: "佐伯 久", 区分: "全壊" },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("数値の列に数でない値が来たら挙げる（件数と実際の値）", () => {
+    const v = typeViolations(columns, [
+      { 金額: "1000" },
+      { 金額: "不明" },
+      { 金額: "調査中" },
+      { 金額: "―" },
+      { 金額: "未定" },
+    ]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toMatchObject({ column: "金額", expected: "number", count: 4 });
+    expect(v[0].examples).toEqual(["不明", "調査中", "―"]); // 例は 3 件まで
+  });
+
+  it("日付は DuckDB が読める形だけを通す（YYYYMMDD は読めない）", () => {
+    const v = typeViolations(columns, [{ 申請日: "20261211" }, { 申請日: "2026/12/11" }]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toMatchObject({ column: "申請日", count: 1, examples: ["20261211"] });
+  });
+
+  it("空は数えない（未入力はどの型でも起こる）", () => {
+    expect(typeViolations(columns, [{ 金額: "" }, { 金額: "  " }, { 金額: null }])).toEqual([]);
+  });
+
+  it("文字列・選択肢の列は見ない（何でも入る）", () => {
+    expect(typeViolations(columns, [{ 氏名: "1000", 区分: "2026-99-99" }])).toEqual([]);
+  });
+
+  it("人が読める一文にする", () => {
+    const v = typeViolations(columns, [{ 金額: "不明" }]);
+    const s = describeViolations(v);
+    expect(s).toContain("「金額」は数値の列ですが");
+    expect(s).toContain("1件");
+    expect(s).toContain("不明");
   });
 });

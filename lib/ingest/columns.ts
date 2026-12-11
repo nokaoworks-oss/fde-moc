@@ -115,3 +115,75 @@ export function unknownColumns(known: string[], rows: Record<string, unknown>[])
       if (!k.startsWith("__") && !ok.has(k) && !out.includes(k)) out.push(k);
   return out;
 }
+
+/* ── 2 回目以降の取り込み: 確定したスキーマとの突き合わせ ──────────────────
+ * 列の型は最初の取り込みで人が確定させる。以降の更新は、入ってくる値が
+ * その型に収まるかを確かめる ―― 物理は VARCHAR なので、収まらない値でも
+ * **エラーを出さずに入る**。型だけが「数値」と言い続け、中身は文字列になる。
+ */
+
+/** 確定した型に収まらない値があった列。 */
+export type TypeViolation = {
+  column: string;
+  /** 確定している型。 */
+  expected: string;
+  /** 収まらない値の件数。 */
+  count: number;
+  /** 実際の値（最大 3 件）。値は作らない。 */
+  examples: string[];
+};
+
+const VIOLATION_EXAMPLES = 3;
+
+/** その型として読める値か。SQL の try_cast と同じ意味になるように保つ。 */
+function fitsType(value: string, type: string): boolean {
+  switch (type) {
+    case "number":
+      return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value));
+    case "boolean":
+      return /^(true|false)$/i.test(value);
+    case "date":
+      // 日付は DuckDB が読める形だけ（YYYYMMDD は読めない）。lib/ingest/table.ts と対で保つ
+      return /^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?$/.test(value);
+    default:
+      return true; // string / enum は何でも入る
+  }
+}
+
+/**
+ * 組み替えたあとの行を、確定したスキーマと突き合わせる（純粋関数）。
+ *
+ * 空の値は数えない ―― 未入力はどの型でも起こりうるし、空を弾くと
+ * 「まだ埋まっていない欄があるファイル」が一切取り込めなくなる。
+ */
+export function typeViolations(
+  columns: readonly { name: string; type: string }[],
+  rows: readonly Record<string, unknown>[],
+): TypeViolation[] {
+  const out: TypeViolation[] = [];
+  for (const c of columns) {
+    if (c.type === "string" || c.type === "enum") continue;
+    const bad: string[] = [];
+    let count = 0;
+    for (const r of rows) {
+      const v = String(r[c.name] ?? "").trim();
+      if (v === "" || fitsType(v, c.type)) continue;
+      count++;
+      if (bad.length < VIOLATION_EXAMPLES) bad.push(v);
+    }
+    if (count > 0) out.push({ column: c.name, expected: c.type, count, examples: bad });
+  }
+  return out;
+}
+
+/** 食い違いを人が読める一文にする（API のエラー本文と画面で共用）。 */
+export function describeViolations(v: readonly TypeViolation[]): string {
+  const label: Record<string, string> = { number: "数値", date: "日付", boolean: "真偽" };
+  return v
+    .map(
+      (x) =>
+        `「${x.column}」は${label[x.expected] ?? x.expected}の列ですが、` +
+        `${x.count}件が${label[x.expected] ?? x.expected}として読めません（例: ${x.examples.join("、")}）`,
+    )
+    .join("。");
+}

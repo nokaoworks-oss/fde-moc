@@ -2,7 +2,17 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Upload, Loader2, FileSpreadsheet, X, Check, Save, RefreshCw } from "lucide-react";
+import {
+  Upload,
+  Loader2,
+  FileSpreadsheet,
+  X,
+  Check,
+  Save,
+  RefreshCw,
+  HelpCircle,
+  AlertTriangle,
+} from "lucide-react";
 import { DatasetPicker } from "@/components/dataset-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +26,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AttributeType } from "@/lib/ontology/schema";
+import type { ColumnDoubt } from "@/lib/ingest/doubts";
+import type { TypeViolation } from "@/lib/ingest/columns";
 
 type Column = { name: string; type: AttributeType; compatibleTypes?: AttributeType[] };
 type ImportedTable = {
@@ -26,6 +38,8 @@ type ImportedTable = {
   rows: Record<string, unknown>[];
   /** 読むのに使った文字コード。推定した結果は隠さず出す。 */
   encoding?: "utf-8" | "shift_jis";
+  /** 推定の根拠が弱い列。確定する前に人に決めてもらう。 */
+  doubts?: ColumnDoubt[];
 };
 
 const TYPES: { value: AttributeType; label: string }[] = [
@@ -189,9 +203,31 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ message: string } | null>(null);
+  /**
+   * 疑義のある列のうち、人が型を決めた列。
+   *
+   * 「触らなかった」と「見て、推定のままでよいと決めた」は、画面からは
+   * 同じに見える。だから決めたことを記録して、決まるまで登録させない
+   * ―― 取り込みは一度きりで、あとから型を直す口が無い。
+   */
+  const [decided, setDecided] = useState<Record<string, true>>({});
+  /** 既存更新のとき、確定したスキーマに合わなかった列（サーバの判定結果）。 */
+  const [violations, setViolations] = useState<TypeViolation[] | null>(null);
+  /** 合わないことを承知のうえで取り込む、と人が決めたか。 */
+  const [acceptTypes, setAcceptTypes] = useState(false);
+
+  const doubts = table.doubts ?? [];
+  const pending = mode === "new" ? doubts.filter((d) => !decided[d.column]) : [];
 
   const setCol = (i: number, patch: Partial<Draft>) =>
     setCols((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+
+  /** 疑義のある列の型を決める（決めたことも記録する）。 */
+  function decide(column: string, type: AttributeType) {
+    const i = cols.findIndex((c) => c.name === column);
+    if (i >= 0) setCol(i, { type });
+    setDecided((d) => ({ ...d, [column]: true }));
+  }
 
   async function register() {
     if (mode === "new" && !name.trim()) {
@@ -202,6 +238,13 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
       setError("更新先のデータセットを選択してください");
       return;
     }
+    if (pending.length > 0) {
+      setError(
+        `型が確定していない列があります: 「${pending.map((d) => d.column).join("」「")}」。` +
+          "下の「確認が必要な列」でそれぞれ型を決めてください。",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -209,12 +252,16 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
         const fd = new FormData();
         fd.append("file", table.raw);
         fd.append("mode", updateMode);
+        if (acceptTypes) fd.append("typeCheck", "accept");
         const res = await fetch(`/api/datasets/${target.id}`, { method: "PUT", body: fd });
         const data = await res.json();
         if (!res.ok) {
           setError(data.error ?? "更新に失敗しました");
+          // 確定したスキーマに合わない値があった。直しには行かず、人に決めさせる
+          setViolations(Array.isArray(data.violations) ? data.violations : null);
           return;
         }
+        setViolations(null);
         const msg = updateMode === "merge"
           ? `「${target?.name}」を差分マージしました（追加: ${data.inserted}件、更新: ${data.updated}件）。`
           : `「${target?.name}」を全置換しました（${data.rowCount}行）。`;
@@ -284,10 +331,15 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
               <span className="text-muted-foreground">データセット名</span>
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="データセット名" />
             </label>
-            <Button size="sm" onClick={register} disabled={busy}>
+            <Button size="sm" onClick={register} disabled={busy || pending.length > 0}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
               登録する（全 {table.rowCount} 行）
             </Button>
+            {pending.length > 0 && (
+              <span className="pb-2 text-xs text-amber-700 dark:text-amber-400">
+                確認が必要な列が {pending.length} 件あります
+              </span>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -329,6 +381,95 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
           </div>
         )}
 
+        {/* 型の疑義。推定の根拠が弱い列だけを出す（全列に聞くと誰も読まない） */}
+        {mode === "new" && doubts.length > 0 && (
+          <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
+              <HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="whitespace-nowrap">確認が必要な列</span>
+              <span className="font-normal text-xs text-muted-foreground">
+                推定の根拠が弱い列です。型はここで確定し、あとから直す口はありません
+              </span>
+            </div>
+            {doubts.map((d) => {
+              const col = cols.find((c) => c.name === d.column);
+              return (
+                <div key={d.column} className="rounded-md border bg-background p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{d.column}</span>
+                    {decided[d.column] ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2 py-0.5 text-[10px] text-primary">
+                        <Check className="size-3" />
+                        確定
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-amber-500/50 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">
+                        未確定
+                      </span>
+                    )}
+                    {d.examples.length > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        例: {d.examples.join("、")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs">{d.message}</p>
+                  <p className="text-xs text-muted-foreground">{d.hint}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {TYPES.filter((t) => d.choices.includes(t.value)).map((t) => (
+                      <button
+                        key={t.value}
+                        onClick={() => decide(d.column, t.value)}
+                        className={
+                          "rounded-md border px-2.5 py-1 text-xs transition-colors " +
+                          (col?.type === t.value && decided[d.column]
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "hover:bg-accent")
+                        }
+                      >
+                        {t.label}
+                        {col?.type === t.value && !decided[d.column] && "（推定）"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 既存更新のスキーマチェック。直しには行かず、人に決めさせる */}
+        {mode === "update" && violations && violations.length > 0 && (
+          <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <AlertTriangle className="size-4 text-destructive" />
+              確定したスキーマに合わない値があります
+            </div>
+            <ul className="space-y-1 text-xs">
+              {violations.map((v) => (
+                <li key={v.column}>
+                  <span className="font-medium">{v.column}</span>（
+                  {TYPES.find((t) => t.value === v.expected)?.label ?? v.expected}）に
+                  {v.count} 件 —— 例: {v.examples.join("、")}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              列の型は最初の取り込みで確定しています。元のファイルを直すのが本筋です。
+              そのまま取り込むと、型は「{TYPES.find((t) => t.value === violations[0].expected)?.label}」の
+              ままで中身は文字列になります（集計・大小比較がずれます）。
+            </p>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={acceptTypes}
+                onChange={(e) => setAcceptTypes(e.target.checked)}
+              />
+              承知のうえで、このまま取り込む
+            </label>
+          </div>
+        )}
+
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {/* データテーブル（ヘッダーに列名編集・型選択を統合） */}
@@ -364,8 +505,13 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
                         {mode === "new" && (
                           <select
                             value={c.type}
-                            onChange={(e) => setCol(i, { type: e.target.value as AttributeType })}
-                            className="w-full h-7 rounded-md border bg-background px-1.5 text-xs"
+                            onChange={(e) => decide(c.name, e.target.value as AttributeType)}
+                            className={
+                              "w-full h-7 rounded-md border bg-background px-1.5 text-xs " +
+                              (pending.some((d) => d.column === c.name)
+                                ? "border-amber-500 ring-1 ring-amber-500/40"
+                                : "")
+                            }
                           >
                             {TYPES.filter((t) => c.compatibleTypes.includes(t.value)).map((t) => (
                               <option key={t.value} value={t.value}>{t.label}</option>
