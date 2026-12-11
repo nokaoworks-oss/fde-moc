@@ -92,3 +92,26 @@ export async function setIssueStatus(
   await p.run();
   return true;
 }
+
+/**
+ * 同じ件で開いている issue が無いときだけ起票する（純粋ではないが、ここ 1 か所）。
+ *
+ * 人が見ていない経路（API 連携の取り込みなど）から起票すると、相手が 5 分おきに
+ * 送ってくるだけで issue が積み上がる。**消せない警告が積み上がると、やがて
+ * 誰も読まなくなる** ―― 検証ルールの確認済みと同じ理由で、数を増やさない。
+ *
+ * 同じ件かどうかは「題名＋対象」で見る。だから題名には、どの列が問題かまで
+ * 入れておくこと（列が変われば別の件として挙がる）。
+ */
+export async function createIssueOnce(input: {
+  title: string;
+  body?: string;
+  target?: string;
+}): Promise<{ issue: Issue; created: boolean }> {
+  const target = input.target ?? "";
+  const open = (await listIssues()).find(
+    (i) => i.status === "open" && i.title === input.title && i.target === target,
+  );
+  if (open) return { issue: open, created: false };
+  return { issue: await createIssue(input), created: true };
+}
