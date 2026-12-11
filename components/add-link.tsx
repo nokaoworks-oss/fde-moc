@@ -1,12 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Link2, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Link2 } from "lucide-react";
 import { StyledSelect } from "@/components/ui/styled-select";
+import { AddDefForm, Field, Fields, TextField, postDef } from "@/components/add-def-form";
 
 /**
  * ノーコードの関係（リンク型）追加。相手オブジェクト・名称・多重度を選んで定義に足す。
@@ -19,100 +16,62 @@ export function AddLink({
   objectType: string;
   objects: { type: string; label: string }[];
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [name, setName] = useState("");
   const [to, setTo] = useState("");
   const [cardinality, setCardinality] = useState<"one" | "many">("one");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   function reset() {
     setLabel("");
     setName("");
     setTo("");
     setCardinality("one");
-    setError("");
   }
 
   async function submit() {
-    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(name) || !to) {
-      setError("表示名・機械キー（英小文字始まり）・相手オブジェクトが必要です。");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const res = await fetch("/api/defs/link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          objectType,
-          link: { name, label, to, cardinality },
-        }),
-      });
-      if (!res.ok) {
-        setError("保存に失敗しました（機械キー重複などをご確認ください）。");
-        return;
-      }
-      reset();
-      setOpen(false);
-      router.refresh();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <Link2 className="size-4" /> 関係を追加（ノーコード）
-      </Button>
+    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(name) || !to)
+      return "表示名・機械キー（英小文字始まり）・相手オブジェクトが必要です。";
+    return postDef(
+      "/api/defs/link",
+      { objectType, link: { name, label, to, cardinality } },
+      "保存に失敗しました（機械キー重複などをご確認ください）。",
     );
   }
 
   return (
-    <Card className="w-full">
-      <CardContent className="pt-6 space-y-3">
-        <div className="text-sm font-medium">「{objectType}」に関係を追加</div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">表示名</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="表示名" />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">機械キー（英小文字）</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="snake_case" />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">相手オブジェクト</span>
-            <StyledSelect
-              value={to}
-              onChange={setTo}
-              options={[["", "（選択）"], ...objects.map((o) => [o.type, o.label] as [string, string])]}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">多重度</span>
-            <StyledSelect
-              value={cardinality}
-              onChange={(v) => setCardinality(v as "one" | "many")}
-              options={[["one", "1対1（one）"], ["many", "1対多（many）"]]}
-            />
-          </label>
-        </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={submit} disabled={saving}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
-            追加する
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => { reset(); setOpen(false); }}>
-            キャンセル
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <AddDefForm
+      icon={Link2}
+      trigger="関係を追加（ノーコード）"
+      title={`「${objectType}」に関係を追加`}
+      onReset={reset}
+      submit={submit}
+    >
+      <Fields>
+        <TextField label="表示名" value={label} onChange={setLabel} placeholder="表示名" />
+        <TextField
+          label="機械キー（英小文字）"
+          value={name}
+          onChange={setName}
+          placeholder="snake_case"
+        />
+        <Field label="相手オブジェクト">
+          <StyledSelect
+            value={to}
+            onChange={setTo}
+            options={[["", "（選択）"], ...objects.map((o) => [o.type, o.label] as [string, string])]}
+          />
+        </Field>
+        <Field label="多重度">
+          <StyledSelect
+            value={cardinality}
+            onChange={(v) => setCardinality(v as "one" | "many")}
+            options={[
+              ["one", "1対1（one）"],
+              ["many", "1対多（many）"],
+            ]}
+          />
+        </Field>
+      </Fields>
+    </AddDefForm>
   );
 }

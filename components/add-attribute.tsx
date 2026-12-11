@@ -1,20 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Plus } from "lucide-react";
 import type { AttributeType } from "@/lib/ontology/schema";
 import { StyledSelect } from "@/components/ui/styled-select";
+import { AddDefForm, Field, Fields, TextField, postDef } from "@/components/add-def-form";
 
-const TYPES: { value: AttributeType; label: string }[] = [
-  { value: "string", label: "文字列" },
-  { value: "number", label: "数値" },
-  { value: "date", label: "日付" },
-  { value: "boolean", label: "真偽" },
-  { value: "enum", label: "選択肢(enum)" },
+const TYPES: [AttributeType, string][] = [
+  ["string", "文字列"],
+  ["number", "数値"],
+  ["date", "日付"],
+  ["boolean", "真偽"],
+  ["enum", "選択肢(enum)"],
 ];
 
 /**
@@ -22,114 +19,65 @@ const TYPES: { value: AttributeType; label: string }[] = [
  * AI確定と同じ経路（applyOntologyDiff）を通るので、表・詳細・集計が自動で追従する。
  */
 export function AddAttribute({ objectType }: { objectType: string }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState<AttributeType>("string");
   const [optionsText, setOptionsText] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   function reset() {
     setLabel("");
     setName("");
     setType("string");
     setOptionsText("");
-    setError("");
   }
 
   async function submit() {
-    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(name)) {
-      setError("表示名と、英小文字/数字/_の機械キー（先頭は英字）が必要です。");
-      return;
-    }
+    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(name))
+      return "表示名と、英小文字/数字/_の機械キー（先頭は英字）が必要です。";
     const options = optionsText
       .split(/[,、\n]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (type === "enum" && options.length === 0) {
-      setError("選択肢(enum)には候補を1つ以上入力してください。");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const res = await fetch("/api/defs/attribute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          objectType,
-          attribute: {
-            name,
-            label,
-            type,
-            ...(type === "enum" ? { options } : {}),
-            origin: "manual",
-          },
-        }),
-      });
-      if (!res.ok) {
-        setError("保存に失敗しました（機械キー重複などをご確認ください）。");
-        return;
-      }
-      reset();
-      setOpen(false);
-      router.refresh();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <Plus className="size-4" /> 属性を追加（ノーコード）
-      </Button>
+    if (type === "enum" && options.length === 0)
+      return "選択肢(enum)には候補を1つ以上入力してください。";
+    return postDef(
+      "/api/defs/attribute",
+      {
+        objectType,
+        attribute: { name, label, type, ...(type === "enum" ? { options } : {}), origin: "manual" },
+      },
+      "保存に失敗しました（機械キー重複などをご確認ください）。",
     );
   }
 
   return (
-    <Card className="w-full">
-      <CardContent className="pt-6 space-y-3">
-        <div className="text-sm font-medium">
-          「{objectType}」に属性を追加
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">表示名</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="表示名" />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">機械キー（英小文字）</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="snake_case" />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">型</span>
-            <StyledSelect
-              value={type}
-              onChange={(v) => setType(v as AttributeType)}
-              options={TYPES.map((t) => [t.value, t.label] as [string, string])}
-            />
-          </label>
-          {type === "enum" && (
-            <label className="space-y-1 text-sm">
-              <span className="text-muted-foreground">選択肢（カンマ区切り）</span>
-              <Input value={optionsText} onChange={(e) => setOptionsText(e.target.value)} placeholder="有, 無" />
-            </label>
-          )}
-        </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={submit} disabled={saving}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-            追加する
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => { reset(); setOpen(false); }}>
-            キャンセル
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <AddDefForm
+      icon={Plus}
+      trigger="属性を追加（ノーコード）"
+      title={`「${objectType}」に属性を追加`}
+      onReset={reset}
+      submit={submit}
+    >
+      <Fields>
+        <TextField label="表示名" value={label} onChange={setLabel} placeholder="表示名" />
+        <TextField
+          label="機械キー（英小文字）"
+          value={name}
+          onChange={setName}
+          placeholder="snake_case"
+        />
+        <Field label="型">
+          <StyledSelect value={type} onChange={(v) => setType(v as AttributeType)} options={TYPES} />
+        </Field>
+        {type === "enum" && (
+          <TextField
+            label="選択肢（カンマ区切り）"
+            value={optionsText}
+            onChange={setOptionsText}
+            placeholder="有, 無"
+          />
+        )}
+      </Fields>
+    </AddDefForm>
   );
 }

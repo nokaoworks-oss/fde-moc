@@ -1,12 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Zap, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Zap } from "lucide-react";
 import { AttrSelect, ValueInput } from "@/components/attr-value-inputs";
+import { AddDefForm, Fields, Section, TextField, postDef } from "@/components/add-def-form";
 
 type Attr = { name: string; label: string; type: string; options?: string[] };
 
@@ -21,16 +18,12 @@ export function AddAction({
   objectType: string;
   attributes: Attr[];
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [id, setId] = useState("");
   const [whenAttr, setWhenAttr] = useState("");
   const [whenVal, setWhenVal] = useState("");
   const [setAttr, setSetAttr] = useState("");
   const [setVal, setSetVal] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   const attrOf = (name: string) => attributes.find((a) => a.name === name);
 
@@ -41,97 +34,73 @@ export function AddAction({
     setWhenVal("");
     setSetAttr("");
     setSetVal("");
-    setError("");
   }
 
   async function submit() {
-    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(id) || !setAttr || setVal === "") {
-      setError("表示名・機械キー（英小文字始まり）・効果（属性と値）が必要です。");
-      return;
-    }
-    if (whenAttr && whenVal === "") {
-      setError("実行条件の値を入力してください。");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const res = await fetch("/api/defs/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: {
-            id,
-            label,
-            object: objectType,
-            when: whenAttr ? [{ attribute: whenAttr, equals: whenVal }] : [],
-            set: [{ attribute: setAttr, value: setVal }],
-          },
-        }),
-      });
-      if (!res.ok) {
-        setError("保存に失敗しました（機械キー重複などをご確認ください）。");
-        return;
-      }
-      reset();
-      setOpen(false);
-      router.refresh();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <Zap className="size-4" /> アクションを追加（ノーコード）
-      </Button>
+    if (!label.trim() || !/^[a-z][a-z0-9_]*$/.test(id) || !setAttr || setVal === "")
+      return "表示名・機械キー（英小文字始まり）・効果（属性と値）が必要です。";
+    if (whenAttr && whenVal === "") return "実行条件の値を入力してください。";
+    return postDef(
+      "/api/defs/action",
+      {
+        action: {
+          id,
+          label,
+          object: objectType,
+          when: whenAttr ? [{ attribute: whenAttr, equals: whenVal }] : [],
+          set: [{ attribute: setAttr, value: setVal }],
+        },
+      },
+      "保存に失敗しました（機械キー重複などをご確認ください）。",
     );
   }
 
   return (
-    <Card className="w-full">
-      <CardContent className="pt-6 space-y-4">
-        <div className="text-sm font-medium">「{objectType}」にアクションを追加</div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">表示名（ボタン）</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="表示名" />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">機械キー（英小文字）</span>
-            <Input value={id} onChange={(e) => setId(e.target.value)} placeholder="snake_case" />
-          </label>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-xs text-muted-foreground">実行条件（任意）: この属性がこの値のときだけボタンを出す</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <AttrSelect attributes={attributes} value={whenAttr} onChange={(v) => { setWhenAttr(v); setWhenVal(""); }} placeholder="（条件なし）" />
-            <ValueInput attr={attrOf(whenAttr)} value={whenVal} onChange={setWhenVal} disabled={!whenAttr} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-xs text-muted-foreground">効果: この属性をこの値にする</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <AttrSelect attributes={attributes} value={setAttr} onChange={(v) => { setSetAttr(v); setSetVal(""); }} placeholder="（属性を選択）" />
-            <ValueInput attr={attrOf(setAttr)} value={setVal} onChange={setSetVal} disabled={!setAttr} />
-          </div>
-        </div>
-
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={submit} disabled={saving}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
-            追加する
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => { reset(); setOpen(false); }}>
-            キャンセル
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <AddDefForm
+      icon={Zap}
+      trigger="アクションを追加（ノーコード）"
+      title={`「${objectType}」にアクションを追加`}
+      onReset={reset}
+      submit={submit}
+    >
+      <Fields>
+        <TextField label="表示名（ボタン）" value={label} onChange={setLabel} placeholder="表示名" />
+        <TextField
+          label="機械キー（英小文字）"
+          value={id}
+          onChange={setId}
+          placeholder="snake_case"
+        />
+      </Fields>
+      <Section hint="実行条件（任意）: この属性がこの値のときだけボタンを出す">
+        <AttrSelect
+          attributes={attributes}
+          value={whenAttr}
+          onChange={(v) => {
+            setWhenAttr(v);
+            setWhenVal("");
+          }}
+          placeholder="（条件なし）"
+        />
+        <ValueInput
+          attr={attrOf(whenAttr)}
+          value={whenVal}
+          onChange={setWhenVal}
+          disabled={!whenAttr}
+        />
+      </Section>
+      <Section hint="効果: この属性をこの値にする">
+        <AttrSelect
+          attributes={attributes}
+          value={setAttr}
+          onChange={(v) => {
+            setSetAttr(v);
+            setSetVal("");
+          }}
+          placeholder="（属性を選択）"
+        />
+        <ValueInput attr={attrOf(setAttr)} value={setVal} onChange={setSetVal} disabled={!setAttr} />
+      </Section>
+    </AddDefForm>
   );
 }
