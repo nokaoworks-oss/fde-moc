@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { loadRegistry } from "@/lib/defs/loader";
-import { getObjectsPage, countObjects } from "@/lib/ontology/store";
+import { currentAccess, visibleRowsPage } from "@/lib/accounts/context";
+import { canReadObject } from "@/lib/accounts/scope";
+import { NotPermitted } from "@/components/not-permitted";
 import { cn } from "@/lib/utils";
 import { OntologyGraphPanel } from "@/components/ontology-graph-panel";
 import { SchemaTable } from "@/components/schema-table";
@@ -27,19 +29,36 @@ export default async function OntologyPage({
 }) {
   const { type, rows: rowsParam } = await searchParams;
   const reg = await loadRegistry();
+  const access = await currentAccess();
+
+  // **配られていない型は、名前も出さない。** 一覧に名前が並ぶと、どんな業務が
+  // 動いているかが配っていない人にも分かるし、押せば断られるだけの札が増える。
+  const objects = reg.objects.filter((o) => canReadObject(access, o.type));
+
   // **名指しした型が無いとき、別の型で代用しない。** 代用すると、消された型への
   // リンクを開いた人が、自分が頼んだ型だと思ったまま別の業務のデータを読む
   // （`computeDashboard` で同じ欠陥を踏んだ）。
   // 「指定していない」と「指定したが無い」は別物なので、無指定だけ先頭を出す。
-  const selected = type ? reg.objects.find((o) => o.type === type) : reg.objects[0];
-  const missing = Boolean(type) && !selected;
+  const selected = type ? objects.find((o) => o.type === type) : objects[0];
+  // 「配られていない」と「存在しない」は分けて伝える ―― 一緒にすると、
+  // 利用者も管理者も直し方を取り違える。
+  const notGranted = Boolean(type) && !selected && reg.objects.some((o) => o.type === type);
+  const missing = Boolean(type) && !selected && !notGranted;
+
   // **一覧は全行を読まない。** 43 件で HTML が 232KB だったので、1 万件なら
   // 数十 MB になる ―― 災害の規模が大きいほど開けなくなる、という最悪の壊れ方。
   // 「さらに見る」は URL（?rows=）でやる。JS 無しで動き、戻る・共有も効く。
+  // 行の範囲（業務ごとの絞り込み）もここで効かせる ―― この画面だけ素通しだと、
+  // 絞って配った意味が無くなる。
   const limit = Math.min(Math.max(Number(rowsParam) || ROWS_STEP, ROWS_STEP), 5000);
-  const [rows, total] = selected
-    ? await Promise.all([getObjectsPage(selected.type, limit), countObjects(selected.type)])
-    : [[], 0];
+  const { rows, total } = selected
+    ? await visibleRowsPage(selected.type, limit, access)
+    : { rows: [], total: 0 };
+
+  // 権限で止めたことは例外で投げない（本番では文言が伏せられ「壊れた」と
+  // 区別できなくなる）。描いて伝える。
+  if (notGranted)
+    return <NotPermitted message={`「${type}」はあなたの業務に配られていません。`} />;
 
   return (
     <div className="space-y-6">
@@ -49,7 +68,7 @@ export default async function OntologyPage({
         </div>
 
       <OntologyGraphPanel
-        objects={reg.objects.map((o) => ({
+        objects={objects.map((o) => ({
           type: o.type,
           label: o.label,
           links: o.links.map((l) => ({
@@ -62,7 +81,7 @@ export default async function OntologyPage({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        {reg.objects.map((o) => (
+        {objects.map((o) => (
           <Link
             key={o.type}
             href={`/ontology?type=${o.type}`}
@@ -86,7 +105,7 @@ export default async function OntologyPage({
         </p>
       )}
 
-      {reg.objects.length === 0 && (
+      {objects.length === 0 && (
         <p className="text-sm text-muted-foreground">
           まだオブジェクト型がありません。「オブジェクト型を追加」から最初の型を作成してください。
         </p>
@@ -115,7 +134,7 @@ export default async function OntologyPage({
             <AddAttribute objectType={selected.type} />
             <AddLink
               objectType={selected.type}
-              objects={reg.objects.map((o) => ({ type: o.type, label: o.label }))}
+              objects={objects.map((o) => ({ type: o.type, label: o.label }))}
             />
             <AddAction
               objectType={selected.type}

@@ -11,6 +11,12 @@ import {
   type Access,
 } from "./scope";
 import { loadRegistry } from "@/lib/defs/loader";
+import {
+  getObjects,
+  getObjectsPage,
+  countObjects,
+  type StoredObject,
+} from "@/lib/ontology/store";
 import { indexObjects } from "@/lib/ontology/schema";
 import { kindLookup, matchesGroups } from "@/lib/ontology/filter";
 
@@ -99,6 +105,30 @@ export async function visibleRows<T extends { attrs: Record<string, unknown> }>(
   const def = indexObjects((await loadRegistry()).objects)[type];
   const kindOf = kindLookup(def?.attributes ?? []);
   return items.filter((i) => matchesGroups(i.attrs, groups, kindOf));
+}
+
+/**
+ * 一覧画面のための「見えてよい行を、先頭から n 件」。**件数は正確に返す。**
+ *
+ * 素朴に「SQL で 50 件取ってから権限で 30 件落とす」をやると、50 件出すつもりの
+ * 画面に 20 件だけ並び、「全 43 件のうち 20 件」と**嘘の件数**が出る。
+ * 行の範囲が配られている人には、全行を読んでから絞って切る（正確さを優先）。
+ *
+ * 行の範囲が無い人（管理者・範囲を絞っていない業務）は SQL 側で切れるので、
+ * 全行をメモリに載せない ―― こちらが大多数で、件数が増えて効くのもこちら。
+ */
+export async function visibleRowsPage(
+  type: string,
+  limit: number,
+  access?: Access,
+): Promise<{ rows: StoredObject[]; total: number }> {
+  const a = access ?? (await currentAccess());
+  if (!rowGroupsFor(a, type)) {
+    const [rows, total] = await Promise.all([getObjectsPage(type, limit), countObjects(type)]);
+    return { rows, total };
+  }
+  const all = await visibleRows(type, await getObjects(type), a);
+  return { rows: all.slice(0, limit), total: all.length };
 }
 
 /**
