@@ -23,7 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ContourStep, ContourChartStep, ChartViz, ContourDef, ContourPathDef } from "@/lib/ontology/schema";
-import { VIZ_LABEL_MAP, VizPicker, KvChartView, ScatterChart, StackedChart } from "@/components/chart-parts";
+import { VIZ_LABEL_MAP, VizPicker } from "@/components/chart-parts";
+import { KvChartView, ScatterChart, StackedChart } from "@/components/charts";
 import { StyledSelect } from "@/components/ui/styled-select";
 import {
   StepPicker,

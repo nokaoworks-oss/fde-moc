@@ -30,7 +30,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { ChartViz } from "@/lib/ontology/schema";
-import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb, KvChartView } from "@/components/chart-parts";
+import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb } from "@/components/chart-parts";
+import { KvChartView } from "@/components/charts";
 import { EntryForm, type FormConfig } from "@/components/entry-form";
 import { toEditorTiles, toDefTiles, type EditorTile, type EditorViz } from "@/lib/dashboard/editor";
 import { FormEditor, type DatasetMeta } from "@/components/form-editor";
