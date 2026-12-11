@@ -23,7 +23,7 @@ export type Capability =
   | "data:raw"
   /** オントロジーの定義を変える */
   | "ontology:edit"
-  /** 完成したデータを読む（オントロジー・ダッシュボード・提供） */
+  /** 完成したデータを読む（オントロジー・ダッシュボード） */
   | "ontology:read"
   /** 分析ボード */
   | "analysis"
@@ -63,7 +63,6 @@ export const SCREENS: { href: string; label: string; cap: Capability }[] = [
   { href: "/ontology", label: "オントロジー", cap: "ontology:read" },
   { href: "/analysis", label: "分析ボード", cap: "analysis" },
   { href: "/dashboard", label: "ダッシュボード", cap: "ontology:read" },
-  { href: "/deliver", label: "提供", cap: "ontology:read" },
   { href: "/lineage", label: "データ来歴", cap: "data:raw" },
   { href: "/branching", label: "ブランチ管理", cap: "ops" },
   { href: "/ci", label: "CI / CD", cap: "ops" },

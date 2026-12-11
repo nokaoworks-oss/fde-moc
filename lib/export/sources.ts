@@ -3,12 +3,13 @@ import { getObjects } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { indexObjects } from "@/lib/ontology/schema";
 import { computeDashboard } from "@/lib/dashboard/compute";
+import { previewContour, type ContourAnalysis } from "@/lib/contour/engine";
 import type { ExportDoc, ExportTable } from "@/lib/export/types";
 
 /**
  * 書き出し対象を共通形（ExportDoc）に変換する（server専用）。
  *
- * 入口は 3 つ ―― データセット / オントロジーの型 / 業務アプリ ―― だが、
+ * 入口は 4 つ ―― データセット / オントロジーの型 / 業務アプリ / 分析ボード ―― だが、
  * ここで 1 つの形に揃えるので、CSV・Excel・Markdown 側は入口を意識しない。
  */
 
@@ -45,6 +46,34 @@ export async function fromObjectType(type: string): Promise<ExportDoc | null> {
           ...def.attributes.map((a) => ({ name: a.name, label: a.label, type: a.type })),
         ],
         rows: objs.map((o) => ({ __id: o.id, ...o.attrs })),
+      },
+    ],
+  };
+}
+
+/**
+ * 分析ボードの、いまのパスの結果。
+ *
+ * 保存済みの定義ではなく **画面が持っている分析そのもの** を受け取る。
+ * 保存を求めると、下書きのまま探っている途中の結果が書き出せない。
+ * 保存済みの定義で書き出すと、画面に出ている表と中身が食い違う
+ * ―― 書き出したファイルが画面と違うのは、いちばん気づけない食い違いになる。
+ */
+export async function fromAnalysis(
+  analysis: ContourAnalysis,
+  pathId: string,
+): Promise<ExportDoc | null> {
+  const path = analysis.paths.find((p) => p.id === pathId);
+  if (!path) return null;
+  // ボードは全部適用した結果を出す（画面の最後の表と同じ）
+  const r = await previewContour(analysis, pathId, path.steps.length, MAX_ROWS);
+  return {
+    title: path.label || "分析ボード",
+    tables: [
+      {
+        name: path.label || "分析ボード",
+        columns: r.columns.map((c) => ({ name: c.name, label: c.name, type: c.type })),
+        rows: r.rows,
       },
     ],
   };

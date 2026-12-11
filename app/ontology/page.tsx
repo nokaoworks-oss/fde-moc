@@ -12,6 +12,7 @@ import { TriggerList } from "@/components/trigger-list";
 import { AddObject } from "@/components/add-object";
 import { sourceLabel } from "@/lib/format";
 import { IssueButton } from "@/components/issue-button";
+import { ExportButtons } from "@/components/export-buttons";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,9 +76,12 @@ export default async function OntologyPage({
       {selected && (
         <div className="space-y-3">
           <div>
-            <h2 className="text-sm font-medium text-muted-foreground">
-              {selected.label} の一覧
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-muted-foreground">
+                {selected.label} の一覧
+              </h2>
+              <ExportButtons target={{ type: selected.type }} />
+            </div>
             {/* どの話から生まれた型か。定義に記録してあるのに、どの画面も読んでいなかった */}
             {sourceLabel(selected.source) && (
               <p className="text-xs text-muted-foreground mt-0.5">

@@ -88,8 +88,10 @@ const STAGES: Stage[] = [
     en: "DELIVER",
     lead: "データの共有・外部提供",
     cards: [
-      { icon: Share2, label: "ファイル書き出し", note: "CSV・Excel・Markdown", href: "/deliver" },
-      { icon: Cloud, label: "API・外部提供", note: "接続で送る（API・フォルダ）", href: "/deliver" },
+      // 書き出しは、出すものを見ている画面の中にある（オントロジー・分析ボード・ダッシュボード）。
+      // 出す口を 1 枚の画面に集めると、対象をもう一度選び直させることになる
+      { icon: Share2, label: "ファイル書き出し", note: "CSV・Excel・Markdown", href: "/ontology" },
+      { icon: Cloud, label: "API・外部提供", note: "接続で送る（API・フォルダ）", href: "/connections" },
     ],
   },
 ];

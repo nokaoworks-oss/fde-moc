@@ -38,6 +38,7 @@ import {
 } from "@/components/step-parts";
 import { generateId } from "@/lib/utils";
 import { IssueButton } from "@/components/issue-button";
+import { ExportButtons } from "@/components/export-buttons";
 
 type Col = Column;
 type Ds = DsMeta;
@@ -222,7 +223,11 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
             枝分かれはパスを分けて行い、固まった手順はパイプラインに移します。
           </p>
         </div>
-        <IssueButton target="分析ボード" className="shrink-0" />
+        <div className="flex shrink-0 items-center gap-2">
+          {/* 保存前の下書きも書き出せる（画面に出ている表と同じ中身を出す） */}
+          {active && <ExportButtons target={{ analysis: { paths }, pathId: active.id }} />}
+          <IssueButton target="分析ボード" />
+        </div>
       </div>
 
       {saved.length > 0 && (
