@@ -85,6 +85,13 @@
 - **server専用モジュール**（fs/duckdb を使う `lib/ontology/store.ts`,`lib/defs/loader.ts`,`lib/ingest`,`lib/pipeline`）は Route Handler / Server Component からのみ import。クライアントに持ち込まない。
 - **AIは契約越し**: `lib/ai/types.ts` の `StructuringEngine` を実装する。mock/本物を差し替えても呼び出し側は不変に保つ。
 - **スキーマ駆動UIを壊さない**: 画面は定義から描画する。特定オブジェクト専用のハードコードUIを足さない（追従性が失われる）。
+- **同じことを画面ごとに言い換えない**: 同じ振る舞いの呼び名・説明は 1 か所で決め、各画面は
+  そこから描く（`lib/datasets/write-modes.ts`）。取り込み画面は「全レコード置換」、同じ画面の
+  完了メッセージは「全置換」、データ接続画面は「Snapshot」、その実行結果は「洗い替え」と、
+  **同じ `replaceImportedRows` に 4 つの名前**が付いていた。利用者には別の機能に見える
+  （実際に「違う機能では？」と指摘された）。保存済みの定義に古い呼び名があるときは、
+  **読むときに新しい呼び名へ寄せる**（schema の `transaction`）―― 読めなくすると既存の定義が
+  壊れ、書き戻せば古い名前は自然に消える。
 - **画面横断の共通コードは共通部品にする**: 複数の画面・機能で同じ振る舞いをするコードは共通モジュールに抽出し、各画面は import して使う。画面固有の差分だけを個別に記述する。「同じロジックを2箇所以上にコピーしない」を徹底する。主な共通部品:
   - `components/graph-parts.tsx` — グラフ系画面の共通（位置永続化 `loadPos`/`savePos`・自動レイアウト `layoutNodes`・ノード色 `KIND_COLORS`/`nodeStyle`・右クリックメニュー `useGraphContextMenu`・凡例 `GraphLegend`）
   - `lib/api/with-validation.ts` — APIルートの入力検証＋エラーハンドリングラッパー `withValidation(schema, handler)`

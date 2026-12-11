@@ -9,7 +9,6 @@ import {
   triggerDef,
   connectionDef,
   contourDef,
-  viewDef,
   scheduleDef,
   healthCheckDef,
   documentDef,
@@ -23,7 +22,6 @@ import {
   type TriggerDef,
   type ConnectionDef,
   type ContourDef,
-  type ViewDef,
   type ScheduleDef,
   type HealthCheckDef,
   type LineageViewDef,
@@ -416,18 +414,6 @@ export async function writeScheduleDef(def: unknown): Promise<ScheduleDef> {
 /** スケジュール定義を削除。 */
 export async function deleteScheduleDef(id: string): Promise<void> {
   await removeDef("schedules", `${id}.json`, `スケジュール ${id} を削除`);
-}
-
-/** ビューを defs/views に保存する。 */
-export async function writeViewDef(def: unknown): Promise<ViewDef> {
-  const validated = viewDef.parse(def);
-  await writeDef("views", `${validated.id}.json`, validated, `ビュー ${validated.id} を保存`);
-  return validated;
-}
-
-/** ビュー定義を削除。 */
-export async function deleteViewDef(id: string): Promise<void> {
-  await removeDef("views", `${id}.json`, `ビュー ${id} を削除`);
 }
 
 /** リネージビュー定義を保存。 */

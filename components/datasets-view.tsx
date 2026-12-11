@@ -17,7 +17,6 @@ import {
   ChevronDown,
   Eye,
   Pencil,
-  Layers,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +27,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
 import { ColumnMappingDialog, type ColumnMismatch } from "@/components/column-mapping-dialog";
-import { ViewBuilder } from "@/components/view-builder";
 import { Badge } from "@/components/ui/badge";
 import { IssueButton } from "@/components/issue-button";
 import {
@@ -51,7 +49,6 @@ type Meta = {
   pipelineId?: string; // 有れば「派生（再計算可能）」、無ければ「取込元」
   keyColumn?: string; // 主キー列（登録時に確定＝不変）
   folder?: string; // 整理用フォルダのパス（"/" 区切り、空＝ルート）
-  viewId?: string; // 有れば「ビュー」＝行を持たず、読むたびに元から合成される
 };
 type Detail = { meta: Meta; rows: Record<string, unknown>[] };
 
@@ -73,7 +70,6 @@ export function DatasetsView() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [showBuilder, setShowBuilder] = useState(false);
-  const [showViewBuilder, setShowViewBuilder] = useState(false);
   const [acting, setActing] = useState<string>("");
   const [notice, setNotice] = useState<string>("");
   const [showObjectify, setShowObjectify] = useState(false);
@@ -400,9 +396,6 @@ export function DatasetsView() {
           </p>
         </div>
         <IssueButton target="データセット" className="shrink-0" />
-        <Button size="sm" variant="outline" onClick={() => setShowViewBuilder((v) => !v)}>
-          <Layers className="size-4" /> ビューを作る
-        </Button>
       </div>
 
       {notice && (
@@ -412,17 +405,6 @@ export function DatasetsView() {
             ×
           </button>
         </div>
-      )}
-
-      {showViewBuilder && (
-        <ViewBuilder
-          datasets={list ?? []}
-          onSaved={() => {
-            setShowViewBuilder(false);
-            loadList();
-          }}
-          onClose={() => setShowViewBuilder(false)}
-        />
       )}
 
       {showBuilder && (
@@ -993,14 +975,10 @@ function DatasetRow({
             : "hover:bg-accent/50")
       }
     >
-      {d.viewId ? (
-        <Layers className="size-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <Database className="size-4 shrink-0 text-muted-foreground" />
-      )}
+      <Database className="size-4 shrink-0 text-muted-foreground" />
       <span className="truncate">{d.name}</span>
       <Badge variant="secondary" className="text-[10px] px-1 py-0 shrink-0">
-        {d.viewId ? "ビュー" : d.pipelineId ? "派生" : "取込元"}
+        {d.pipelineId ? "派生" : "取込元"}
       </Badge>
       <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
         {d.columns.length}列 / {d.rowCount}行

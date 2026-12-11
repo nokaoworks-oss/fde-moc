@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { CalendarClock, Loader2, Pause, Play, Trash2 } from "lucide-react";
 import { generateId } from "@/lib/utils";
 
-type Ds = { id: string; name: string; pipelineId?: string; viewId?: string };
+type Ds = { id: string; name: string; pipelineId?: string};
 type Run = { id: string; at: string; outcome: "succeeded" | "skipped" | "failed"; reason: string };
 type Row = {
   def: { id: string; label: string; target: string; every: "hourly" | "daily" | "weekly"; paused: boolean };
@@ -56,7 +56,7 @@ export function SchedulesPanel({ datasets }: { datasets: Ds[] }) {
   }, [load]);
 
   // ビューは行を持たないので作り直す対象にできない
-  const choices = datasets.filter((d) => !d.viewId);
+  const choices = datasets;
 
   async function add() {
     setBusy("add");

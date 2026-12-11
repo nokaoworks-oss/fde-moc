@@ -28,6 +28,7 @@ import {
 import type { AttributeType } from "@/lib/ontology/schema";
 import type { ColumnDoubt } from "@/lib/ingest/doubts";
 import type { TypeViolation } from "@/lib/ingest/columns";
+import { WRITE_MODES } from "@/lib/datasets/write-modes";
 
 type Column = { name: string; type: AttributeType; compatibleTypes?: AttributeType[] };
 type ImportedTable = {
@@ -263,8 +264,8 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
         }
         setViolations(null);
         const msg = updateMode === "merge"
-          ? `「${target?.name}」を差分マージしました（追加: ${data.inserted}件、更新: ${data.updated}件）。`
-          : `「${target?.name}」を全置換しました（${data.rowCount}行）。`;
+          ? `「${target?.name}」を${WRITE_MODES.merge.label}しました（追加: ${data.inserted}件、更新: ${data.updated}件）。`
+          : `「${target?.name}」を${WRITE_MODES.replace.label}しました（${data.rowCount}行）。`;
         setDone({ message: msg });
       } else {
         const fd = new FormData();
@@ -355,14 +356,17 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
                   <span className="text-muted-foreground">（{target.columns.length}列 / {target.rowCount}行）</span>
                 </div>
                 <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">更新モード</span>
+                  <span className="text-muted-foreground">書き込み方</span>
                   <select
                     value={updateMode}
                     onChange={(e) => setUpdateMode(e.target.value as UpdateMode)}
                     className="h-9 rounded-md border bg-background px-2 text-sm"
                   >
-                    <option value="merge">差分マージ（主キーで照合）</option>
-                    <option value="replace">全レコード置換</option>
+                    {(["replace", "merge"] as const).map((m) => (
+                      <option key={m} value={m}>
+                        {WRITE_MODES[m].label}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <Button size="sm" onClick={register} disabled={busy}>
@@ -373,9 +377,10 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
             )}
             {target && (
               <p className="text-xs text-muted-foreground">
+                {WRITE_MODES[updateMode].desc}
                 {updateMode === "merge"
-                  ? `主キー「${target.columns[0]?.name}」で照合し、一致する行は上書き・新しい行は追加します。`
-                  : `既存の全行を削除し、取り込んだ ${table.rowCount} 行で置き換えます。`}
+                  ? `（主キーは「${target.columns[0]?.name}」）`
+                  : `（取り込む行数: ${table.rowCount}）`}
               </p>
             )}
           </div>

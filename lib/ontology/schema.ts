@@ -869,8 +869,18 @@ export const connectionDef = z
     source: connectorConfig.optional(), // 接続元（外部システム・受信）。送信だけなら無し
     dataset: z.string().min(1), // 取込先/送信元データセット名（同名があれば更新／無ければ作成）
     schedule: z.enum(["manual", "hourly", "daily"]).default("manual"), // 実行スケジュール（定期はモック）
-    // Transaction タイプ: snapshot=洗い替え（全上書き）/ append=追記（受信のときだけ効く）
-    transaction: z.enum(["snapshot", "append"]).default("snapshot"),
+    /**
+     * 書き込み方（受信のときだけ効く）。呼び名と説明は `lib/datasets/write-modes.ts`。
+     *
+     * 保存済みの定義には `snapshot` と書かれたものがある（取り込み画面が同じ
+     * 振る舞いを `replace` と呼んでいたので、名前を揃えた）。読めなくすると
+     * 既存の定義が壊れるので、**読むときに `replace` へ寄せる**。
+     * 書き戻すと `replace` になり、古い名前は自然に消える。
+     */
+    transaction: z
+      .enum(["replace", "append", "snapshot"])
+      .default("replace")
+      .transform((v) => (v === "snapshot" ? ("replace" as const) : v)),
     outbound: connectorOutbound.optional(), // 送信設定。受信だけなら無し
   })
   .refine((c) => c.source || c.outbound, {
@@ -934,39 +944,6 @@ export const scheduleDef = z.object({
 });
 export type ScheduleDef = z.infer<typeof scheduleDef>;
 
-/**
- * ビューの宣言。**行を持たないデータセット**で、読み取るたびに元データセットの
- * 和集合として合成される。コピーしないので、元が変われば次に読んだ瞬間に反映される。
- *
- * パイプラインの **入力には使えるが、出力には使えない**（`lib/datasets/store.ts` が拒否する）。
- * 出力にすると、指し示す先と書き込む先が同じになり、何を指しているのかが決まらなくなる。
- *
- * 主キーを決めると重複排除する。どの行を残すかは `resolveBy` の値が大きいほう
- * ―― 更新日時の列を入れておけば「最新を残す」になる。**根拠を宣言せずに
- * 重複排除だけ有効にしない**（どれが残るか決まらないまま件数だけ減る）。
- */
-export const viewDef = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  /** 元データセットの id。1 件以上。列名と型の組み合わせが揃っている必要がある。 */
-  sources: z.array(z.string().min(1)).min(1),
-  /** 主キー列。空なら重複排除しない（ただの和集合）。 */
-  primaryKey: z.array(z.string().min(1)).default([]),
-  /** 主キーが重複したとき、どの行を残すかの根拠。値が大きい行を残す。 */
-  resolveBy: z.array(z.string().min(1)).default([]),
-  /** 真なら行を除外する論理削除の列。重複排除で残った行の値だけを見る。 */
-  deleteColumn: z.string().min(1).optional(),
-}).refine((v) => !v.deleteColumn || v.primaryKey.length > 0, {
-  // 主キーが無いと「どの行が残ったか」が決まらず、削除列を見るべき行も決まらない。
-  // 黙って無視すると、消したはずの行が出続ける。受け取らずに弾く。
-  message: "削除列を使うには主キーが必要です",
-  path: ["deleteColumn"],
-}).refine((v) => v.primaryKey.length === 0 || v.resolveBy.length > 0, {
-  // 根拠なしに重複排除だけ効かせると、どれが残るか決まらないまま件数だけ減る。
-  message: "重複排除には、どの行を残すかの根拠（resolveBy）が必要です",
-  path: ["resolveBy"],
-});
-export type ViewDef = z.infer<typeof viewDef>;
 
 /**
  * 分析ボード（分析パス）の宣言。特定データセットを起点にステップを線形に連ねて探索的に分析する。

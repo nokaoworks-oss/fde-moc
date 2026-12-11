@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { StyledSelect } from "@/components/ui/styled-select";
+import { WRITE_MODES, writeModeLabel } from "@/lib/datasets/write-modes";
 
 /**
  * 画面が受け取る接続設定。
@@ -113,7 +114,7 @@ export function ConnectionsView({
         setRunMsg({
           id,
           ok: true,
-          msg: `${data.rowCount}件を同期（${data.transaction === "append" ? "追記" : "洗い替え"}${data.created ? "・新規作成" : ""}）${fired}`,
+          msg: `${data.rowCount}件を同期（${writeModeLabel(data.transaction)}${data.created ? "・新規作成" : ""}）${fired}`,
         });
         router.refresh();
       } else {
@@ -178,7 +179,7 @@ export function ConnectionsView({
                           {SCHEDULE_LABELS[c.schedule] ?? c.schedule}
                         </span>
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                          {c.transaction === "append" ? "Append" : "Snapshot"}
+                          {writeModeLabel(c.transaction)}
                         </span>
                       </>
                     )}
@@ -302,7 +303,7 @@ function AddConnection({
   const [headerEnv, setHeaderEnv] = useState("");
   const [dataset, setDataset] = useState(initial?.dataset ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "manual");
-  const [transaction, setTransaction] = useState(initial?.transaction ?? "snapshot");
+  const [transaction, setTransaction] = useState(initial?.transaction ?? "replace");
   // 受信の種別（API か、ファイル連携か）
   const [srcKind, setSrcKind] = useState<"rest" | "file">(initial?.source?.kind ?? "rest");
   const [srcDir, setSrcDir] = useState(initial?.source?.dir ?? "");
@@ -648,20 +649,17 @@ function AddConnection({
         )}
 
         {inOn && (
-        <Section title="Transaction タイプ">
+        <Section title="取込先への書き込み方">
           <div className="space-y-2">
-            <Radio
-              checked={transaction === "snapshot"}
-              onChange={() => setTransaction("snapshot")}
-              title="Snapshot"
-              desc="最後の取得で得た行のみでビューを設定します（すべての中身を上書き＝洗い替え）。"
-            />
-            <Radio
-              checked={transaction === "append"}
-              onChange={() => setTransaction("append")}
-              title="Append"
-              desc="取得した行を既存のビューに追加します（既存＋新規でビューを設定）。"
-            />
+            {(["replace", "append"] as const).map((m) => (
+              <Radio
+                key={m}
+                checked={transaction === m}
+                onChange={() => setTransaction(m)}
+                title={WRITE_MODES[m].label}
+                desc={WRITE_MODES[m].desc}
+              />
+            ))}
           </div>
         </Section>
 

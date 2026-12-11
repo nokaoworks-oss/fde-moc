@@ -1,6 +1,6 @@
 import { getConnection, withTransaction } from "@/lib/ontology/store";
 import { conditionsToSql, kindLookup, type Condition } from "@/lib/ontology/filter";
-import { viewDef, type AttributeType, type EditLockDef, type ViewDef } from "@/lib/ontology/schema";
+import { type AttributeType, type EditLockDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import {
   repathMap,
@@ -10,8 +10,7 @@ import {
 } from "@/lib/folders/path";
 import { recordChanges } from "@/lib/datasets/history";
 import { revisionOf } from "@/lib/datasets/revision";
-import { loadEditLocks, readDefs } from "@/lib/defs/loader";
-import { viewSql } from "@/lib/views/sql";
+import { loadEditLocks } from "@/lib/defs/loader";
 import {
   changedLockedRows,
   lockConditions,
@@ -50,7 +49,6 @@ export type DatasetMeta = {
    * ビューの定義 id（defs/views/<id>.json が唯一の真実）。入っていれば **行を持たない**。
    * 実体は DuckDB の VIEW なので、読むたびに元データセットから合成される。
    */
-  viewId?: string;
 };
 
 /** SQL 識別子を安全に引用（"→"" でエスケープ）。 */
@@ -209,8 +207,12 @@ async function ensure() {
   // 後付けの列は「無ければ足す」。例外に頼って足すと、トランザクションの中で
   // 呼ばれたときにその失敗が取引全体を巻き添えにする（DuckDB は abort する）。
   const have = new Set(await physicalColumns(c, "datasets"));
-  for (const col of ["pipeline_id", "key_column", "folder", "updated_at", "logic_hash", "view_id"])
+  for (const col of ["pipeline_id", "key_column", "folder", "updated_at", "logic_hash"])
     if (!have.has(col)) await c.run(`alter table datasets add column ${qid(col)} varchar`);
+  // ビュー（行をコピーしない和集合）は廃止した。パイプラインの union + deduplicate
+  // で同じことができ、あちらは後続の加工も続けられる。残しておくと、使われない
+  // 列のために分岐が残り続ける。
+  if (have.has("view_id")) await c.run(`alter table datasets drop column "view_id"`);
   // 整理用フォルダ（空フォルダも保持できるよう独立テーブルにする）
   await c.run(`create table if not exists dataset_folders (path varchar primary key)`);
   return c;
@@ -253,8 +255,8 @@ type Conn = Awaited<ReturnType<typeof getConnection>>;
 
 async function insertMeta(c: Conn, meta: DatasetMeta): Promise<void> {
   const pm = await c.prepare(
-    `insert into datasets (id, name, columns, row_count, created_at, pipeline_id, key_column, folder, updated_at, view_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    `insert into datasets (id, name, columns, row_count, created_at, pipeline_id, key_column, folder, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
   );
   pm.bindVarchar(1, meta.id);
   pm.bindVarchar(2, meta.name);
@@ -268,8 +270,6 @@ async function insertMeta(c: Conn, meta: DatasetMeta): Promise<void> {
   if (meta.folder === undefined) pm.bindNull(8);
   else pm.bindVarchar(8, meta.folder);
   pm.bindVarchar(9, meta.updatedAt);
-  if (meta.viewId === undefined) pm.bindNull(10);
-  else pm.bindVarchar(10, meta.viewId);
   await pm.run();
 }
 
@@ -403,96 +403,6 @@ export async function createDatasetFromQuery(input: {
   return meta;
 }
 
-/**
- * ビューを作る（既にあれば差し替える）。**行は 1 件もコピーしない。**
- *
- * 実体は DuckDB の VIEW なので、読むたびに元データセットから合成される。
- * メタには行数も持つが、これは作った時点の数え値（元が変われば次のビルドで合う）。
- *
- * 元データセットの列が揃っていなければ **作らずに投げる** ―― 揃っていないまま
- * 和集合にすると、欠けた列が黙って NULL で埋まり、件数だけ合って中身がずれる。
- */
-export async function createOrReplaceView(def: ViewDef): Promise<DatasetMeta> {
-  const metas: DatasetMeta[] = [];
-  for (const sid of def.sources) {
-    const m = await getDatasetMeta(sid);
-    if (!m) throw new Error(`元データセットが見つかりません: ${sid}`);
-    // ビューの上にビューを重ねない。元を消したときにどこまで壊れるかが追えなくなる。
-    if (m.viewId) throw new Error(`ビューは元データセットにできません: ${m.name}`);
-    metas.push(m);
-  }
-  const columns = metas[0].columns;
-  const sig = (cs: DatasetColumn[]) => cs.map((c) => `${c.name}:${c.type}`).sort().join("|");
-  const want = sig(columns);
-  for (const m of metas.slice(1)) {
-    if (sig(m.columns) !== want) {
-      throw new Error(`元データセットの列が揃っていません: ${metas[0].name} と ${m.name}`);
-    }
-  }
-  for (const col of [...def.primaryKey, ...def.resolveBy, ...(def.deleteColumn ? [def.deleteColumn] : [])]) {
-    if (!columns.some((c) => c.name === col)) throw new Error(`列がありません: ${col}`);
-  }
-
-  const sql = viewSql(def, tableOf);
-  return withTransaction(async () => {
-    const c = await ensure();
-    const existing = (await listDatasets()).find((d) => d.viewId === def.id);
-    const id = existing?.id ?? newId(def.label);
-    await c.run(`create or replace view ${qid(tableOf(id))} as ${sql}`);
-    const rowCount = await countRows(c, id);
-    const now = new Date().toISOString();
-    if (existing) {
-      const p = await c.prepare(
-        `update datasets set name=$1, columns=$2, row_count=$3, updated_at=$4 where id=$5`,
-      );
-      p.bindVarchar(1, def.label);
-      p.bindVarchar(2, JSON.stringify(columns));
-      p.bindInteger(3, rowCount);
-      p.bindVarchar(4, now);
-      p.bindVarchar(5, id);
-      await p.run();
-      return { ...existing, name: def.label, columns, rowCount, updatedAt: now };
-    }
-    const meta: DatasetMeta = {
-      id,
-      name: def.label,
-      columns,
-      rowCount,
-      createdAt: now,
-      updatedAt: now,
-      keyColumn: def.primaryKey[0] ?? columns[0]?.name,
-      viewId: def.id,
-    };
-    await insertMeta(c, meta);
-    return meta;
-  });
-}
-
-/** ビューを消す（元データセットには触れない）。 */
-export async function dropView(viewId: string): Promise<boolean> {
-  return withTransaction(async () => {
-    const c = await ensure();
-    const meta = (await listDatasets()).find((d) => d.viewId === viewId);
-    if (!meta) return false;
-    await c.run(`drop view if exists ${qid(tableOf(meta.id))}`);
-    const p = await c.prepare(`delete from datasets where id=$1`);
-    p.bindVarchar(1, meta.id);
-    await p.run();
-    return true;
-  });
-}
-
-/** このデータセットを元にしているビュー（消す前に確かめる）。 */
-export async function viewsUsing(datasetId: string): Promise<DatasetMeta[]> {
-  const all = await listDatasets();
-  const views = all.filter((d) => d.viewId);
-  if (views.length === 0) return [];
-  const defs = (await readDefs("views"))
-    .map((d) => viewDef.safeParse(d))
-    .flatMap((r) => (r.success ? [r.data] : []));
-  return views.filter((v) => defs.find((d) => d.id === v.viewId)?.sources.includes(datasetId));
-}
-
 async function countRows(c: Conn, id: string): Promise<number> {
   const r = await c.run(`select count(*)::int as n from ${qid(tableOf(id))}`);
   return Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n);
@@ -524,7 +434,6 @@ function parseMeta(row: Record<string, unknown>): DatasetMeta {
     // 既存データ（key_column 未設定）は先頭列を既定の主キーとして扱う
     keyColumn: row.key_column == null ? columns[0]?.name : String(row.key_column),
     folder: row.folder == null ? "" : String(row.folder),
-    viewId: row.view_id == null ? undefined : String(row.view_id),
   };
 }
 
@@ -569,12 +478,8 @@ export async function getDataset(
   // id は datasets メタに実在するもののみ（外部入力を直接テーブル名にしない）
   // __rowid は行の手入力編集（削除）用。列メタには含まれないためテーブル表示には出ない。
   //
-  // ビューは行を持たないので rowid が無い（付けても書き戻す先が無い）。
-  // __rowid を返さないことで、画面側は「編集できない行」として扱える。
   const r = await c.run(
-    meta.viewId
-      ? `select * from ${qid(tableOf(id))} limit ${Number(limit)}`
-      : `select rowid as __rowid, * from ${qid(tableOf(id))} limit ${Number(limit)}`,
+    `select rowid as __rowid, * from ${qid(tableOf(id))} limit ${Number(limit)}`,
   );
   const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
   return { meta, rows };
@@ -657,10 +562,6 @@ export async function rebuildDataset(
   input: { columns: DatasetColumn[]; sql: string; logicHash?: string },
 ): Promise<number> {
   const c = await ensure();
-  // ビューは行を持たないので、変換の出力にはできない（Foundry のビューと同じ制約）。
-  // 書き込めてしまうと「指し示す先」と「書き込む先」が同じになる。
-  const target = await getDatasetMeta(id);
-  if (target?.viewId) throw new Error(`ビューは変換の出力にできません: ${target.name}`);
   // 再計算後の出力も主キー（先頭列）の一意性を検証（差し替え前に判定＝壊れた状態を残さない）
   if (input.columns[0]) await assertUniqueSql(c, input.sql, input.columns[0].name);
   const tbl = tableOf(id);
@@ -1259,14 +1160,6 @@ async function recordMerge(
 export async function deleteDataset(id: string): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
-  // 指しているビューがあるなら消させない。消すとビューが黙って壊れ、
-  // 読んだときに初めて分かる（それまで件数だけ減って見える）。
-  if (!meta.viewId) {
-    const used = await viewsUsing(id);
-    if (used.length > 0) {
-      throw new Error(`ビューが使っているため消せません: ${used.map((v) => v.name).join(", ")}`);
-    }
-  }
   // 締めた期が 1 行でも入っているなら、台帳ごと消すのも「動かす」こと
   const lock = lockFor({ editLocks: await loadEditLocks() }, id);
   if (lock) await assertNotLocked(id, await currentLockedRows(id, lock));

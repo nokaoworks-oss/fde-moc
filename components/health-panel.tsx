@@ -8,7 +8,7 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { HeartPulse, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { generateId } from "@/lib/utils";
 
-type Ds = { id: string; name: string; viewId?: string };
+type Ds = { id: string; name: string};
 type Level = "ok" | "warn" | "fail";
 type Finding = { kind: string; level: Level; message: string };
 type Row = {
@@ -96,7 +96,7 @@ export function HealthPanel({ datasets }: { datasets: Ds[] }) {
     await load();
   }
 
-  const choices = datasets.filter((d) => !d.viewId);
+  const choices = datasets;
 
   return (
     <Card className="overflow-hidden py-0 gap-0">

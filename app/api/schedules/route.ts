@@ -31,13 +31,6 @@ export const POST = withValidation(z.object({ schedule: scheduleDef }), async ({
   if (!target) {
     return NextResponse.json({ error: "対象のデータセットが見つかりません" }, { status: 400 });
   }
-  // ビューは行を持たないので作り直す意味が無い。読むたびに合成される。
-  if (target.viewId) {
-    return NextResponse.json(
-      { error: "ビューは作り直せません（読むたびに元から合成されます）" },
-      { status: 400 },
-    );
-  }
   await writeScheduleDef(schedule);
   return NextResponse.json({ ok: true });
 });
