@@ -4,6 +4,7 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { applyRules } from "@/lib/rules/engine";
 import { fireInstanceTriggers } from "@/lib/triggers/engine";
 import { withRoute } from "@/lib/api/with-validation";
+import { requireObject } from "@/lib/accounts/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 async function getRoute(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });
+  // 配られていない型は空で返さず止める（「無い」と「見せない」を区別する）
+  await requireObject(type);
   return NextResponse.json({ objects: await getObjects(type) });
 }
 
@@ -25,6 +28,7 @@ async function postRoute(req: Request) {
   if (!type || !id || !key) {
     return NextResponse.json({ error: "type,id,key required" }, { status: 400 });
   }
+  await requireObject(type);
   const obj = await getObject(type, id);
   if (!obj) return NextResponse.json({ error: "not found" }, { status: 404 });
   const prev = { ...obj.attrs };

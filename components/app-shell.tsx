@@ -4,8 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LinkPending } from "@/components/link-pending";
-import { SCREENS, can } from "@/lib/accounts/capabilities";
-import type { Role } from "@/lib/accounts/roles";
+import { SCREENS, type Capability } from "@/lib/accounts/capabilities";
 import {
   Home,
   Database,
@@ -60,16 +59,17 @@ type Hit = { type: string; typeLabel: string; id: string; title: string };
 
 export function AppShell({
   children,
-  role,
+  caps,
 }: {
   children: React.ReactNode;
-  role: Role;
+  /** いまの人が開ける画面（役割＋所属・個人への付与をまとめたもの）。 */
+  caps: readonly Capability[];
 }) {
   // 開けない画面はナビに出さない。出しておいて押したら断る形にすると、
   // 「壊れている」のか「権限が無い」のかが分からない
   const nav = NAV.filter((i) => {
     const screen = SCREENS.find((s) => s.href === i.href);
-    return !screen || can(role, screen.cap);
+    return !screen || caps.includes(screen.cap);
   });
   const pathname = usePathname();
   const [q, setQ] = useState("");

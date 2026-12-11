@@ -31,6 +31,9 @@ const TABLE: Entry[] = [
   e("/api/accounts", "any", "any"),
   e("/api/status", "any"),
 
+  // 所属・業務・付与。**付与で配れない権限**なので、管理者だけが触れる
+  e("/api/access", "admin:members"),
+
   // 完成したデータを読む・使う
   e("/api/registry", "ontology:read"),
   e("/api/objects", "ontology:read", "ontology:edit"),

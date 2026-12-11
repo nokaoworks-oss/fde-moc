@@ -3,6 +3,7 @@ import { search } from "@/lib/ontology/store";
 import { loadRegistry } from "@/lib/defs/loader";
 import { indexObjects } from "@/lib/ontology/schema";
 import { withRoute } from "@/lib/api/with-validation";
+import { filterReadableTypes } from "@/lib/accounts/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,9 @@ export const dynamic = "force-dynamic";
 async function getRoute(req: Request) {
   const q = new URL(req.url).searchParams.get("q")?.trim();
   if (!q) return NextResponse.json({ results: [] });
-  const hits = await search(q);
+  // 横断検索は型をまたぐ。ここで絞らないと、配っていない型の氏名が
+  // 検索結果のタイトルとして出てしまう
+  const hits = await filterReadableTypes(await search(q), (h) => h.type);
   const idx = indexObjects((await loadRegistry()).objects);
   const results = hits.map((h) => {
     const def = idx[h.type];

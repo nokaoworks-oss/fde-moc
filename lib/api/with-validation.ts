@@ -3,8 +3,8 @@ import { ZodError, type z } from "zod";
 import { DuplicateKeyError, EditLockedError, StaleWriteError } from "@/lib/datasets/store";
 import { NotAuthenticatedError, NotEntitledError, isAuthConfigured, requireSession } from "@/lib/auth/session";
 import { capabilityFor } from "@/lib/accounts/api-gate";
-import { currentRole } from "@/lib/accounts/context";
-import { can } from "@/lib/accounts/capabilities";
+import { currentAccess } from "@/lib/accounts/context";
+import { canOpen } from "@/lib/accounts/scope";
 
 /**
  * 書き込みが業務ルールで止まったときの応答。
@@ -92,8 +92,9 @@ async function denyIfNotPermitted(req: Request): Promise<NextResponse | null> {
   if (!isAuthConfigured()) return null;
   const cap = capabilityFor(new URL(req.url).pathname, req.method);
   if (cap === "any") return null;
-  const role = await currentRole();
-  if (cap && can(role, cap)) return null;
+  // 役割だけでなく、所属・個人への付与も見る（管理者は素通し）
+  const access = await currentAccess();
+  if (cap && canOpen(access, cap)) return null;
   return NextResponse.json(
     { error: "この操作には管理者の権限が必要です", plan: true },
     { status: 403 },

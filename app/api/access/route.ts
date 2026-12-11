@@ -1,0 +1,153 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { withRoute } from "@/lib/api/with-validation";
+import { loadRegistry } from "@/lib/defs/loader";
+import { listMembers } from "@/lib/accounts/store";
+import {
+  allMemberGroups,
+  listGrants,
+  listGroups,
+  listScopes,
+  putGrant,
+  putGroup,
+  putScope,
+  removeGrant,
+  removeGroup,
+  removeScope,
+  setMemberGroups,
+} from "@/lib/accounts/access-store";
+import {
+  dashboardLeaks,
+  danglingScopeRefs,
+  unassignedObjects,
+  GRANTABLE,
+  isGrantable,
+} from "@/lib/accounts/scope";
+import type { Capability } from "@/lib/accounts/capabilities";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * 所属・業務・付与の読み書き（管理者だけ。関門は `api-gate.ts`）。
+ *
+ * 一覧には **取りこぼしの点検結果も併せて返す**。付与の画面は「配ったもの」しか
+ * 映さないので、配り忘れ（どの業務にも入っていない型）や、消えた型を指したままの
+ * 業務は、見ているだけでは気づけない。
+ */
+
+/** 業務アプリ id → そのアプリが読むオブジェクト型。 */
+function dashboardObjectMap(
+  dashboards: { id: string; tiles: { object: string }[] }[],
+): Map<string, string[]> {
+  return new Map(dashboards.map((d) => [d.id, [...new Set(d.tiles.map((t) => t.object))]]));
+}
+
+async function getRoute() {
+  const [reg, groups, scopes, grants, members, memberGroups] = await Promise.all([
+    loadRegistry(),
+    listGroups(),
+    listScopes(),
+    listGrants(),
+    listMembers(),
+    allMemberGroups(),
+  ]);
+  const objects = reg.objects.map((o) => ({ type: o.type, label: o.label }));
+  const dashboards = reg.dashboards.map((d) => ({ id: d.id, label: d.title }));
+  return NextResponse.json({
+    groups,
+    scopes,
+    grants,
+    members,
+    memberGroups,
+    objects,
+    dashboards,
+    grantable: GRANTABLE,
+    // 配ったものだけを映していると気づけないもの
+    warnings: {
+      dangling: danglingScopeRefs(
+        scopes,
+        objects.map((o) => o.type),
+        dashboards.map((d) => d.id),
+      ),
+      unassigned: unassignedObjects(
+        scopes,
+        objects.map((o) => o.type),
+      ),
+      leaks: dashboardLeaks(scopes, dashboardObjectMap(reg.dashboards)),
+    },
+  });
+}
+
+const subject = z.object({ kind: z.enum(["group", "user"]), id: z.string().min(1) });
+
+const putBody = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("group"), id: z.string().min(1), label: z.string().min(1) }),
+  z.object({
+    kind: z.literal("scope"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    objects: z.array(z.string().min(1)).default([]),
+    dashboards: z.array(z.string().min(1)).default([]),
+  }),
+  z.object({
+    kind: z.literal("grant"),
+    subject,
+    capabilities: z.array(z.string()).default([]),
+    scopes: z.array(z.string().min(1)).default([]),
+  }),
+  z.object({
+    kind: z.literal("memberGroups"),
+    userId: z.string().min(1),
+    groupIds: z.array(z.string().min(1)).default([]),
+  }),
+]);
+
+async function putRoute(req: Request) {
+  const parsed = putBody.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
+  const b = parsed.data;
+
+  if (b.kind === "group") await putGroup({ id: b.id, label: b.label });
+  else if (b.kind === "scope")
+    await putScope({ id: b.id, label: b.label, objects: b.objects, dashboards: b.dashboards });
+  else if (b.kind === "memberGroups") await setMemberGroups(b.userId, b.groupIds);
+  else {
+    // 配れない権限（admin:members）が混じっていたら断る。黙って落とすと、
+    // 画面では付いているように見えて効かない ―― どちらか分からないほうが危ない
+    const bad = b.capabilities.filter((c) => !isGrantable(c as Capability));
+    if (bad.length)
+      return NextResponse.json(
+        {
+          error: `「${bad.join("、")}」は付与では配れません。名簿と権限を変える力は管理者の役割そのものなので、必要な人はアカウント管理で管理者にしてください。`,
+        },
+        { status: 400 },
+      );
+    await putGrant({
+      subject: b.subject,
+      capabilities: b.capabilities as Capability[],
+      scopes: b.scopes,
+    });
+  }
+  return NextResponse.json({ ok: true });
+}
+
+const deleteBody = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("group"), id: z.string().min(1) }),
+  z.object({ kind: z.literal("scope"), id: z.string().min(1) }),
+  z.object({ kind: z.literal("grant"), subject }),
+]);
+
+async function deleteRoute(req: Request) {
+  const parsed = deleteBody.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
+  const b = parsed.data;
+  if (b.kind === "group") await removeGroup(b.id);
+  else if (b.kind === "scope") await removeScope(b.id);
+  else await removeGrant(b.subject);
+  return NextResponse.json({ ok: true });
+}
+
+export const GET = withRoute(getRoute);
+export const PUT = withRoute(putRoute);
+export const DELETE = withRoute(deleteRoute);

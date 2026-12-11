@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getObjectDetail } from "@/lib/ontology/detail";
 import { withRoute } from "@/lib/api/with-validation";
+import { requireObject } from "@/lib/accounts/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ async function getRoute(req: Request) {
   if (!type || !id) {
     return NextResponse.json({ error: "type,id required" }, { status: 400 });
   }
+  await requireObject(type);
   const detail = await getObjectDetail(type, id);
   if (!detail) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json(detail);

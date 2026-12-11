@@ -1,28 +1,106 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Minus, Lock } from "lucide-react";
+import { Check, Minus, Lock, Plus, Trash2, AlertTriangle, Users, Layers } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { IssueButton } from "@/components/issue-button";
-import { SCREENS, can } from "@/lib/accounts/capabilities";
-import type { Role } from "@/lib/accounts/roles";
+import { SCREENS, can, type Capability } from "@/lib/accounts/capabilities";
+import type { Group, Grant, Scope, Subject } from "@/lib/accounts/scope";
+import type { Member, Role } from "@/lib/accounts/roles";
+import { generateId } from "@/lib/utils";
 
 /**
- * アクセス管理。**読むだけの画面。**
+ * アクセス管理。
  *
- * 役割ごとの範囲は `lib/accounts/capabilities.ts` にあり、**画面からは変えられない**。
- * 変えられるようにすると、作業空間の人が自分の見える範囲を広げられる
- * （規約の「入ってよいかを判定するものを、入る側が書き換えられてはいけない」）。
- * 誰をどの役割にするかはアカウント管理で決める ―― そちらは変えてよい。
+ * 3 段になっている。
+ *   1. 役割（管理者 / 一般）ごとに開ける画面 —— **コードにあり、画面からは変えられない**
+ *   2. 業務 —— 触れてよいデータのまとまり（オブジェクト型・業務アプリ）
+ *   3. 付与 —— 所属 or 個人に、画面と業務を結ぶ
+ *
+ * 1 を画面から変えられるようにしないのは、作業空間の人が自分の見える範囲を
+ * 広げられてしまうため（規約: 入ってよいかを判定するものを、入る側が書き換えられてはいけない）。
+ * 2・3 は **管理者だけ** が触れる（関門は `api-gate.ts`）。
+ *
+ * 画面は「配ったもの」しか映さない。配り忘れ・消えた型への参照・業務アプリ越しの
+ * 漏れは見ているだけでは気づけないので、点検結果を上に出す。
  */
+
+type Warnings = {
+  dangling: { scope: string; kind: "object" | "dashboard"; ref: string }[];
+  unassigned: string[];
+  leaks: { scope: string; dashboard: string; objects: string[] }[];
+};
+
+type Data = {
+  groups: Group[];
+  scopes: Scope[];
+  grants: Grant[];
+  members: Member[];
+  memberGroups: Record<string, string[]>;
+  objects: { type: string; label: string }[];
+  dashboards: { id: string; label: string }[];
+  grantable: Capability[];
+  warnings: Warnings;
+};
+
+const CAP_LABEL: Record<string, string> = {
+  "ontology:read": "オントロジー・業務アプリを見る",
+  "ontology:edit": "型・属性・関係を変える",
+  analysis: "分析ボード",
+  issues: "issue管理",
+  "data:raw": "取り込み・加工（raw）",
+  ops: "版と運用（ブランチ・CI・バックアップ）",
+};
+
+const sameSubject = (a: Subject, b: Subject) => a.kind === b.kind && a.id === b.id;
+
 export function AccessView({ role }: { role: Role }) {
-  const ROLES: { key: Role; label: string; lead: string }[] = [
-    { key: "admin", label: "管理者", lead: "すべてのデータ" },
-    { key: "member", label: "一般ユーザー", lead: "オントロジーから右" },
-  ];
+  const [d, setD] = useState<Data | null>(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/access");
+    if (!res.ok) {
+      setError("所属と業務を読み込めませんでした（管理者だけが開けます）");
+      return;
+    }
+    setD(await res.json());
+  }, []);
+  useEffect(() => {
+    void (async () => {
+      if (role === "admin") await load();
+    })();
+  }, [role, load]);
+
+  async function send(method: "PUT" | "DELETE", body: unknown) {
+    setError("");
+    const res = await fetch("/api/access", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error ?? "保存できませんでした");
+      return;
+    }
+    await load();
+  }
+
+  const grantFor = (s: Subject): Grant =>
+    d?.grants.find((g) => sameSubject(g.subject, s)) ?? {
+      subject: s,
+      capabilities: [],
+      scopes: [],
+    };
+
+  const toggle = <T,>(xs: readonly T[], x: T): T[] =>
+    xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
 
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="max-w-4xl space-y-5">
       <div className="flex items-start justify-between gap-2">
         <h1 className="text-xl font-semibold tracking-tight">アクセス管理</h1>
         <IssueButton target="アクセス管理" />
@@ -31,36 +109,198 @@ export function AccessView({ role }: { role: Role }) {
       <section className="space-y-2 rounded-lg border bg-card p-4">
         <div className="flex items-center gap-2">
           <Lock className="size-4 text-primary" />
-          <h2 className="text-sm font-semibold">境界はオントロジー</h2>
+          <h2 className="text-sm font-semibold">配っていないものは見えない</h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          raw と加工の途中は、まだ正しいと決まっていないデータです。業務で使う人には、
-          オントロジーとして完成したものから右だけを見せます。
-          誰をどちらにするかは
+          一般ユーザーが開けるのは、所属か本人に<strong>配ったぶんだけ</strong>です。
+          配っていなければ何も開けません。付け忘れが「見えるべき人に見えない」として現れるようにしてあります
+          ―― 既定を通す側にすると、付け忘れが権限の穴として静かに残ります。
+          誰を管理者にするかは
           <Link href="/accounts" className="mx-1 underline underline-offset-2">
             アカウント管理
           </Link>
           で決めます。
         </p>
         <p className="text-xs text-muted-foreground">
-          範囲そのものはこの画面からは変えられません。変えられると、作業空間の人が自分の見える範囲を
-          広げられてしまうためです。
+          列を絞りたいときは、ここで絞るのではなく
+          <strong>パイプラインで必要な列だけのオブジェクト型を作り、その型を配ります</strong>。
+          関門が全経路で効いているかは目視できませんが、どの型を配ったかはこの画面で見えます。
         </p>
       </section>
 
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      {role !== "admin" ? (
+        <p className="text-sm text-muted-foreground">
+          所属と業務の設定は管理者だけが開けます。
+        </p>
+      ) : (
+        d && (
+          <>
+            <WarningPanel d={d} />
+
+            {/* ── 業務 ───────────────────────────── */}
+            <section className="space-y-3 rounded-lg border bg-card p-4">
+              <div className="flex items-center gap-2">
+                <Layers className="size-4 text-primary" />
+                <h2 className="text-sm font-semibold">業務</h2>
+                <span className="text-xs text-muted-foreground">
+                  触れてよいデータのまとまり。リポジトリのフォルダとは別物で、フォルダを動かしても権限は変わりません
+                </span>
+              </div>
+              {d.scopes.map((s) => (
+                <div key={s.id} className="space-y-2 rounded-md border p-3">
+                  <div className="flex items-center gap-2">
+                    <NameInput
+                      value={s.label}
+                      onSave={(label) => void send("PUT", { kind: "scope", ...s, label })}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void send("DELETE", { kind: "scope", id: s.id })}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                  <Picker
+                    label="読めるオブジェクト型"
+                    options={d.objects.map((o) => [o.type, o.label] as const)}
+                    selected={s.objects}
+                    onToggle={(v) =>
+                      void send("PUT", { kind: "scope", ...s, objects: toggle(s.objects, v) })
+                    }
+                  />
+                  <Picker
+                    label="開ける業務アプリ"
+                    options={d.dashboards.map((x) => [x.id, x.label] as const)}
+                    selected={s.dashboards}
+                    onToggle={(v) =>
+                      void send("PUT", { kind: "scope", ...s, dashboards: toggle(s.dashboards, v) })
+                    }
+                  />
+                </div>
+              ))}
+              <AddRow
+                placeholder="業務の名前（罹災証明・みなし仮設・見守り…）"
+                onAdd={(label) =>
+                  void send("PUT", {
+                    kind: "scope",
+                    id: generateId("sc_", 6),
+                    label,
+                    objects: [],
+                    dashboards: [],
+                  })
+                }
+              />
+            </section>
+
+            {/* ── 所属 ───────────────────────────── */}
+            <section className="space-y-3 rounded-lg border bg-card p-4">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-primary" />
+                <h2 className="text-sm font-semibold">所属と、その所属に配るもの</h2>
+              </div>
+              {d.groups.map((g) => {
+                const grant = grantFor({ kind: "group", id: g.id });
+                return (
+                  <div key={g.id} className="space-y-2 rounded-md border p-3">
+                    <div className="flex items-center gap-2">
+                      <NameInput
+                        value={g.label}
+                        onSave={(label) => void send("PUT", { kind: "group", id: g.id, label })}
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {Object.values(d.memberGroups).filter((v) => v.includes(g.id)).length} 人
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void send("DELETE", { kind: "group", id: g.id })}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                    <GrantEditor
+                      d={d}
+                      grant={grant}
+                      onChange={(next) => void send("PUT", { kind: "grant", ...next })}
+                    />
+                  </div>
+                );
+              })}
+              <AddRow
+                placeholder="所属の名前（市 福祉課・地域支え合いセンター…）"
+                onAdd={(label) =>
+                  void send("PUT", { kind: "group", id: generateId("gr_", 6), label })
+                }
+              />
+            </section>
+
+            {/* ── 人 ─────────────────────────────── */}
+            <section className="space-y-3 rounded-lg border bg-card p-4">
+              <h2 className="text-sm font-semibold">人ごとの所属と、例外の付与</h2>
+              {d.members.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  名簿がまだ空です（単体インストールでは名簿を使いません）。
+                </p>
+              )}
+              {d.members.map((m) => (
+                <div key={m.userId} className="space-y-2 rounded-md border p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm">{m.email || m.userId}</span>
+                    <Badge variant={m.role === "admin" ? "default" : "secondary"}>
+                      {m.role === "admin" ? "管理者" : "一般ユーザー"}
+                    </Badge>
+                    {m.role === "admin" && (
+                      <span className="text-xs text-muted-foreground">
+                        管理者は素通しなので、付与は使いません
+                      </span>
+                    )}
+                  </div>
+                  {m.role !== "admin" && (
+                    <>
+                      <Picker
+                        label="所属"
+                        options={d.groups.map((g) => [g.id, g.label] as const)}
+                        selected={d.memberGroups[m.userId] ?? []}
+                        onToggle={(v) =>
+                          void send("PUT", {
+                            kind: "memberGroups",
+                            userId: m.userId,
+                            groupIds: toggle(d.memberGroups[m.userId] ?? [], v),
+                          })
+                        }
+                      />
+                      <GrantEditor
+                        d={d}
+                        grant={grantFor({ kind: "user", id: m.userId })}
+                        onChange={(next) => void send("PUT", { kind: "grant", ...next })}
+                        lead="この人だけに足す（所属ぶんとの足し算になります）"
+                      />
+                    </>
+                  )}
+                </div>
+              ))}
+            </section>
+          </>
+        )
+      )}
+
+      {/* ── 役割ごとの画面（コードにあり、変えられない） ── */}
       <section className="space-y-3 rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-semibold">役割ごとに開ける画面</h2>
+        <h2 className="text-sm font-semibold">役割ごとに開ける画面（変更不可）</h2>
+        <p className="text-xs text-muted-foreground">
+          管理者はすべて、一般ユーザーは<strong>付与されたぶんだけ</strong>です。下の「一般ユーザー」の列は
+          付与できる上限を示します。
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-96 text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
                 <th className="py-1.5 pr-3 font-medium">画面</th>
-                {ROLES.map((r) => (
-                  <th key={r.key} className="w-28 py-1.5 font-medium">
-                    {r.label}
-                    <span className="block text-[10px] font-normal">{r.lead}</span>
-                  </th>
-                ))}
+                <th className="w-28 py-1.5 font-medium">管理者</th>
+                <th className="w-40 py-1.5 font-medium">一般ユーザー</th>
               </tr>
             </thead>
             <tbody>
@@ -71,15 +311,20 @@ export function AccessView({ role }: { role: Role }) {
                       {s.label}
                     </Link>
                   </td>
-                  {ROLES.map((r) => (
-                    <td key={r.key} className="py-1.5">
-                      {can(r.key, s.cap) ? (
-                        <Check className="size-4 text-primary" />
-                      ) : (
-                        <Minus className="size-4 text-muted-foreground/50" />
-                      )}
-                    </td>
-                  ))}
+                  <td className="py-1.5">
+                    {can("admin", s.cap) ? (
+                      <Check className="size-4 text-primary" />
+                    ) : (
+                      <Minus className="size-4 text-muted-foreground/50" />
+                    )}
+                  </td>
+                  <td className="py-1.5 text-xs">
+                    {s.cap === "admin:members" ? (
+                      <span className="text-muted-foreground">付与できません（管理者のみ）</span>
+                    ) : (
+                      <span className="text-muted-foreground">付与すれば開ける</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -93,6 +338,161 @@ export function AccessView({ role }: { role: Role }) {
           です。
         </p>
       </section>
+    </div>
+  );
+}
+
+/** 配ったものだけを見ていると気づけないことを、上に出す。 */
+function WarningPanel({ d }: { d: Data }) {
+  const { dangling, unassigned, leaks } = d.warnings;
+  if (!dangling.length && !unassigned.length && !leaks.length) return null;
+  const scopeLabel = (id: string) => d.scopes.find((s) => s.id === id)?.label ?? id;
+  const objLabel = (t: string) => d.objects.find((o) => o.type === t)?.label ?? t;
+  return (
+    <section className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+        点検
+      </div>
+      <ul className="space-y-1 text-xs">
+        {unassigned.map((t) => (
+          <li key={`u-${t}`}>
+            <strong>{objLabel(t)}</strong>{" "}
+            はどの業務にも入っていないので、管理者以外の誰にも見えません。
+          </li>
+        ))}
+        {dangling.map((x, i) => (
+          <li key={`d-${i}`}>
+            業務「{scopeLabel(x.scope)}」が、もう無い
+            {x.kind === "object" ? "オブジェクト型" : "業務アプリ"}「{x.ref}」を指しています。
+          </li>
+        ))}
+        {leaks.map((x, i) => (
+          <li key={`l-${i}`}>
+            業務「{scopeLabel(x.scope)}」の業務アプリは{" "}
+            <strong>{x.objects.map(objLabel).join("、")}</strong>{" "}
+            の行を出しますが、その型はこの業務に入っていません。業務アプリはアプリ単位で配るので、
+            アプリ越しには見えます（件数だけ見せたいときの作りですが、表ウィジェットは行をそのまま出します）。
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * 名前の書き換え。**打つたびに保存しない。**
+ * 1 文字ごとに送ると、送った結果で一覧を読み直すので、打った文字が戻される。
+ */
+function NameInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  // 入力の値は DOM に持たせる（key で保存後の値に合わせ直す）。
+  // React 側に持つと、保存のたびの読み直しと打鍵が追い越し合う
+  return (
+    <Input
+      key={value}
+      defaultValue={value}
+      onBlur={(e) => {
+        const next = e.target.value.trim();
+        if (next && next !== value) onSave(next);
+        else e.target.value = value;
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className="h-8 max-w-xs text-sm"
+    />
+  );
+}
+
+function GrantEditor({
+  d,
+  grant,
+  onChange,
+  lead,
+}: {
+  d: Data;
+  grant: Grant;
+  onChange: (g: Grant) => void;
+  lead?: string;
+}) {
+  const toggle = <T,>(xs: readonly T[], x: T): T[] =>
+    xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
+  return (
+    <div className="space-y-1.5">
+      {lead && <p className="text-[10px] text-muted-foreground">{lead}</p>}
+      <Picker
+        label="開ける画面"
+        options={d.grantable.map((c) => [c, CAP_LABEL[c] ?? c] as const)}
+        selected={grant.capabilities}
+        onToggle={(v) =>
+          onChange({ ...grant, capabilities: toggle(grant.capabilities, v) as Capability[] })
+        }
+      />
+      <Picker
+        label="業務"
+        options={d.scopes.map((s) => [s.id, s.label] as const)}
+        selected={grant.scopes}
+        onToggle={(v) => onChange({ ...grant, scopes: toggle(grant.scopes, v) })}
+      />
+    </div>
+  );
+}
+
+function Picker({
+  label,
+  options,
+  selected,
+  onToggle,
+}: {
+  label: string;
+  options: readonly (readonly [string, string])[];
+  selected: readonly string[];
+  onToggle: (value: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-1.5">
+      <span className="w-40 shrink-0 text-xs text-muted-foreground">{label}</span>
+      {options.length === 0 && <span className="text-xs text-muted-foreground">（まだありません）</span>}
+      {options.map(([value, text]) => (
+        <button
+          key={value}
+          onClick={() => onToggle(value)}
+          className={
+            "rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
+            (selected.includes(value)
+              ? "border-primary bg-primary text-primary-foreground"
+              : "hover:bg-accent")
+          }
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (label: string) => void }) {
+  const [v, setV] = useState("");
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        placeholder={placeholder}
+        className="h-8 max-w-sm text-sm"
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!v.trim()}
+        onClick={() => {
+          onAdd(v.trim());
+          setV("");
+        }}
+      >
+        <Plus className="size-3.5" />
+        追加
+      </Button>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Lora } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
-import { currentRole } from "@/lib/accounts/context";
+import { currentAccess } from "@/lib/accounts/context";
 import { AccessGate } from "@/components/access-gate";
 import { accessState } from "@/lib/auth/session";
 
@@ -51,7 +51,7 @@ export default async function RootLayout({
         actionHref={`${site}/pricing`}
       />
     ) : (
-      <AppShell role={await currentRole()}>{children}</AppShell>
+      <AppShell caps={(await currentAccess()).capabilities}>{children}</AppShell>
     );
 
   return (

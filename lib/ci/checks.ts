@@ -10,6 +10,8 @@ import { materializeStatuses } from "@/lib/datasets/materialize";
 import { runChecks as runDataChecks } from "@/lib/checks/engine";
 import { validateCheck } from "@/lib/checks/validate";
 import { isAccessError } from "@/lib/auth/session";
+import { listScopes } from "@/lib/accounts/access-store";
+import { dashboardLeaks, danglingScopeRefs, unassignedObjects } from "@/lib/accounts/scope";
 import type { CIIssue, CheckResult } from "@/lib/ci/types";
 // ここは **検証の合成点**。用途特化の機能の検証を足すならこの 1 箇所に足す
 // （基盤 → 用途特化 の向きの依存を許すのはここだけ）。
@@ -346,6 +348,56 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
           fix: h.hint ?? "内容を確認し、必要なら訂正してください（自動では直しません）",
         }))
       : undefined,
+  });
+
+  // アクセス権の取りこぼし。配った内容は画面に出るが、**配り忘れは出ない**
+  // ―― どの業務にも入っていない型は管理者以外の誰にも見えないので、ここで挙げる。
+  // 失敗にはしない（まだ配る途中のこともある）。自動では直さない。
+  const scopes = await listScopes();
+  const objIdx = indexObjects(reg.objects);
+  const accessIssues: CIIssue[] = [];
+  if (scopes.length) {
+    for (const t of unassignedObjects(scopes, reg.objects.map((o) => o.type)))
+      accessIssues.push({
+        message: `${objIdx[t]?.label ?? t}: どの業務にも入っていない`,
+        cause: "業務に入っていない型は、管理者以外の誰にも見えません",
+        fix: "アクセス管理でいずれかの業務に入れるか、見せない型なら意図どおりです",
+      });
+    for (const d of danglingScopeRefs(
+      scopes,
+      reg.objects.map((o) => o.type),
+      reg.dashboards.map((x) => x.id),
+    ))
+      accessIssues.push({
+        message: `業務「${scopes.find((s2) => s2.id === d.scope)?.label ?? d.scope}」が、もう無い${
+          d.kind === "object" ? "型" : "業務アプリ"
+        }「${d.ref}」を指している`,
+        cause: "配っているつもりの数と、実際に配られている数が食い違います",
+        fix: "アクセス管理でその参照を外してください",
+      });
+    for (const l of dashboardLeaks(
+      scopes,
+      new Map(reg.dashboards.map((x) => [x.id, [...new Set(x.tiles.map((t) => t.object))]])),
+    ))
+      accessIssues.push({
+        message: `業務「${scopes.find((s2) => s2.id === l.scope)?.label ?? l.scope}」の業務アプリが、${l.objects
+          .map((o) => objIdx[o]?.label ?? o)
+          .join("、")} の行をアプリ越しに出す`,
+        cause:
+          "業務アプリはアプリ単位で配るので、中のウィジェットが読む型は問いません（件数だけ見せるための作り）",
+        fix: "その型もこの業務に入れるか、表ウィジェットを集計ウィジェットに替えてください",
+      });
+  }
+  results.push({
+    name: "アクセス権の取りこぼし",
+    ok: true,
+    detail:
+      scopes.length === 0
+        ? "業務が未設定（単体インストールでは使いません）"
+        : accessIssues.length === 0
+          ? `${scopes.length}件の業務すべて問題なし`
+          : `${accessIssues.length}件が要確認`,
+    issues: accessIssues.length ? accessIssues : undefined,
   });
 
   const vIssues = await checkVisionSamples(reg);

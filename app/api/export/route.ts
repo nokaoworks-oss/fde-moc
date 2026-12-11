@@ -7,6 +7,8 @@ import { docToXlsx } from "@/lib/export/xlsx";
 import { contourPath } from "@/lib/ontology/schema";
 import type { ExportDoc } from "@/lib/export/types";
 import { withRoute } from "@/lib/api/with-validation";
+import { currentAccess, requireObject } from "@/lib/accounts/context";
+import { canOpenDashboard } from "@/lib/accounts/scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,8 +69,14 @@ async function getRoute(req: Request) {
 
   let doc: ExportDoc | null = null;
   if (q.get("dataset")) doc = await fromDataset(q.get("dataset")!);
-  else if (q.get("type")) doc = await fromObjectType(q.get("type")!);
-  else if (q.get("dashboard")) {
+  else if (q.get("type")) {
+    await requireObject(q.get("type")!);
+    doc = await fromObjectType(q.get("type")!);
+  } else if (q.get("dashboard")) {
+    // 画面で開けない業務アプリは、書き出しでも出せない
+    // ―― 片方だけ塞ぐと、塞いだつもりの穴になる
+    if (!canOpenDashboard(await currentAccess(), q.get("dashboard")!))
+      return NextResponse.json({ error: "この業務アプリを開く権限がありません" }, { status: 403 });
     const chosen: Record<string, string> = {};
     for (const [k, v] of q.entries()) if (k.startsWith("p_")) chosen[k.slice(2)] = v;
     doc = await fromDashboard(q.get("dashboard")!, chosen);

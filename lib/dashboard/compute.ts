@@ -11,6 +11,9 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { queryObjects } from "@/lib/ontology/store";
 import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
 import { groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
+import { currentAccess } from "@/lib/accounts/context";
+import { canOpenDashboard } from "@/lib/accounts/scope";
+import { NotEntitledError } from "@/lib/auth/session";
 import { kindLookup } from "@/lib/ontology/filter";
 
 /**
@@ -272,8 +275,22 @@ export async function computeDashboard(
 }> {
   const reg = await loadRegistry();
   const idx = indexObjects(reg.objects);
-  const apps = listApps(reg);
-  const dash = (id && reg.dashboards.find((d) => d.id === id)) || reg.dashboards[0];
+
+  /*
+   * 業務アプリは **アプリ単位で配る**。中のウィジェットが読む型までは問わない。
+   *
+   * そうしないと「健康調査の中身は見せないが、要確認者の件数だけ統括に見せる」が
+   * 書けない（件数を出すには型が読めている必要がある）。
+   * 代わりに **これは意図して開けた穴** なので、アクセス管理の画面と CI で
+   * 「この業務アプリは、この業務に入っていない型の行を表に出す」を挙げて見せる
+   * （`dashboardLeaks`）。黙って通すのではなく、見えるようにして人に判断させる。
+   */
+  const access = await currentAccess();
+  const visible = reg.dashboards.filter((d) => canOpenDashboard(access, d.id));
+  if (id && !canOpenDashboard(access, id))
+    throw new NotEntitledError("この業務アプリを開く権限がありません");
+  const apps = listApps({ ...reg, dashboards: visible });
+  const dash = (id && visible.find((d) => d.id === id)) || visible[0];
   if (!dash) return { id: "", title: "ダッシュボード", tiles: [], def: [], apps, params: [] };
   const params = await resolveParams(dash.params ?? [], chosen);
   const tiles = await Promise.all(dash.tiles.map((t) => computeTile(applyParams(t, params), idx)));

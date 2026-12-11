@@ -1,0 +1,198 @@
+import { getControlConnection } from "@/lib/ontology/store";
+import { isGrantable, type Grant, type Group, type Scope, type Subject } from "./scope";
+import type { Capability } from "./capabilities";
+
+/**
+ * 所属・業務・付与の置き場（DuckDB コントロール DB, server 専用）。
+ *
+ * **defs ではなく DB に置く。** defs は作業空間の人が画面から編集できるので、
+ * ここを defs に移すと入る側が自分の範囲を広げられる（規約の唯一の例外）。
+ * 名簿（`store.ts`）と同じ置き場・同じ理由。
+ *
+ * 書けるのは `admin:members` を持つ人だけ ―― 関門は API 側（`api-gate.ts`）にある。
+ * ここは出し入れだけを受け持つ。
+ */
+
+type Row = Record<string, unknown>;
+
+async function ensure() {
+  const c = await getControlConnection();
+  await c.run(
+    `create table if not exists access_groups (
+       id varchar primary key, label varchar
+     )`,
+  );
+  await c.run(
+    `create table if not exists access_member_groups (
+       user_id varchar, group_id varchar, primary key (user_id, group_id)
+     )`,
+  );
+  await c.run(
+    `create table if not exists access_scopes (
+       id varchar primary key, label varchar, objects varchar, dashboards varchar
+     )`,
+  );
+  await c.run(
+    `create table if not exists access_grants (
+       subject_kind varchar, subject_id varchar, capabilities varchar, scopes varchar,
+       primary key (subject_kind, subject_id)
+     )`,
+  );
+  return c;
+}
+
+/** JSON の列を文字列の配列に戻す。壊れていたら空（権限が増える側に倒さない）。 */
+function strings(v: unknown): string[] {
+  try {
+    const parsed: unknown = JSON.parse(String(v ?? "[]"));
+    return Array.isArray(parsed) ? parsed.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listGroups(): Promise<Group[]> {
+  const c = await ensure();
+  const r = await c.run("select * from access_groups order by label");
+  return ((await r.getRowObjects()) as Row[]).map((x) => ({
+    id: String(x.id),
+    label: String(x.label ?? ""),
+  }));
+}
+
+export async function putGroup(g: Group): Promise<void> {
+  const c = await ensure();
+  const p = await c.prepare(
+    `insert into access_groups values ($1,$2)
+       on conflict (id) do update set label = excluded.label`,
+  );
+  p.bindVarchar(1, g.id);
+  p.bindVarchar(2, g.label);
+  await p.run();
+}
+
+/** 所属を消すと、その所属への付与と、所属の割り当ても消える（参照だけ残さない）。 */
+export async function removeGroup(id: string): Promise<void> {
+  const c = await ensure();
+  for (const sql of [
+    "delete from access_groups where id = $1",
+    "delete from access_member_groups where group_id = $1",
+    "delete from access_grants where subject_kind = 'group' and subject_id = $1",
+  ]) {
+    const p = await c.prepare(sql);
+    p.bindVarchar(1, id);
+    await p.run();
+  }
+}
+
+export async function listScopes(): Promise<Scope[]> {
+  const c = await ensure();
+  const r = await c.run("select * from access_scopes order by label");
+  return ((await r.getRowObjects()) as Row[]).map((x) => ({
+    id: String(x.id),
+    label: String(x.label ?? ""),
+    objects: strings(x.objects),
+    dashboards: strings(x.dashboards),
+  }));
+}
+
+export async function putScope(s: Scope): Promise<void> {
+  const c = await ensure();
+  const p = await c.prepare(
+    `insert into access_scopes values ($1,$2,$3,$4)
+       on conflict (id) do update set label = excluded.label,
+         objects = excluded.objects, dashboards = excluded.dashboards`,
+  );
+  p.bindVarchar(1, s.id);
+  p.bindVarchar(2, s.label);
+  p.bindVarchar(3, JSON.stringify(s.objects));
+  p.bindVarchar(4, JSON.stringify(s.dashboards));
+  await p.run();
+}
+
+/**
+ * 業務を消す。付与に残った id は `effectiveAccess` が無視するので、
+ * 付与そのものは消さない（所属に配った画面の権限まで消えてしまう）。
+ */
+export async function removeScope(id: string): Promise<void> {
+  const c = await ensure();
+  const p = await c.prepare("delete from access_scopes where id = $1");
+  p.bindVarchar(1, id);
+  await p.run();
+}
+
+export async function listGrants(): Promise<Grant[]> {
+  const c = await ensure();
+  const r = await c.run("select * from access_grants");
+  return ((await r.getRowObjects()) as Row[]).map((x) => ({
+    subject: {
+      kind: x.subject_kind === "user" ? "user" : "group",
+      id: String(x.subject_id),
+    } as Subject,
+    // 保存時に弾いているが、読むときにも通さない。手で入れた行・古い行が
+    // 素通りすると、弾いているつもりの穴になる
+    capabilities: strings(x.capabilities).filter((c2): c2 is Capability =>
+      isGrantable(c2 as Capability),
+    ),
+    scopes: strings(x.scopes),
+  }));
+}
+
+export async function putGrant(g: Grant): Promise<void> {
+  const c = await ensure();
+  const p = await c.prepare(
+    `insert into access_grants values ($1,$2,$3,$4)
+       on conflict (subject_kind, subject_id) do update set
+         capabilities = excluded.capabilities, scopes = excluded.scopes`,
+  );
+  p.bindVarchar(1, g.subject.kind);
+  p.bindVarchar(2, g.subject.id);
+  p.bindVarchar(3, JSON.stringify(g.capabilities.filter(isGrantable)));
+  p.bindVarchar(4, JSON.stringify(g.scopes));
+  await p.run();
+}
+
+export async function removeGrant(subject: Subject): Promise<void> {
+  const c = await ensure();
+  const p = await c.prepare(
+    "delete from access_grants where subject_kind = $1 and subject_id = $2",
+  );
+  p.bindVarchar(1, subject.kind);
+  p.bindVarchar(2, subject.id);
+  await p.run();
+}
+
+/** その人が属する所属の id。 */
+export async function groupsOf(userId: string): Promise<string[]> {
+  const c = await ensure();
+  const p = await c.prepare("select group_id from access_member_groups where user_id = $1");
+  p.bindVarchar(1, userId);
+  const r = await p.run();
+  return ((await r.getRowObjects()) as Row[]).map((x) => String(x.group_id));
+}
+
+/** 全員ぶんの所属（アカウント管理の一覧で、1 人ずつ引かずに済むように）。 */
+export async function allMemberGroups(): Promise<Record<string, string[]>> {
+  const c = await ensure();
+  const r = await c.run("select * from access_member_groups");
+  const out: Record<string, string[]> = {};
+  for (const x of (await r.getRowObjects()) as Row[]) {
+    const u = String(x.user_id);
+    (out[u] ??= []).push(String(x.group_id));
+  }
+  return out;
+}
+
+/** その人の所属を、渡された一覧で置き換える。 */
+export async function setMemberGroups(userId: string, groupIds: string[]): Promise<void> {
+  const c = await ensure();
+  const del = await c.prepare("delete from access_member_groups where user_id = $1");
+  del.bindVarchar(1, userId);
+  await del.run();
+  for (const g of [...new Set(groupIds)]) {
+    const p = await c.prepare("insert into access_member_groups values ($1,$2)");
+    p.bindVarchar(1, userId);
+    p.bindVarchar(2, g);
+    await p.run();
+  }
+}
