@@ -1,6 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { dbDir, snapshotRoot } from "@/lib/storage/paths";
+import { dbDir, snapshotRoot, isDbOrWalFile } from "@/lib/storage/paths";
 import { exportAllDatabases, closeAllConnections } from "@/lib/ontology/store";
 
 /**
@@ -57,7 +57,7 @@ async function dbFiles(): Promise<string[]> {
   const dir = await dbDir();
   if (!(await exists(dir))) return [];
   const all = await fs.readdir(dir);
-  return all.filter((f) => f.endsWith(".duckdb") || f.endsWith(".duckdb.wal"));
+  return all.filter(isDbOrWalFile);
 }
 
 async function totalBytes(dir: string, files: string[]): Promise<number> {

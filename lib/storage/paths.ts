@@ -88,3 +88,36 @@ export const snapshotRootFor = (tenant: string) =>
 export async function snapshotRoot(): Promise<string> {
   return snapshotRootFor(await currentTenant());
 }
+
+/**
+ * テナントのデータ本体が、どのファイルで構成されるか。
+ *
+ * **置き場の構成を知るのはこのファイルだけ**にする。以前は DuckDB のファイル名と
+ * 拡張子の判定が `lib/ontology/store.ts` と `lib/storage/snapshot.ts` に分かれて
+ * 入っていて、片方だけ直すと **バックアップから漏れるファイルが出る**（WAL を
+ * 取りこぼすと、復元したデータが最後の書き込みだけ古い状態になる）。
+ *
+ * 製品版では持ち主が DuckDB のファイルでなくなる（Aurora ＋ S3）。
+ * そのとき書き換えるのはここで、呼び出し側は構成を知らないので触らずに済む。
+ */
+
+/** 作業空間そのものの台帳（ブランチ一覧・データセットの目録）。 */
+export const CONTROL_DB = "control.duckdb";
+
+/** ブランチごとの業務データ。 */
+export function branchDbFile(branch: string): string {
+  return `data-${encodeURIComponent(branch)}.duckdb`;
+}
+
+/** 台帳かどうか。 */
+export const isControlDb = (name: string) => name === CONTROL_DB;
+
+/** データ本体のファイルか（WAL を除く）。 */
+export const isDbFile = (name: string) => name.endsWith(".duckdb");
+
+/**
+ * 退避・復元で持ち運ぶべきファイルか。**WAL を含める。**
+ * 本体だけ写すと、未反映の書き込みが落ちる。
+ */
+export const isDbOrWalFile = (name: string) =>
+  name.endsWith(".duckdb") || name.endsWith(".duckdb.wal");

@@ -1,5 +1,3 @@
-import { promises as fs } from "fs";
-import path from "path";
 import {
   objectDef,
   pipelineDef,
@@ -11,11 +9,13 @@ import {
   triggerDef,
   connectionDef,
   contourDef,
+  viewDef,
+  scheduleDef,
+  healthCheckDef,
   documentDef,
   lineageViewDef,
   editLockDef,
   printSettingsDef,
-  requirementMappingDef,
   checkDef,
   type ObjectDef,
   type PipelineDef,
@@ -23,6 +23,9 @@ import {
   type TriggerDef,
   type ConnectionDef,
   type ContourDef,
+  type ViewDef,
+  type ScheduleDef,
+  type HealthCheckDef,
   type LineageViewDef,
   type DashboardDef,
   type OntologyRegistry,
@@ -30,7 +33,13 @@ import {
   type EditLockDef,
 } from "@/lib/ontology/schema";
 import type { OntologyDiff } from "@/lib/ai/types";
-import { defsDir, commitDefs } from "@/lib/branches/git";
+import {
+  readAllJson,
+  readJson,
+  listFiles,
+  writeJsonFiles,
+  removeJsonFile,
+} from "@/lib/defs/store";
 
 /**
  * defs/ ディレクトリ（Git で版管理する「唯一の真実」）を読み込み、
@@ -43,94 +52,30 @@ import { defsDir, commitDefs } from "@/lib/branches/git";
  */
 
 async function readJsonDir(sub: string): Promise<unknown[]> {
-  const dir = path.join(await defsDir(), sub);
-  let files: string[];
-  try {
-    files = await fs.readdir(dir);
-  } catch {
-    return [];
-  }
-  const jsons = files.filter((f) => f.endsWith(".json")).sort();
-  return Promise.all(
-    jsons.map(async (f) =>
-      JSON.parse(await fs.readFile(path.join(dir, f), "utf8")),
-    ),
-  );
+  return readAllJson(sub);
 }
 
-/** 定義ファイルを1つ書いてコミットする（全ての書込経路はここを通す）。 */
-/**
- * 置き場（defs/<sub>/<file>）を決める。**定義に触る読み書きは全てここを通す。**
- *
- * file には定義の id や型名がそのまま入る（`${id}.json`）ので、**要求の本文から
- * 来た文字列**である。作業空間の分離は物理パスだけで行っているため、ここを
- * 抜けられると分離が無くなる ―― 実際 `id` に `../../../<他の作業空間>/defs/connections/x`
- * を入れて、他社の defs に「全行を外へ送る接続」を置けた。
- *
- * 確かめるのは「区切り文字を含まない .json である」ことと、解決後のパスが
- * defs/<sub>/ の下にあることの二重。**文字種は縛らない** ―― id にはデータセット名が
- * そのまま入る経路があり（締めの `lock_<データセット名>`）、日本語の名前が通らなくなる。
- * 外に出られないことは下の 2 行が保証するので、縛りは要らない。
- * `lib/repository/tree.ts` の `readDefFile` と同じ作法。
- */
-async function defPath(sub: string, file: string): Promise<{ dir: string; abs: string }> {
-  const root = await defsDir();
-  const dir = path.resolve(root, sub);
-  const abs = path.resolve(dir, file);
-  const sane = (s: string) => s.length > 0 && !/[\\/]/.test(s);
-  const ok =
-    sane(sub) &&
-    sane(file) &&
-    file.endsWith(".json") &&
-    file !== ".json" &&
-    dir.startsWith(root + path.sep) &&
-    abs.startsWith(dir + path.sep);
-  if (!ok) throw new Error(`定義の名前に使えない文字があります: ${file}`);
-  return { dir, abs };
-}
-
+/** 定義ファイルを1つ書いてコミットする（置き場と Git は lib/defs/store.ts が持つ）。 */
 async function writeDef(
   sub: string,
   file: string,
   data: unknown,
   message: string,
 ): Promise<void> {
-  const { dir, abs } = await defPath(sub, file);
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(abs, JSON.stringify(data, null, 2) + "\n", "utf8");
-  await commitDefs(message);
+  await writeJsonFiles([{ sub, file, data }], message);
 }
 
-/**
- * 複数の定義ファイルを書いて **1 回だけ**コミットする。
- * 1 度の取込で 10 個の型を作ると 10 個のコミットになり、履歴から
- * 「この取込で何が入ったか」が読めなくなるため。
- */
+/** 複数の定義ファイルを書いて 1 回だけコミットする。 */
 async function writeDefs(
   files: { sub: string; file: string; data: unknown }[],
   message: string,
 ): Promise<void> {
-  for (const f of files) {
-    const { dir, abs } = await defPath(f.sub, f.file);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(
-      abs,
-      JSON.stringify(f.data, null, 2) + "\n",
-      "utf8",
-    );
-  }
-  await commitDefs(message);
+  await writeJsonFiles(files, message);
 }
 
 /** 定義ファイルを1つ消してコミットする（無ければ何もしない）。 */
 async function removeDef(sub: string, file: string, message: string): Promise<void> {
-  const { abs } = await defPath(sub, file);
-  try {
-    await fs.unlink(abs);
-  } catch {
-    return; // 無ければコミットもしない
-  }
-  await commitDefs(message);
+  await removeJsonFile(sub, file, message);
 }
 
 /**
@@ -205,11 +150,6 @@ export async function loadRegistry(): Promise<OntologyRegistry> {
     printSettings: printSettingsDef.parse(
       settings.find((x) => (x as { id?: string }).id === "print") ?? { id: "print" },
     ),
-    requirementMapping: requirementMappingDef.parse(
-      settings.find((x) => (x as { id?: string }).id === "requirement-mapping") ?? {
-        id: "requirement-mapping",
-      },
-    ),
     checks: checks.map((c) => checkDef.parse(c)),
   };
 }
@@ -234,8 +174,7 @@ export async function deletePipelineDef(id: string): Promise<void> {
 /** 業務アプリ（ダッシュボード）定義を1つ読む。無ければ空の器を返す。 */
 export async function readDashboard(id: string): Promise<DashboardDef> {
   try {
-    const file = path.join(await defsDir(), "dashboards", `${id}.json`);
-    return dashboardDef.parse(JSON.parse(await fs.readFile(file, "utf8")));
+    return dashboardDef.parse(await readJson("dashboards", `${id}.json`));
   } catch {
     return dashboardDef.parse({ id, title: id, tiles: [] });
   }
@@ -356,8 +295,7 @@ export async function deleteDashboard(id: string): Promise<void> {
 }
 
 export async function readObjectDef(type: string): Promise<ObjectDef> {
-  const { abs } = await defPath("objects", `${type}.json`);
-  return objectDef.parse(JSON.parse(await fs.readFile(abs, "utf8")));
+  return objectDef.parse(await readJson("objects", `${type}.json`));
 }
 
 async function writeObjectDef(def: ObjectDef, message: string): Promise<void> {
@@ -372,9 +310,7 @@ async function writeObjectDef(def: ObjectDef, message: string): Promise<void> {
  */
 export async function createObjectDef(def: unknown): Promise<ObjectDef> {
   const validated = objectDef.parse(def);
-  const dir = path.join(await defsDir(), "objects");
-  await fs.mkdir(dir, { recursive: true });
-  const files = await fs.readdir(dir).catch(() => [] as string[]);
+  const files = await listFiles("objects");
   if (files.includes(`${validated.type}.json`)) {
     throw new Error(`object type "${validated.type}" already exists`);
   }
@@ -429,7 +365,7 @@ export async function writeTriggerDef(def: unknown): Promise<TriggerDef> {
   return validated;
 }
 
-/** ノーコードのコネクション保存: データコネクション定義を defs/connections に書く。 */
+/** ノーコードのコネクション保存: 外部データ接続定義を defs/connections に書く。 */
 export async function writeConnectionDef(def: unknown): Promise<ConnectionDef> {
   const validated = connectionDef.parse(def);
   await writeDef(
@@ -446,16 +382,52 @@ export async function deleteConnectionDef(id: string): Promise<void> {
   await removeDef("connections", `${id}.json`, `コネクション ${id} を削除`);
 }
 
-/** コンター（分析パス）を defs/contours に保存する。 */
+/** 分析ボード（分析パス）を defs/contours に保存する。 */
 export async function writeContourDef(def: unknown): Promise<ContourDef> {
   const validated = contourDef.parse(def);
-  await writeDef("contours", `${validated.id}.json`, validated, `コンター ${validated.id} を保存`);
+  await writeDef("contours", `${validated.id}.json`, validated, `分析ボード ${validated.id} を保存`);
   return validated;
 }
 
-/** コンター定義を削除。 */
+/** 分析ボード定義を削除。 */
 export async function deleteContourDef(id: string): Promise<void> {
-  await removeDef("contours", `${id}.json`, `コンター ${id} を削除`);
+  await removeDef("contours", `${id}.json`, `分析ボード ${id} を削除`);
+}
+
+/** 健全性チェックを defs/health に保存する。 */
+export async function writeHealthCheckDef(def: unknown): Promise<HealthCheckDef> {
+  const validated = healthCheckDef.parse(def);
+  await writeDef("health", `${validated.id}.json`, validated, `健全性チェック ${validated.id} を保存`);
+  return validated;
+}
+
+/** 健全性チェック定義を削除。 */
+export async function deleteHealthCheckDef(id: string): Promise<void> {
+  await removeDef("health", `${id}.json`, `健全性チェック ${id} を削除`);
+}
+
+/** スケジュールを defs/schedules に保存する。 */
+export async function writeScheduleDef(def: unknown): Promise<ScheduleDef> {
+  const validated = scheduleDef.parse(def);
+  await writeDef("schedules", `${validated.id}.json`, validated, `スケジュール ${validated.id} を保存`);
+  return validated;
+}
+
+/** スケジュール定義を削除。 */
+export async function deleteScheduleDef(id: string): Promise<void> {
+  await removeDef("schedules", `${id}.json`, `スケジュール ${id} を削除`);
+}
+
+/** ビューを defs/views に保存する。 */
+export async function writeViewDef(def: unknown): Promise<ViewDef> {
+  const validated = viewDef.parse(def);
+  await writeDef("views", `${validated.id}.json`, validated, `ビュー ${validated.id} を保存`);
+  return validated;
+}
+
+/** ビュー定義を削除。 */
+export async function deleteViewDef(id: string): Promise<void> {
+  await removeDef("views", `${id}.json`, `ビュー ${id} を削除`);
 }
 
 /** リネージビュー定義を保存。 */

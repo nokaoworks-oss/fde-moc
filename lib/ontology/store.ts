@@ -3,7 +3,13 @@ import path from "path";
 import { AsyncLocalStorage } from "async_hooks";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { currentBranch, DEFAULT_BRANCH } from "@/lib/branches/context";
-import { dbDir } from "@/lib/storage/paths";
+import {
+  dbDir,
+  CONTROL_DB,
+  branchDbFile,
+  isControlDb,
+  isDbFile,
+} from "@/lib/storage/paths";
 
 /**
  * Ontology ストア（DuckDB, server 専用）。
@@ -29,11 +35,11 @@ export type StoredLink = {
 };
 
 /** 全ブランチ共通（branches/proposals/builds/issues）。作業空間ごとに独立。 */
-const controlDbPath = async () => path.join(await dbDir(), "control.duckdb");
+const controlDbPath = async () => path.join(await dbDir(), CONTROL_DB);
 
 /** ブランチのデータDB（objects/links/datasets/ds_<id>）。作業空間ごとに独立。 */
 async function dataDbPath(branch: string): Promise<string> {
-  return path.join(await dbDir(), `data-${encodeURIComponent(branch)}.duckdb`);
+  return path.join(await dbDir(), branchDbFile(branch));
 }
 
 const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -227,11 +233,11 @@ export async function dropBranchData(branch: string): Promise<void> {
 export async function exportAllDatabases(destDir: string): Promise<string[]> {
   await fs.mkdir(destDir, { recursive: true });
   const dir = await dbDir();
-  const files = (await fs.readdir(dir).catch(() => [])).filter((f) => f.endsWith(".duckdb"));
+  const files = (await fs.readdir(dir).catch(() => [])).filter(isDbFile);
   for (const f of files) {
     const h = await cached(
       path.join(dir, f),
-      f === "control.duckdb" ? undefined : initData,
+      isControlDb(f) ? undefined : initData,
     );
     await copyDatabase(h.conn, path.join(destDir, f));
   }

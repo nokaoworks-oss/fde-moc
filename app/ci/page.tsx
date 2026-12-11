@@ -1,5 +1,5 @@
-import { CiView } from "@/components/ci-view";
+import { CiCdView } from "@/components/cicd-view";
 
 export default function CiPage() {
-  return <CiView />;
+  return <CiCdView />;
 }

@@ -89,7 +89,7 @@ let seq = 0;
 const newId = () => `w${Date.now().toString(36)}${seq++}`;
 
 export function WorkshopView() {
-  const [title, setTitle] = useState("ワークショップ");
+  const [title, setTitle] = useState("ダッシュボード");
   const [appId, setAppId] = useState("");
   const [apps, setApps] = useState<{ id: string; title: string; group?: string }[]>([]);
   const [objects, setObjects] = useState<ObjType[]>([]);
@@ -119,7 +119,7 @@ export function WorkshopView() {
     setParams(ps);
     setParamValues(Object.fromEntries(ps.map((p) => [p.name, p.value])));
     setAppId((dash.id as string) ?? "");
-    setTitle((dash.title as string) || "ワークショップ");
+    setTitle((dash.title as string) || "ダッシュボード");
     setSelected(null);
     const tiles = (dash.tiles as Record<string, unknown>[]) ?? [];
     // 編集するのは定義そのもの（def）。tiles はパラメータ適用後の計算結果で、

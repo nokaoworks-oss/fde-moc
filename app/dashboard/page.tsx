@@ -2,9 +2,10 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { WorkshopView } from "@/components/workshop-view";
 import { WorkshopPicker } from "@/components/workshop-picker";
+import { IssueButton } from "@/components/issue-button";
 
 /**
- * ワークショップ。
+ * ダッシュボード。
  *
  * `?id=` が無いときは **どのアプリを開くかを選ぶ一覧**、あるときはそのアプリ。
  * 最初から 1 本を開いてしまうと、アプリが増えたときに
@@ -22,7 +23,10 @@ export default async function WorkshopPage({
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">ワークショップ</h1>
+        <div className="flex items-start justify-between gap-2">
+          <h1 className="text-xl font-semibold tracking-tight">ダッシュボード</h1>
+          <IssueButton target="ダッシュボード" />
+        </div>
         <p className="text-sm text-muted-foreground mt-1">
           {id
             ? "オントロジーのデータをウィジェットで組み合わせ、業務アプリ/ダッシュボードをノーコードで構築します。"

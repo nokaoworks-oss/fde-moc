@@ -13,7 +13,7 @@ import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
 import { groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
 
 /**
- * ワークショップのウィジェットを実データで計算する（server専用）。
+ * ダッシュボードのウィジェットを実データで計算する（server専用）。
  * ダッシュボード表示・ライブプレビュー双方で共用（定義駆動＝ハードコードなし）。
  *
  * 絞り込み → 集計 → 並び替え の順に、どのウィジェット種別でも同じ規則で適用する。
@@ -271,7 +271,7 @@ export async function computeDashboard(
   const idx = indexObjects(reg.objects);
   const apps = listApps(reg);
   const dash = (id && reg.dashboards.find((d) => d.id === id)) || reg.dashboards[0];
-  if (!dash) return { id: "", title: "ワークショップ", tiles: [], def: [], apps, params: [] };
+  if (!dash) return { id: "", title: "ダッシュボード", tiles: [], def: [], apps, params: [] };
   const params = await resolveParams(dash.params ?? [], chosen);
   const tiles = await Promise.all(dash.tiles.map((t) => computeTile(applyParams(t, params), idx)));
   return { id: dash.id, title: dash.title, tiles, def: dash.tiles, apps, params };

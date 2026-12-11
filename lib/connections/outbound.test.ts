@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { fetchExternal } from "@/lib/connections/outbound";
 import { redactRegistry } from "@/lib/connections/redact";
 import type { OntologyRegistry } from "@/lib/ontology/schema";
+import { headersOf } from "./test-helpers";
 
 /**
  * 外向きの関門。宛先が内部なら繋がないこと、転送先も確かめ直すことを押さえる。
@@ -90,8 +91,8 @@ describe("redactRegistry", () => {
       ],
     } as unknown as OntologyRegistry;
     const out = redactRegistry(reg);
-    expect(out.connections[0].source.headers).toEqual([{ key: "Authorization", value: "" }]);
-    expect(out.connections[0].outbound?.headers).toEqual([{ key: "X-Key", value: "" }]);
+    expect(headersOf(out.connections[0].source)).toEqual([{ key: "Authorization", value: "" }]);
+    expect(headersOf(out.connections[0].outbound)).toEqual([{ key: "X-Key", value: "" }]);
     expect(JSON.stringify(out)).not.toContain("secret");
   });
 });

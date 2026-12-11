@@ -1,0 +1,87 @@
+import type { Capability } from "./capabilities";
+
+/**
+ * API の経路と、それに要る権限。
+ *
+ * **ルートごとに書かない。** 70 本あるので、1 本ずつ付けると必ず付け忘れが出る。
+ * 付け忘れは「権限が無い人に通ってしまう」側に倒れるので、気づけない。
+ * ラッパー（`lib/api/with-validation.ts`）の 1 か所で引くようにしてある ――
+ * 未ログインの判定（`denyIfNotAllowed`）がそこに置かれているのと同じ理由。
+ *
+ * **表に無い経路は通さない。** 新しい経路を足して書き忘れたとき、
+ * 「一般ユーザーが使えない」として現れる。うるさいが直せる。
+ * 既定を通す側にすると、書き忘れが静かな穴になる。
+ *
+ * `service/*` はここを通らない（合言葉で入る別サービス用。人のログインを持たない）。
+ */
+
+/** 読み取りと書き込みで要る権限が違うことがある（例: ダッシュボードは誰でも見るが、直すのは管理者）。 */
+type Entry = {
+  prefix: string;
+  read: Capability | "any";
+  write: Capability | "any";
+};
+
+function e(prefix: string, read: Capability | "any", write?: Capability | "any"): Entry {
+  return { prefix, read, write: write ?? read };
+}
+
+const TABLE: Entry[] = [
+  // 自分の役割を知る経路は誰でも通す（書き込みはルートの中で別途確かめている）
+  e("/api/accounts", "any", "any"),
+  e("/api/status", "any"),
+
+  // 完成したデータを読む・使う
+  e("/api/registry", "ontology:read"),
+  e("/api/objects", "ontology:read", "ontology:edit"),
+  e("/api/object", "ontology:read", "ontology:edit"),
+  e("/api/dashboard", "ontology:read", "ontology:edit"),
+  e("/api/export", "ontology:read"),
+  e("/api/search", "ontology:read"),
+  e("/api/actions/run", "ontology:read"),
+  e("/api/flows/run", "ontology:read"),
+  e("/api/triggers/fire", "ontology:read"),
+  e("/api/defs/print", "ontology:read", "ontology:edit"),
+
+  e("/api/analysis", "analysis"),
+  e("/api/issues", "issues"),
+
+  // raw と加工（業務で使う人には見せない）
+  e("/api/datasets", "data:raw"),
+  e("/api/ingest", "data:raw"),
+  e("/api/connections", "data:raw"),
+  e("/api/pipelines", "data:raw"),
+  e("/api/lineage", "data:raw"),
+  e("/api/ai", "data:raw"),
+  e("/api/checks", "data:raw"),
+  e("/api/materializations", "data:raw"),
+  e("/api/history", "data:raw"),
+
+  // 型・属性・関係の定義を変える
+  e("/api/defs", "ontology:edit"),
+
+  // 版と運用
+  e("/api/backups", "ops"),
+  e("/api/branches", "ops"),
+  e("/api/builds", "ops"),
+  e("/api/ci", "ops"),
+  e("/api/repository", "ops"),
+  e("/api/schedules", "ops"),
+  e("/api/health", "ops"),
+];
+
+// 長い前置きから当てる。`/api/defs/print` が `/api/defs` に飲まれないようにする
+const SORTED = [...TABLE].sort((a, b) => b.prefix.length - a.prefix.length);
+
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * この経路に要る権限。表に無ければ null（＝通さない）。
+ *
+ * 純関数にしてあるのは、対応表の取りこぼしを試験で見つけられるようにするため。
+ */
+export function capabilityFor(pathname: string, method: string): Capability | "any" | null {
+  const hit = SORTED.find((x) => pathname === x.prefix || pathname.startsWith(`${x.prefix}/`));
+  if (!hit) return null;
+  return READ_METHODS.has(method.toUpperCase()) ? hit.read : hit.write;
+}

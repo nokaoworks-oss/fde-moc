@@ -3,6 +3,7 @@ import {
   getDataset,
   getDatasetMeta,
   deleteDataset,
+  dropView,
   replaceImportedRows,
   upsertRows,
   setFolder,
@@ -17,7 +18,7 @@ import {
   describeMismatch,
 } from "@/lib/ingest/columns";
 import { recomputeDataset } from "@/lib/datasets/transform";
-import { deletePipelineDef, loadRegistry } from "@/lib/defs/loader";
+import { deletePipelineDef, deleteViewDef, loadRegistry } from "@/lib/defs/loader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -138,6 +139,17 @@ async function deleteRoute(
 ) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
+
+  // ビューは表ではないので、`deleteDataset`（drop table）では落ちない。
+  // 台帳の行だけ消えて、DuckDB の VIEW と定義が残る＝一覧から消えたのに実体は生きている。
+  // **台帳を消す前に**落とすこと ―― `dropView` は台帳から引き当てるので、
+  // 順序が逆だと引けず、VIEW だけ取り残される。
+  if (meta?.viewId) {
+    const dropped = await dropView(meta.viewId);
+    if (dropped) await deleteViewDef(meta.viewId);
+    return NextResponse.json({ ok: dropped }, { status: dropped ? 200 : 404 });
+  }
+
   let ok: boolean;
   try {
     ok = await deleteDataset(id); // 締めた期を含むデータセットは消せない

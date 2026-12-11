@@ -1,200 +1,238 @@
 import Link from "next/link";
-import { Upload, Boxes, LayoutDashboard, ShieldCheck, ArrowRight, Check } from "lucide-react";
-import { listDatasets } from "@/lib/datasets/store";
-import { loadRegistry } from "@/lib/defs/loader";
-import { countByType } from "@/lib/ontology/store";
-import { isAccessError } from "@/lib/auth/session";
+import {
+  Database,
+  Plug,
+  Table2,
+  Workflow,
+  Network,
+  Compass,
+  BarChart3,
+  Share2,
+  Cloud,
+  Route,
+  UserCog,
+  KeyRound,
+  GitFork,
+  CheckCircle2,
+  CircleDot,
+  FolderTree,
+  Archive,
+  type LucideIcon,
+} from "lucide-react";
+import { LinkPending } from "@/components/link-pending";
+import { currentTenant } from "@/lib/tenants/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 入口。
+ * 入口。**全体像の図だけ**を置く。説明文は置かない ――
+ * 図で分かるものに文章を添えると、図のほうが読まれなくなる。
  *
- * ここは長いあいだ空白だった。左に 13 個の項目が並んでいるだけで、初めて開いた人が
- * 「どれから触ればいいのか」を知る手がかりが無かった ―― 作れる道具があっても、
- * 入口が無ければ誰も辿り着けない。
+ * 向きは左→右（エディタ/グラフ系の規約どおり）。
+ * 中央のオントロジーだけ色で持ち上げるのは、**そこが参照権限の境界だから**。
  *
- * 案内は **いまの中身から作る**。決め打ちのチュートリアルにすると、実際の状態と
- * ずれていく（できていないものを「完了」と表示するのが一番たちが悪い）。
+ * まだ画面が無い項目はリンクにしない。リンクに見えて何も起きないと、
+ * 「壊れている」と「まだ無い」の区別がつかなくなる。
  */
 
-type Step = {
-  n: string;
+type Card = { icon: LucideIcon; label: string; note: string; href?: string };
+
+type Stage = {
   title: string;
+  en: string;
   lead: string;
-  detail: string;
-  href: string;
-  linkLabel: string;
-  icon: typeof Upload;
-  done: boolean;
-  status: string;
+  cards: Card[];
+  keystone?: boolean;
 };
 
-export default async function Home() {
-  // まっさらな環境（DB も定義も無い）でも案内を出したいので失敗は空に倒す。
-  // ただし「入る資格が無い」は空に倒さない ―― 空にすると「まだ何もありません」と
-  // 表示され、見せてもらえないことと何も無いことの区別がつかなくなる。
-  const orEmpty = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
-    p.catch((e) => {
-      if (isAccessError(e)) throw e;
-      return fallback;
-    });
+const STAGES: Stage[] = [
+  {
+    title: "集める",
+    en: "COLLECT",
+    lead: "データの取り込み",
+    cards: [
+      { icon: Database, label: "データ取り込み", note: "CSV・Excel・PDF", href: "/sources" },
+      { icon: Plug, label: "外部データ接続", note: "外部API・ファイル連携", href: "/connections" },
+    ],
+  },
+  {
+    title: "整える",
+    en: "PREPARE",
+    lead: "加工・パイプライン",
+    cards: [
+      { icon: Table2, label: "データセット", note: "表の管理", href: "/datasets" },
+      { icon: Workflow, label: "パイプライン", note: "ノーコード加工", href: "/pipelines" },
+    ],
+  },
+  {
+    title: "オントロジー",
+    en: "ONTOLOGY",
+    lead: "データの構造化・関係定義",
+    keystone: true,
+    cards: [
+      { icon: Network, label: "オントロジー", note: "型・属性・関係の定義", href: "/ontology" },
+    ],
+  },
+  {
+    title: "使う",
+    en: "USE",
+    lead: "分析・ダッシュボード",
+    cards: [
+      { icon: Compass, label: "分析ボード", note: "探索・深掘り", href: "/analysis" },
+      { icon: BarChart3, label: "ダッシュボード", note: "業務アプリ・帳票", href: "/dashboard" },
+    ],
+  },
+  {
+    title: "提供する",
+    en: "DELIVER",
+    lead: "データの共有・外部提供",
+    cards: [
+      { icon: Share2, label: "ファイル書き出し", note: "CSV・Excel・Markdown", href: "/deliver" },
+      { icon: Cloud, label: "API・外部提供", note: "接続で送る（API・フォルダ）", href: "/deliver" },
+    ],
+  },
+];
 
-  const [datasets, reg, counts] = await Promise.all([
-    orEmpty(listDatasets(), []),
-    orEmpty(loadRegistry(), null),
-    orEmpty(countByType(), {} as Record<string, number>),
-  ]);
+const FOUNDATION: Card[] = [
+  { icon: UserCog, label: "アカウント管理", note: "ユーザー・役割", href: "/accounts" },
+  { icon: KeyRound, label: "アクセス管理", note: "権限・アクセス制御", href: "/access" },
+  { icon: GitFork, label: "ブランチ管理", note: "本番と分離", href: "/branching" },
+  { icon: CheckCircle2, label: "CI / CD", note: "テスト・ビルド・自動検証", href: "/ci" },
+  { icon: CircleDot, label: "issue管理", note: "課題管理", href: "/issues" },
+  { icon: FolderTree, label: "リポジトリ", note: "定義管理", href: "/repository" },
+  { icon: Archive, label: "バックアップ", note: "復元・保存", href: "/backups" },
+];
 
-  const sources = datasets.filter((d) => d.pipelineId === undefined);
-  const objectCount = Object.values(counts).reduce((a, n) => a + n, 0);
-  const types = reg?.objects.length ?? 0;
-  const apps = reg?.dashboards.length ?? 0;
-  const checks = reg?.checks.length ?? 0;
-
-  const steps: Step[] = [
-    {
-      n: "1",
-      title: "データを取り込む",
-      lead: "CSV・Excel・画像/PDF・API から、まず「持っている表」を置く。",
-      detail:
-        "取り込んだ表はそのまま残り、加工は別のデータセットとして作られる。元データを壊さないので、間違えてもやり直せる。",
-      href: "/sources",
-      linkLabel: "データ取り込みへ",
-      icon: Upload,
-      done: sources.length > 0,
-      status: sources.length > 0 ? `取込元 ${sources.length}件 / 派生 ${datasets.length - sources.length}件` : "まだありません",
-    },
-    {
-      n: "2",
-      title: "意味をつける（オントロジー）",
-      lead: "表の行を「勘定科目」「受注」のような“もの”にして、互いにつなぐ。",
-      detail:
-        "ここで型と属性を決めると、画面・帳票・検証はすべてその定義から作られる。属性を足しても表の作り直しは要らない。",
-      href: "/ontology",
-      linkLabel: "オントロジーへ",
-      icon: Boxes,
-      done: types > 0,
-      status: types > 0 ? `${types}種類 / ${objectCount.toLocaleString()}件` : "まだありません",
-    },
-    {
-      n: "3",
-      title: "業務アプリを作る",
-      lead: "一覧・集計・グラフ・伝票入力をウィジェットとして並べる。",
-      detail:
-        "コードは書かない。並べた結果は定義として保存され、元データが変われば自動で追随する。",
-      href: "/dashboard",
-      linkLabel: "ワークショップへ",
-      icon: LayoutDashboard,
-      done: apps > 0,
-      status: apps > 0 ? `${apps}個のアプリ` : "まだありません",
-    },
-    {
-      n: "4",
-      title: "疑う仕組みを持つ",
-      lead: "「入っている値が妥当か」を条件として宣言しておく。",
-      detail:
-        "見つけても自動では直さない。挙げるだけにして、直すかどうかの判断は人に残す ―― システムが辻褄を合わせにいくと、誰もその結果を検証しなくなる。",
-      href: "/ci",
-      linkLabel: "検証（CI/CD）へ",
-      icon: ShieldCheck,
-      done: checks > 0,
-      status: checks > 0 ? `${checks}本のルール` : "まだありません",
-    },
-  ];
-
-  const next = steps.find((s) => !s.done);
-
+function FeatureCard({ card, keystone }: { card: Card; keystone?: boolean }) {
+  const Icon = card.icon;
+  const inner = keystone ? (
+    // 柱は 1 枚しかないので、列の高さいっぱいに見せる
+    <>
+      <Icon className="size-7 text-primary" />
+      <span className="min-w-0 text-center">
+        <span className="block break-keep [overflow-wrap:anywhere] text-xs font-bold leading-snug @2xl:text-sm">
+          {card.label}
+        </span>
+        <span className="block text-[11px] leading-snug text-muted-foreground">{card.note}</span>
+      </span>
+    </>
+  ) : (
+    <>
+      <Icon className="hidden size-4 shrink-0 text-primary/70 @2xl:block" />
+      <span className="min-w-0">
+        {/* 切り詰めず折り返す。狭いときに見出しが「外部データ…」になると何の画面か分からない */}
+        <span className="block break-keep [overflow-wrap:anywhere] text-xs font-semibold leading-snug">
+          {card.label}
+        </span>
+        <span className="block truncate text-[10px] leading-snug text-muted-foreground">
+          {card.note}
+        </span>
+      </span>
+    </>
+  );
+  const base = keystone
+    ? "flex h-full min-h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-card px-1.5 py-3 @2xl:px-2.5"
+    : "flex items-center gap-1.5 rounded-md border bg-card px-2 py-1.5";
+  // 画面がまだ無いものはリンクにしない
+  if (!card.href) {
+    return <div className={`${base} opacity-70`}>{inner}</div>;
+  }
   return (
-    <div className="max-w-4xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">はじめに</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          表を取り込み、意味をつけ、業務アプリにするまでをコードなしで行う仕組みです。
-          下の順に進めます。表示している件数はいまの中身そのものです。
+    <Link href={card.href} className={`${base} transition-colors hover:border-primary/50 hover:bg-accent`}>
+      {inner}
+      <LinkPending className="ml-auto" />
+    </Link>
+  );
+}
+
+/** 工程の見出し。右向きの矢羽根にして、流れの向きを形で示す。 */
+function StageHeader({ stage }: { stage: Stage }) {
+  return (
+    <div
+      className={`stage-chevron relative rounded-md px-2.5 py-2 @2xl:rounded-none @2xl:pr-6 ${
+        stage.keystone ? "bg-primary/15 text-foreground" : "bg-muted"
+      }`}
+    >
+      <div className="@2xl:pl-1.5">
+        <div className="flex flex-wrap items-baseline gap-1.5">
+          {/* 日本語は途中で折れると読めない（「オントロジ／ー」）ので、語の途中で折らない */}
+          <span
+            className={`break-keep [overflow-wrap:anywhere] text-sm font-bold ${stage.keystone ? "text-primary" : ""}`}
+          >
+            {stage.title}
+          </span>
+          {/* 英字は飾り。狭いときは落として、見出しと説明に幅を回す */}
+          <span className="hidden text-[10px] font-medium tracking-wider text-muted-foreground @2xl:inline">
+            ({stage.en})
+          </span>
+        </div>
+        <p className="break-keep [overflow-wrap:anywhere] text-[11px] leading-snug text-muted-foreground">
+          {stage.lead}
         </p>
       </div>
+    </div>
+  );
+}
 
-      {next && (
-        <div className="rounded-lg border bg-accent/40 px-4 py-3 text-sm">
-          <span className="text-muted-foreground">次にやること: </span>
-          <Link href={next.href} className="font-medium underline underline-offset-2">
-            {next.n}. {next.title}
-          </Link>
-        </div>
-      )}
+export default async function Home() {
+  // 入れない人をここで落とす（表示する中身が無くても、関門は外さない）。
+  await currentTenant();
 
-      <ol className="space-y-3">
-        {steps.map((s) => (
-          <li key={s.n}>
+  return (
+    <div className="mx-auto max-w-[1400px] space-y-3 py-1">
+      {/* 本線: 5 工程 */}
+      <div className="grid gap-x-1.5 gap-y-3 @lg:grid-cols-5">
+        {STAGES.map((stage) => (
+          <section
+            key={stage.en}
+            className={`flex flex-col gap-2 rounded-lg ${
+              stage.keystone ? "border-2 border-primary/40 bg-primary/5 p-1 @2xl:p-2" : "p-0.5"
+            }`}
+          >
+            <StageHeader stage={stage} />
             <div
-              className={
-                "rounded-lg border px-4 py-3.5 " +
-                (s.done ? "" : "border-primary/40 bg-primary/[0.03]")
-              }
+              className={`flex flex-1 flex-col gap-1.5 px-1 pb-1 ${
+                stage.keystone ? "" : "justify-end"
+              }`}
             >
-              <div className="flex items-start gap-3">
-                <div
-                  className={
-                    "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium " +
-                    (s.done
-                      ? "bg-primary/10 text-primary"
-                      : "border border-primary/40 text-primary")
-                  }
-                >
-                  {s.done ? <Check className="size-4" /> : s.n}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                    <span className="font-medium">{s.title}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{s.status}</span>
-                  </div>
-                  <p className="text-sm text-muted-foreground mt-1">{s.lead}</p>
-                  <p className="text-xs text-muted-foreground mt-1">{s.detail}</p>
-                  <Link
-                    href={s.href}
-                    className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:opacity-70"
-                  >
-                    {s.linkLabel}
-                    <ArrowRight className="size-3.5" />
-                  </Link>
-                </div>
-                <s.icon className="size-4 shrink-0 text-muted-foreground" />
-              </div>
+              {stage.cards.map((c) => (
+                <FeatureCard key={c.label} card={c} keystone={stage.keystone} />
+              ))}
             </div>
-          </li>
+          </section>
         ))}
-      </ol>
-
-      <div className="rounded-lg border px-4 py-3.5 space-y-2">
-        <div className="text-sm font-medium">知っておくと迷いにくいこと</div>
-        <ul className="text-xs text-muted-foreground space-y-1.5">
-          <li>
-            <span className="text-foreground">作ったものは全部「定義」として残ります。</span>{" "}
-            画面で作った型・アプリ・検証ルールはファイルになり、
-            <Link href="/repository" className="underline underline-offset-2">
-              リポジトリ
-            </Link>
-            で差分を確認できます。誰が何を変えたかを追えます。
-          </li>
-          <li>
-            <span className="text-foreground">試すときはブランチを切ります。</span>{" "}
-            <Link href="/branching" className="underline underline-offset-2">
-              ブランチ管理
-            </Link>
-            で作業空間を分ければ、定義もデータも本番に影響しません。
-          </li>
-          <li>
-            <span className="text-foreground">おかしい値は消さずに挙げます。</span>{" "}
-            検証に引っかかった値は自動で直さず「要確認」として出ます。直すかどうかは人が決めます。
-          </li>
-          <li>
-            <span className="text-foreground">変更は履歴に残ります。</span>{" "}
-            行の追加・訂正・削除は、いつ誰が何をどう変えたかが記録されます。
-          </li>
-        </ul>
       </div>
+
+      {/* 全工程にかかる追跡 */}
+      <Link
+        href="/lineage"
+        className="flex items-center justify-center gap-2.5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5 transition-colors hover:bg-primary/10"
+      >
+        <Route className="size-4 text-primary" />
+        <span className="text-sm font-bold">データ来歴</span>
+        <span className="text-[10px] font-medium tracking-wider text-muted-foreground">
+          (DATA LINEAGE)
+        </span>
+        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+          どこから来た値か、全工程で辿る
+        </span>
+      </Link>
+
+      {/* 土台 */}
+      <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
+        <div className="flex flex-wrap items-baseline gap-1.5">
+          <span className="text-sm font-bold">支える</span>
+          <span className="text-[10px] font-medium tracking-wider text-muted-foreground">
+            (FOUNDATION)
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-4 @3xl:grid-cols-7">
+          {FOUNDATION.map((c) => (
+            <FeatureCard key={c.label} card={c} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

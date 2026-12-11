@@ -160,89 +160,15 @@ export const transformSpec = z.discriminatedUnion("op", [
 export type TransformSpec = z.infer<typeof transformSpec>;
 
 /**
- * ノードグラフ・パイプライン。加工ノードをつないで出力を作る（Foundry Pipeline Builder 風）。
- * ノードは入力(source)を持たず、接続(edges)が入力の配線を担う。汎用エンジン
- * （lib/datasets/pipeline-graph.ts）が各ノードを SQL サブクエリとして合成する。
- */
-export const graphNodeOp = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("source"), dataset: z.string().min(1) }),
-  z.object({
-    op: z.literal("select"),
-    columns: z
-      .array(z.object({ source: z.string().min(1), name: z.string().min(1) }))
-      .min(1),
-    where: z
-      .array(
-        z.object({
-          column: z.string().min(1),
-          op: compareOp.default("eq"),
-          value: z.string().default(""),
-          valueColumn: z.string().optional(),
-        }),
-      )
-      .default([]),
-    match: matchMode,
-  }),
-  z.object({
-    op: z.literal("cast"),
-    casts: z
-      .array(z.object({ column: z.string().min(1), type: attributeType }))
-      .min(1),
-  }),
-  z.object({
-    op: z.literal("aggregate"),
-    groupBy: z.array(z.string().min(1)).default([]),
-    aggregations: z
-      .array(
-        z.object({
-          fn: z.enum(["count", "sum", "avg", "min", "max"]),
-          column: z.string().optional(),
-          name: z.string().min(1),
-        }),
-      )
-      .min(1),
-  }),
-  z.object({
-    op: z.literal("join"),
-    kind: z.enum(["inner", "left"]).default("inner"),
-    on: z
-      .array(z.object({ left: z.string().min(1), right: z.string().min(1) }))
-      .min(1),
-  }),
-  z.object({ op: z.literal("union") }),
-]);
-export type GraphNodeOp = z.infer<typeof graphNodeOp>;
-
-export const graphNode = z.object({
-  id: z.string().min(1),
-  op: graphNodeOp,
-  x: z.number().default(0),
-  y: z.number().default(0),
-});
-export const graphEdge = z.object({
-  from: z.string().min(1),
-  to: z.string().min(1),
-  handle: z.enum(["left", "right"]).optional(), // join の左/右入力の区別
-});
-export const pipelineGraph = z.object({
-  nodes: z.array(graphNode),
-  edges: z.array(graphEdge),
-  outputNode: z.string().min(1), // 出力データセットになるノード
-});
-export type PipelineGraph = z.infer<typeof pipelineGraph>;
-
-/**
  * パイプライン定義（Gitの唯一の真実）。データの流れを宣言する。
  * - transform: データセット→データセット（単発の変換。出力先データセットIDを持つ）
- * - graph:     ノードグラフでの多段加工（出力先データセットIDを持つ）
+ * - graph:     ノードグラフでの多段加工（出力先データセットIDを持つ）。
+ *   直列しかない加工も「1 本道のグラフ」として同じ形で持つ ―― かつて線形専用の
+ *   kind=steps を別に持っていたが、同じ加工の分岐がエンジンに二重にでき、
+ *   グラフ側に足したステップが線形側で使えない（逆も同じ）状態になった。
  * - objectify: データセット→オントロジー（列→属性/ID/リンクをマッピングして
  *   オブジェクト型＋インスタンスを生成。パイプライン由来属性は再計算で洗い替え、
  *   アプリ/手入力の属性は保持＝origin分離）
- */
-/**
- * 加工ステップ（線形パイプライン用）。起点データセットに絞込/型変換/集計/結合を順に適用する。
- * ノード型グラフの代わりに「1データセット＋ステップ列」で加工を表現する（Contour のボード風）。
- * 汎用エンジン（lib/datasets/transform.ts の composeSteps）が sql-ops を線形合成する。
  */
 export const textFn = z.enum(["trim", "upper", "lower", "left", "right", "substring", "replace", "length", "concat"]);
 export type TextFn = z.infer<typeof textFn>;
@@ -320,7 +246,18 @@ export const formula: z.ZodType<FormulaDef> = z.lazy(() =>
   ]),
 );
 
-export const transformStep = z.discriminatedUnion("op", [
+/**
+ * 加工ステップ。1 つの入力を受けて 1 つの出力を返す操作の全部。
+ *
+ * **線形のステップ列（kind=steps）とノードグラフ（kind=graph）が同じものを使う。**
+ * かつてグラフ側は select/cast/aggregate を自前に宣言していて、同じ加工の分岐が
+ * composeSteps と composeGraph に二重にあった。片方にステップを足すともう片方では
+ * 書けない、という穴が静かに開くので 1 つに畳んである。
+ *
+ * ここに入るのは 1 入力のものだけ。2 入力の結合・ユニオンは下で別に宣言する ――
+ * グラフでは相手を接続(edges)が供給するので、入力の数が構造の違いになる。
+ */
+const unaryStepOptions = [
   z.object({
     op: z.literal("filter"),
     // 演算子は絞り込み・検証と共通（lib/ontology/filter.ts が唯一の定義）。
@@ -354,16 +291,6 @@ export const transformStep = z.discriminatedUnion("op", [
         }),
       )
       .min(1),
-  }),
-  z.object({
-    op: z.literal("join"),
-    dataset: z.string().min(1),
-    kind: z.enum(["inner", "left"]).default("left"),
-    on: z.array(z.object({ left: z.string().min(1), right: z.string().min(1) })).min(1),
-  }),
-  z.object({
-    op: z.literal("union"),
-    dataset: z.string().min(1),
   }),
   z.object({
     op: z.literal("select"),
@@ -415,8 +342,69 @@ export const transformStep = z.discriminatedUnion("op", [
     column: z.string().min(1),
     output: z.string().min(1),
   }),
+] as const;
+export const unaryStep = z.discriminatedUnion("op", unaryStepOptions);
+export type UnaryStep = z.infer<typeof unaryStep>;
+
+/**
+ * 結合の指定（相手のデータセットは入れない）。
+ * 線形のステップは相手を定義に書き、グラフは接続が相手を供給する ――
+ * 相手の与え方だけが違うので、条件の形はここ 1 つにしておく。
+ */
+const joinCfg = {
+  kind: z.enum(["inner", "left"]).default("left"),
+  on: z.array(z.object({ left: z.string().min(1), right: z.string().min(1) })).min(1),
+};
+
+/** 2 入力のステップ（線形のステップ列用）。相手のデータセットIDを定義に書く。 */
+const binaryStepOptions = [
+  z.object({ op: z.literal("join"), dataset: z.string().min(1), ...joinCfg }),
+  z.object({ op: z.literal("union"), dataset: z.string().min(1) }),
+] as const;
+
+/**
+ * 線形のステップ列で使えるステップ（1 入力＋2 入力）。
+ * 既存の defs（kind=steps）はこの形で保存されている。
+ */
+export const transformStep = z.discriminatedUnion("op", [
+  ...unaryStepOptions,
+  ...binaryStepOptions,
 ]);
 export type TransformStep = z.infer<typeof transformStep>;
+
+/**
+ * ノードグラフ・パイプライン（Foundry Pipeline Builder 風）。
+ *
+ * ノードの操作は 4 種類しかない: 起点・1 入力のステップ・結合・ユニオン。
+ * 加工の種類はステップ側（unaryStep）が持つので、ノードの種類は増えない。
+ * ノードは入力を自分で持たず、接続(edges)が入力の配線を担う。
+ * 汎用エンジン（lib/datasets/pipeline-graph.ts）が各ノードを SQL サブクエリとして合成する。
+ */
+export const graphNodeOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("source"), dataset: z.string().min(1) }),
+  z.object({ op: z.literal("step"), step: unaryStep }),
+  z.object({ op: z.literal("join"), ...joinCfg }),
+  z.object({ op: z.literal("union") }),
+]);
+export type GraphNodeOp = z.infer<typeof graphNodeOp>;
+
+export const graphNode = z.object({
+  id: z.string().min(1),
+  op: graphNodeOp,
+  x: z.number().default(0),
+  y: z.number().default(0),
+});
+export const graphEdge = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  handle: z.enum(["left", "right"]).optional(), // join の左/右入力の区別
+});
+export const pipelineGraph = z.object({
+  nodes: z.array(graphNode),
+  edges: z.array(graphEdge),
+  outputNode: z.string().min(1), // 出力データセットになるノード
+});
+export type PipelineGraph = z.infer<typeof pipelineGraph>;
 
 /**
  * パイプラインの出力先。
@@ -474,29 +462,21 @@ export const pipelineDef = z.discriminatedUnion("kind", [
      */
     replace: z.boolean().default(false),
   }),
-  z.object({
-    kind: z.literal("steps"),
-    id: z.string().min(1),
-    label: z.string().min(1),
-    source: z.string().min(1), // 起点データセットID
-    steps: z.array(transformStep).default([]), // 線形の加工ステップ
-    output: pipelineOutput,
-  }),
 ]);
 export type PipelineDef = z.infer<typeof pipelineDef>;
 
 /**
- * ワークショップ（業務アプリ/ダッシュボード）のウィジェット定義。
+ * 画面づくり（業務アプリ/ダッシュボード）のウィジェット定義。
  * オントロジー型にバインドし、集計カード/表/グラフとして描画する。
  * stat=件数カード / table=オブジェクト表 / bar・pie=属性別件数グラフ。
  */
-/** グラフの種類。分析（コンター）と業務アプリのウィジェットで共通の語彙にする。 */
+/** グラフの種類。分析（分析ボード）と業務アプリのウィジェットで共通の語彙にする。 */
 const CHART_KINDS = [
   "bar", "column", "line", "area", "pie", "donut",
   "scatter", "treemap", "funnel", "stacked",
 ] as const;
 
-/** 分析（コンター）のグラフ種別。数値カードは kpi と呼ぶ。 */
+/** 分析（分析ボード）のグラフ種別。数値カードは kpi と呼ぶ。 */
 export const chartViz = z.enum([...CHART_KINDS, "kpi"]);
 export type ChartViz = z.infer<typeof chartViz>;
 
@@ -640,7 +620,7 @@ export const dashboardDef = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   /**
-   * 束ね（どのワークショップのものか）。空なら「その他」。
+   * 束ね（どのダッシュボードのものか）。空なら「その他」。
    *
    * 1 つの業務は 1 画面では終わらない（会計なら仕訳入力・仕訳帳・試算表…）。
    * 束ねが無いと、増えるほど一覧がただ長くなって「どれを開けばよいか」が分からなくなる。
@@ -775,19 +755,44 @@ export const documentDef = z.object({
 export type DocumentDef = z.infer<typeof documentDef>;
 
 /**
- * データコネクション（外部システム連携）の宣言。他システムの API を叩いて取得した行を
+ * 外部データ接続（外部システム連携）の宣言。他システムの API を叩いて取得した行を
  * 取込先データセットへ同期する設定を、宣言的に持つ（Foundry の Data Connection / Sync 相当）。
  * コネクタ種別は判別ユニオン＝**拡張ポイント**（今回は rest を実装。将来 webhook/DB 等を追加）。
  * 汎用同期エンジン（lib/connections/engine.ts）が解釈し、特定システム名をコードに直書きしない。
  */
+/**
+ * 接続の HTTP ヘッダ 1 件。認証ヘッダはここを通る。
+ *
+ * **秘匿値を `value` に書かない。** 接続定義（`defs/connections/*.json`）は
+ * Git 管理下にあるので、API キーを書くと **履歴に残り、消しても残る**。
+ * 代わりに `valueFrom` に環境変数の名前を書き、値は `.env.local` 等に置く
+ * （この基盤の合言葉 `FDEMOC_SERVICE_TOKEN` と同じ扱い）。
+ *
+ * 両方は書けない ―― どちらが効くか決まらないものを許すと、
+ * 「設定したのに古い値が送られている」が静かに起きる。
+ */
+export const connectorHeader = z
+  .object({
+    key: z.string().min(1),
+    /** 直接の値（秘匿でないものだけ。例: `Accept`）。 */
+    value: z.string().default(""),
+    /** 値を読み出す環境変数名。秘匿値はこちらを使う。 */
+    valueFrom: z.string().min(1).optional(),
+  })
+  .refine((h) => !(h.valueFrom && h.value), {
+    message: "値と環境変数名は同時に指定できません",
+    path: ["value"],
+  });
+export type ConnectorHeader = z.infer<typeof connectorHeader>;
+
 export const connectorConfig = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("rest"),
     url: z.string().url(),
     method: z.enum(["GET", "POST"]).default("GET"),
     headers: z
-      .array(z.object({ key: z.string().min(1), value: z.string() }))
-      .default([]), // 認証ヘッダ等（デモ用。本番は秘匿値を外部化すること）
+      .array(connectorHeader)
+      .default([]), // 認証ヘッダ等。秘匿値は valueFrom（環境変数名）で外部化する
     // レスポンスJSON中で行配列がある場所（"" = ルートが配列 / "records" = data.records のドット区切り）
     rowsPath: z.string().default(""),
     /**
@@ -800,6 +805,16 @@ export const connectorConfig = z.discriminatedUnion("kind", [
      */
     fields: z.array(z.string().min(1)).default([]),
   }),
+  /**
+   * ファイル連携（受信）。外のスクリプトが置いたファイルを拾う。
+   *
+   * `dir` は **交換用の場所からの相対位置だけ**（`lib/exchange/path.ts` が確かめる）。
+   * 任意のパスを書けると、定義を編集できる人がサーバ上の何でも読めてしまう。
+   */
+  z.object({
+    kind: z.literal("file"),
+    dir: z.string().min(1),
+  }),
 ]);
 export type ConnectorConfig = z.infer<typeof connectorConfig>;
 
@@ -808,12 +823,30 @@ export type ConnectorConfig = z.infer<typeof connectorConfig>;
  * JSON で外部システムへ POST する。契機は「手動送信ボタン／スケジュール（schedule 流用）／
  * dataset.updated 連動（onDatasetUpdate）」。設定が無ければ受信のみの片方向。
  */
-export const connectorOutbound = z.object({
+const restOutbound = z.object({
+  kind: z.literal("rest"),
   url: z.string().url(),
   method: z.enum(["POST", "PUT"]).default("POST"),
-  headers: z.array(z.object({ key: z.string().min(1), value: z.string() })).default([]),
+  headers: z.array(connectorHeader).default([]),
   onDatasetUpdate: z.boolean().default(false), // データセット更新時に自動送信
 });
+
+/** ファイル連携（送信）。外のスクリプトが読める場所へ書き出す。 */
+const fileOutbound = z.object({
+  kind: z.literal("file"),
+  dir: z.string().min(1),
+  format: z.enum(["csv", "xlsx"]).default("csv"),
+  onDatasetUpdate: z.boolean().default(false),
+});
+
+/**
+ * 送信設定。`kind` が無い既存の定義は REST とみなす ――
+ * 種別を足したせいで、動いている連携が読めなくなるのは避ける。
+ */
+export const connectorOutbound = z.preprocess(
+  (v) => (v && typeof v === "object" && !("kind" in v) ? { ...v, kind: "rest" } : v),
+  z.discriminatedUnion("kind", [restOutbound, fileOutbound]),
+);
 export type ConnectorOutbound = z.infer<typeof connectorOutbound>;
 
 export const connectionDef = z.object({
@@ -829,8 +862,89 @@ export const connectionDef = z.object({
 export type ConnectionDef = z.infer<typeof connectionDef>;
 
 /**
- * コンター（分析パス）の宣言。特定データセットを起点にステップを線形に連ねて探索的に分析する。
- * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、グラフ化（chart）のみコンター固有。
+ * 健全性チェックの宣言（Foundry の Health checks）。
+ *
+ * `defs/checks`（中身の妥当性）とは **見ているものが違う** ―― こちらは
+ * 「最後のビルドは成功したか」「時間がかかりすぎていないか」「古くなっていないか」。
+ *
+ * **見つけても自動では直さない。** 挙げるだけで、作り直すかは人が決める。
+ */
+export const healthRule = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("lastBuild") }),
+  z.object({ kind: z.literal("buildDuration"), maxMs: z.number().int().positive() }),
+  z.object({ kind: z.literal("freshness"), maxAgeHours: z.number().positive() }),
+  z.object({ kind: z.literal("upToDate") }),
+]);
+export type HealthRuleDef = z.infer<typeof healthRule>;
+
+export const healthCheckDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  /** 見張る対象のデータセット id。 */
+  target: z.string().min(1),
+  rules: z.array(healthRule).min(1),
+});
+export type HealthCheckDef = z.infer<typeof healthCheckDef>;
+
+/**
+ * スケジュールの宣言。対象データセットを定期的に作り直す。
+ *
+ * **実行履歴は defs に持たない。** defs は Git で管理する設定で、履歴は実行のたびに
+ * 増える実績。混ぜると、設定を直すたびに履歴の差分が出て、何を変えたのか読めなくなる。
+ * 履歴は `lib/schedules/store.ts`（DuckDB）に置く。
+ *
+ * **「何時に動くか」はここに宣言するだけで、時計は持たない。** 手元で動かす前提の
+ * 基盤なので、常駐の時計を持つと「アプリを閉じている間は動かない」を説明し続ける
+ * ことになる。画面の「今すぐ実行」で評価する（連携の schedule と同じ扱い）。
+ */
+export const scheduleDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  /** 作り直す対象のデータセット id。上流が変わっていなければ何もしない。 */
+  target: z.string().min(1),
+  every: z.enum(["hourly", "daily", "weekly"]).default("daily"),
+  /** 止めている間に起きたことは引き継がない（再開時にまとめて流さない）。 */
+  paused: z.boolean().default(false),
+});
+export type ScheduleDef = z.infer<typeof scheduleDef>;
+
+/**
+ * ビューの宣言。**行を持たないデータセット**で、読み取るたびに元データセットの
+ * 和集合として合成される。コピーしないので、元が変われば次に読んだ瞬間に反映される。
+ *
+ * パイプラインの **入力には使えるが、出力には使えない**（`lib/datasets/store.ts` が拒否する）。
+ * 出力にすると、指し示す先と書き込む先が同じになり、何を指しているのかが決まらなくなる。
+ *
+ * 主キーを決めると重複排除する。どの行を残すかは `resolveBy` の値が大きいほう
+ * ―― 更新日時の列を入れておけば「最新を残す」になる。**根拠を宣言せずに
+ * 重複排除だけ有効にしない**（どれが残るか決まらないまま件数だけ減る）。
+ */
+export const viewDef = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  /** 元データセットの id。1 件以上。列名と型の組み合わせが揃っている必要がある。 */
+  sources: z.array(z.string().min(1)).min(1),
+  /** 主キー列。空なら重複排除しない（ただの和集合）。 */
+  primaryKey: z.array(z.string().min(1)).default([]),
+  /** 主キーが重複したとき、どの行を残すかの根拠。値が大きい行を残す。 */
+  resolveBy: z.array(z.string().min(1)).default([]),
+  /** 真なら行を除外する論理削除の列。重複排除で残った行の値だけを見る。 */
+  deleteColumn: z.string().min(1).optional(),
+}).refine((v) => !v.deleteColumn || v.primaryKey.length > 0, {
+  // 主キーが無いと「どの行が残ったか」が決まらず、削除列を見るべき行も決まらない。
+  // 黙って無視すると、消したはずの行が出続ける。受け取らずに弾く。
+  message: "削除列を使うには主キーが必要です",
+  path: ["deleteColumn"],
+}).refine((v) => v.primaryKey.length === 0 || v.resolveBy.length > 0, {
+  // 根拠なしに重複排除だけ効かせると、どれが残るか決まらないまま件数だけ減る。
+  message: "重複排除には、どの行を残すかの根拠（resolveBy）が必要です",
+  path: ["resolveBy"],
+});
+export type ViewDef = z.infer<typeof viewDef>;
+
+/**
+ * 分析ボード（分析パス）の宣言。特定データセットを起点にステップを線形に連ねて探索的に分析する。
+ * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、グラフ化（chart）のみ分析ボード固有。
  * 汎用エンジン（lib/contour/engine.ts）が sql-ops を線形合成する。
  */
 export const contourChartStep = z.object({
@@ -849,11 +963,30 @@ export type ContourChartStep = z.infer<typeof contourChartStep>;
 export const contourStep = z.union([transformStep, contourChartStep]);
 export type ContourStep = z.infer<typeof contourStep>;
 
+/**
+ * 分析の「パス」（Foundry Contour のパス）。起点にボードを上から順に積んだ 1 本道。
+ *
+ * **分岐はパスを分けて行う。** 1 本のパスは直線のままで、別のパスの末尾を
+ * 自分の起点にできる。パイプラインのように線をつながないのは、分析が
+ * 「試した順に積んでいく」作業だから ―― 積んだ順が消えると、なぜその絞り込みを
+ * したのかが後から辿れない。パイプラインは完成した流れを描くので向きが逆になる。
+ */
+export const contourPath = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  /** 起点。データセットか、同じ分析の別パスの末尾。 */
+  from: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("dataset"), dataset: z.string().min(1) }),
+    z.object({ kind: z.literal("path"), path: z.string().min(1) }),
+  ]),
+  steps: z.array(contourStep).default([]),
+});
+export type ContourPathDef = z.infer<typeof contourPath>;
+
 export const contourDef = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  source: z.string().min(1), // 起点データセットID
-  steps: z.array(contourStep).default([]),
+  paths: z.array(contourPath).min(1),
 });
 export type ContourDef = z.infer<typeof contourDef>;
 
@@ -897,39 +1030,6 @@ export const printSettingsDef = z.object({
 });
 export type PrintSettingsDef = z.infer<typeof printSettingsDef>;
 
-/**
- * 要件マップ（外部のマインドマップ）を型・属性に読み替える規約。
- *
- * ヒアリングの描き方は現場ごとに違う ―― ある会社は第1階層に「もの」を置き、別の会社は
- * そこに業務領域を置いて第2階層が「もの」になる。これをコードの分岐で吸収し始めると
- * 顧客が増えるたびに if が増えるので、**読み替え規約そのものを定義にする**。
- *
- * 型の推定語（「金額」→ number など）もここに置く。業務の語彙をコードに直書きしない
- * という原則の対象そのもので、日本語以外の現場では丸ごと差し替わる。
- *
- * 推定はあくまで下書き。確定は人が画面で行う（勝手に決めない）。
- */
-export const requirementMappingDef = z.object({
-  id: z.literal("requirement-mapping"),
-  /** 何階層目のノードを「オブジェクト型」と読むか（ルート=0）。 */
-  objectDepth: z.number().int().min(1).default(1),
-  /** 何階層目のノードを「属性」と読むか。objectDepth より深いこと。 */
-  attributeDepth: z.number().int().min(1).default(2),
-  /** どの推定にも当たらなかった属性の型。 */
-  defaultAttributeType: attributeType.default("string"),
-  /** 表示名にこの語が含まれていたらこの型、という下書き規則（上から順に最初の一致）。 */
-  typeHints: z
-    .array(
-      z.object({
-        type: attributeType,
-        contains: z.array(z.string().min(1)).min(1),
-      }),
-    )
-    .default([]),
-  /** 未チェックのチェックボックスを「まだ聞けていないこと」として issue 候補にする。 */
-  issueFromUnchecked: z.boolean().default(true),
-});
-export type RequirementMappingDef = z.infer<typeof requirementMappingDef>;
 
 /**
  * データの妥当性検証ルール。
@@ -967,7 +1067,6 @@ export type OntologyRegistry = {
   lineageViews: LineageViewDef[];
   editLocks: EditLockDef[];
   printSettings: PrintSettingsDef;
-  requirementMapping: RequirementMappingDef;
   checks: CheckDef[];
 };
 

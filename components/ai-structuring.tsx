@@ -217,7 +217,7 @@ export function AiStructuring() {
                   </Link>
                   ・
                   <Link href="/lineage" className="text-primary">
-                    データリネージ
+                    データ来歴
                   </Link>
                   に自動で追従しました。スキーマ駆動なので画面コードの修正は不要です。
                 </p>

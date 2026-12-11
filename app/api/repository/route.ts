@@ -78,7 +78,7 @@ async function getRoute() {
       id: `contour:${c.id}`,
       name: c.label,
       category: "contour",
-      href: "/contour",
+      href: "/analysis",
     });
   }
 

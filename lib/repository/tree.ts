@@ -74,7 +74,7 @@ async function editHrefFor(kind: DefKind, absFile: string, fileName: string): Pr
     case "connection":
       return "/connections";
     case "contour":
-      return "/contour";
+      return "/analysis";
     case "action":
     case "flow":
     case "document": {

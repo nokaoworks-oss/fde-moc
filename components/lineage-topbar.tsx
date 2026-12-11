@@ -9,7 +9,7 @@ import { useCurrentBranch } from "@/lib/use-branch";
 type Status = { branch: string; ok: boolean; passed: number; failed: number };
 
 /**
- * データリネージのトップパネル: パンくず（どのリネージを見ているか）・
+ * データ来歴のトップパネル: パンくず（どのリネージを見ているか）・
  * Gitブランチ（defs＝Gitの真実の現在地）・ビルド/検証の合否（/ci への入口）。
  */
 export function LineageTopbar() {
@@ -31,7 +31,7 @@ export function LineageTopbar() {
           Datasource
         </Link>
         <ChevronRight className="size-3.5 text-muted-foreground" />
-        <span className="font-medium">データリネージ_{branch}</span>
+        <span className="font-medium">データ来歴_{branch}</span>
       </nav>
 
       <div className="ml-auto flex items-center gap-2">

@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
 import { DuplicateKeyError, EditLockedError, StaleWriteError } from "@/lib/datasets/store";
 import { NotAuthenticatedError, NotEntitledError, isAuthConfigured, requireSession } from "@/lib/auth/session";
+import { capabilityFor } from "@/lib/accounts/api-gate";
+import { currentRole } from "@/lib/accounts/context";
+import { can } from "@/lib/accounts/capabilities";
 
 /**
  * 書き込みが業務ルールで止まったときの応答。
@@ -73,6 +76,30 @@ async function denyIfNotAllowed(): Promise<NextResponse | null> {
   }
 }
 
+
+/**
+ * その人の役割でこの経路に入れるかを確かめる。
+ *
+ * ログイン済みかどうか（`denyIfNotAllowed`）の **次**に置く。順序が逆だと、
+ * 未ログインの相手に「権限が足りない」と返してしまい、ログインすれば足りるのか
+ * 足りないのかが分からない。
+ *
+ * 対応表（`lib/accounts/api-gate.ts`）に無い経路は通さない。足し忘れは
+ * 「一般ユーザーが使えない」として現れる ―― 通す側に倒すと静かな穴になる。
+ */
+async function denyIfNotPermitted(req: Request): Promise<NextResponse | null> {
+  // 単体インストールには役割が無い（この端末の持ち主が全部できる）
+  if (!isAuthConfigured()) return null;
+  const cap = capabilityFor(new URL(req.url).pathname, req.method);
+  if (cap === "any") return null;
+  const role = await currentRole();
+  if (cap && can(role, cap)) return null;
+  return NextResponse.json(
+    { error: "この操作には管理者の権限が必要です", plan: true },
+    { status: 403 },
+  );
+}
+
 /**
  * 別のサイトに置かれた仕掛けから、その人の cookie 付きで叩かれていないかを確かめる（CSRF）。
  *
@@ -101,6 +128,8 @@ export function withValidation<T>(
   return async (req: Request) => {
     const denied = await denyIfNotAllowed();
     if (denied) return denied;
+    const forbidden = await denyIfNotPermitted(req);
+    if (forbidden) return forbidden;
     const cross = denyIfCrossSite(req);
     if (cross) return cross;
     // JSON だと名乗らせる。別サイトのフォームから出せるのは text/plain などに限られるので、
@@ -151,6 +180,8 @@ export function withRoute<A extends unknown[]>(
     // 入力を取らない経路でも DELETE は状態を変える（バックアップ削除・定義削除）。
     // Request が渡ってくる形なら同じ関門を通す。
     if (args[0] instanceof Request) {
+      const forbidden = await denyIfNotPermitted(args[0]);
+      if (forbidden) return forbidden;
       const cross = denyIfCrossSite(args[0]);
       if (cross) return cross;
     }

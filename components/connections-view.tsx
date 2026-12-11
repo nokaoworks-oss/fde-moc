@@ -12,11 +12,13 @@ import {
   Send,
   ArrowLeftRight,
   Pencil,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { StyledSelect } from "@/components/ui/styled-select";
 
 /**
  * 画面が受け取る接続設定。
@@ -29,20 +31,27 @@ export type ConnectionRow = {
   id: string;
   label: string;
   source: {
+    kind: "rest" | "file";
+    dir: string;
     url: string;
     method: string;
     rowsPath: string;
     fields: string[];
     headerKeys: string[];
+    literalKeys: string[];
   };
   dataset: string;
   schedule: string;
   transaction: string;
   outbound: {
+    kind: "rest" | "file";
+    dir: string;
+    format: "csv" | "xlsx";
     url: string;
     method: string;
     onDatasetUpdate: boolean;
     headerKeys: string[];
+    literalKeys: string[];
   } | null;
 };
 
@@ -55,7 +64,7 @@ const SCHEDULE_LABELS: Record<string, string> = {
 type PreviewData = { columns: { name: string; type: string }[]; rows: Record<string, unknown>[] };
 
 /**
- * データコネクション（外部システム連携）の設定画面。
+ * 外部データ接続（外部システム連携）の設定画面。
  * 既存コネクションの一覧＋実行/削除と、ノーコードの接続追加フォーム（受信データのプレビュー付き）。
  */
 export function ConnectionsView({
@@ -123,7 +132,7 @@ export function ConnectionsView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">データコネクション</h1>
+        <h1 className="text-xl font-semibold tracking-tight">外部データ接続</h1>
         <p className="text-sm text-muted-foreground mt-1">
           外部システムの API と連携し、受信データを取込先データセットへ同期します。
         </p>
@@ -186,6 +195,17 @@ export function ConnectionsView({
                     {c.source.rowsPath && `／行の場所: ${c.source.rowsPath}`}
                     {c.source.headerKeys.length > 0 &&
                       `／ヘッダー: ${c.source.headerKeys.join("、")}（値は非表示）`}
+                    {[...c.source.literalKeys, ...(c.outbound?.literalKeys ?? [])].length > 0 && (
+                      <span className="mt-1 flex items-start gap-1 text-destructive">
+                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                        <span>
+                          {[...c.source.literalKeys, ...(c.outbound?.literalKeys ?? [])].join("、")}
+                          {" の値が定義に直接書かれています。"}
+                          定義は Git に残るので、環境変数名（valueFrom）に移し、
+                          使われた値は発行元で作り直してください。
+                        </span>
+                      </span>
+                    )}
                     {c.outbound && (
                       <>
                         <br />
@@ -237,11 +257,17 @@ function AddConnection({
   // 取る項目は「、」「,」「空白」どれで区切ってもよい（人が書くので揃わない）
   const [fieldsText, setFieldsText] = useState((initial?.source.fields ?? []).join("、"));
   const [headerKey, setHeaderKey] = useState("");
-  const [headerVal, setHeaderVal] = useState("");
+  const [headerEnv, setHeaderEnv] = useState("");
   const [dataset, setDataset] = useState(initial?.dataset ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "manual");
   const [transaction, setTransaction] = useState(initial?.transaction ?? "snapshot");
+  // 受信の種別（API か、ファイル連携か）
+  const [srcKind, setSrcKind] = useState<"rest" | "file">(initial?.source.kind ?? "rest");
+  const [srcDir, setSrcDir] = useState(initial?.source.dir ?? "");
   // 送信設定（outbound・双方向）
+  const [outKind, setOutKind] = useState<"rest" | "file">(initial?.outbound?.kind ?? "rest");
+  const [outDir, setOutDir] = useState(initial?.outbound?.dir ?? "");
+  const [outFormat, setOutFormat] = useState(initial?.outbound?.format ?? "csv");
   const [outEnabled, setOutEnabled] = useState(initial?.outbound != null);
   const [outUrl, setOutUrl] = useState(initial?.outbound?.url ?? "");
   const [outMethod, setOutMethod] = useState(initial?.outbound?.method ?? "POST");
@@ -254,23 +280,42 @@ function AddConnection({
     return {
       id,
       label,
-      source: {
-        kind: "rest" as const,
-        url,
-        method,
-        rowsPath,
-        fields: fieldsText
-          .split(/[,、\s]+/)
-          .map((f) => f.trim())
-          .filter((f) => f !== ""),
-        // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
-        headers: headerKey ? [{ key: headerKey, value: headerVal }] : [],
-      },
+      source:
+        srcKind === "file"
+          ? { kind: "file" as const, dir: srcDir }
+          : {
+              kind: "rest" as const,
+              url,
+              method,
+              rowsPath,
+              fields: fieldsText
+                .split(/[,、\s]+/)
+                .map((f) => f.trim())
+                .filter((f) => f !== ""),
+              // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
+              headers: headerKey ? [{ key: headerKey, value: "", valueFrom: headerEnv }] : [],
+            },
       dataset,
       schedule,
       transaction,
       ...(outEnabled
-        ? { outbound: { url: outUrl, method: outMethod, headers: [], onDatasetUpdate: outOnUpdate } }
+        ? {
+            outbound:
+              outKind === "file"
+                ? {
+                    kind: "file" as const,
+                    dir: outDir,
+                    format: outFormat,
+                    onDatasetUpdate: outOnUpdate,
+                  }
+                : {
+                    kind: "rest" as const,
+                    url: outUrl,
+                    method: outMethod,
+                    headers: [],
+                    onDatasetUpdate: outOnUpdate,
+                  },
+          }
         : {}),
     };
   }
@@ -315,6 +360,10 @@ function AddConnection({
   }
 
   async function save() {
+    if ((headerKey && !headerEnv) || (!headerKey && headerEnv)) {
+      setError("認証ヘッダは、名前と環境変数名の両方が要ります");
+      return;
+    }
     if (!validate()) return;
     setBusy("save");
     setError("");
@@ -351,9 +400,36 @@ function AddConnection({
           {editing ? `同期の編集: ${initial?.label}` : "同期の追加"}
         </div>
 
-        {/* 接続元（外部システム API） */}
-        <Section title="接続元（REST API）">
-          <div className="grid gap-3 sm:grid-cols-2">
+        {/* 接続元（API かファイル連携か） */}
+        <Section title="接続元（受信）">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">取り込み方</span>
+            <div className="w-56">
+              <StyledSelect
+                value={srcKind}
+                onChange={(v) => setSrcKind(v as "rest" | "file")}
+                options={[
+                  ["rest", "API 接続（REST）"],
+                  ["file", "ファイル連携（スクリプト）"],
+                ]}
+              />
+            </div>
+          </div>
+          {srcKind === "file" && (
+            <div className="space-y-2">
+              <Field label="連携フォルダ（交換用の場所からの相対）">
+                <Input value={srcDir} onChange={(e) => setSrcDir(e.target.value)} placeholder="kintone/in" />
+              </Field>
+              <p className="text-xs text-muted-foreground">
+                外のスクリプトがここに CSV・TSV・Excel を置くと、受信で取り込みます。
+                取り込めたファイルは <code className="rounded bg-muted px-1">_processed</code> へ
+                <strong className="font-medium">移動</strong>します（消しません）
+                ―― 置いたままだと次回また同じ行を読み、追記だと静かに二重になるためです。
+                フォルダは交換用の場所の外を指せません。
+              </p>
+            </div>
+          )}
+          <div className={`grid gap-3 sm:grid-cols-2 ${srcKind === "file" ? "hidden" : ""}`}>
             <Field label="同期名">
               <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
             </Field>
@@ -382,10 +458,20 @@ function AddConnection({
             <Field label="認証ヘッダ名（任意）">
               <Input value={headerKey} onChange={(e) => setHeaderKey(e.target.value)} placeholder="Authorization" />
             </Field>
-            <Field label="ヘッダ値（任意）">
-              <Input value={headerVal} onChange={(e) => setHeaderVal(e.target.value)} placeholder="Bearer …" />
+            <Field label="値を読む環境変数名">
+              <Input
+                value={headerEnv}
+                onChange={(e) => setHeaderEnv(e.target.value)}
+                placeholder="FDEMOC_SECRET_JMA"
+              />
             </Field>
           </div>
+          <p className="text-xs text-muted-foreground">
+            認証の値はここに書かず、<strong className="font-medium">環境変数の名前</strong>だけを書きます。
+            接続定義は Git で管理されるので、値を書くと履歴に残り、あとから消しても残ります。
+            値は <code className="rounded bg-muted px-1">.env.local</code> 等に置いてください
+            （設定されていなければ、空のヘッダを送らずに接続を止めます）。
+          </p>
           {editing && initial.source.headerKeys.length > 0 && (
             <p className="text-xs text-muted-foreground">
               保存済みのヘッダー「{initial.source.headerKeys.join("、")}」は、値を画面に出さず
@@ -449,6 +535,40 @@ function AddConnection({
 
         {/* 送信設定（outbound・双方向） */}
         <Section title="送信設定（outbound・双方向にするとき）">
+          {outEnabled && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">送り方</span>
+                <div className="w-56">
+                  <StyledSelect
+                    value={outKind}
+                    onChange={(v) => setOutKind(v as "rest" | "file")}
+                    options={[
+                      ["rest", "API へ送る（POST/PUT）"],
+                      ["file", "ファイルに書き出す"],
+                    ]}
+                  />
+                </div>
+              </div>
+              {outKind === "file" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="書き出し先（交換用の場所からの相対）">
+                    <Input value={outDir} onChange={(e) => setOutDir(e.target.value)} placeholder="kintone/out" />
+                  </Field>
+                  <Field label="形式">
+                    <StyledSelect
+                      value={outFormat}
+                      onChange={(v) => setOutFormat(v as "csv" | "xlsx")}
+                      options={[
+                        ["csv", "CSV"],
+                        ["xlsx", "Excel"],
+                      ]}
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={outEnabled} onChange={(e) => setOutEnabled(e.target.checked)} />
             外部システムへ送信する（データセットの全行を JSON で POST）

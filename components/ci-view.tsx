@@ -39,8 +39,7 @@ export function CiView() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div className="flex items-start justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">検証（CI / CD）</h1>
+      <div className="flex items-start justify-end gap-4">
         <Button size="sm" onClick={run} disabled={busy} className="shrink-0">
           {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
           再検証

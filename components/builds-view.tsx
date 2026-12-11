@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Hammer, Loader2, CheckCircle2, XCircle, CircleDot, GitBranch } from "lucide-react";
+import { SchedulesPanel } from "@/components/schedules-panel";
+import { HealthPanel } from "@/components/health-panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -115,6 +117,10 @@ export function BuildsView() {
           対象と、それに依存する派生データセット/オントロジーを再構築します。
         </span>
       </div>
+
+      <SchedulesPanel datasets={datasets} />
+
+      <HealthPanel datasets={datasets} />
 
       {builds.length === 0 ? (
         <Card>

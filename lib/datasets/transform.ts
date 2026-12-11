@@ -3,33 +3,22 @@ import { generateId } from "@/lib/utils";
 import {
   createDatasetFromQuery,
   rebuildDataset,
-  renameDataset,
-  getDatasetMeta,
   listDatasets,
   jsonSafeRows,
   type DatasetColumn,
   type DatasetMeta,
 } from "@/lib/datasets/store";
-import { type TransformSpec, type PipelineDef, type TransformStep } from "@/lib/ontology/schema";
+import { type TransformSpec, type PipelineDef } from "@/lib/ontology/schema";
+import { pipelineLogicHash } from "@/lib/datasets/logic-hash";
 import { loadRegistry, writePipelineDef } from "@/lib/defs/loader";
 import { runObjectify } from "@/lib/pipeline/objectify";
 import {
-  resolveDataset,
-  applySelect,
-  applyCast,
   applyAggregate,
+  applyCast,
   applyJoin,
+  applySelect,
   applyUnion,
-  applyColumnSelect,
-  applyRename,
-  applySort,
-  applyDeduplicate,
-  applyLimit,
-  applyFillNull,
-  applyCompute,
-  applyText,
-  applyMath,
-  applyDateExtract,
+  resolveDataset,
   type Resolved,
 } from "@/lib/datasets/sql-ops";
 import {
@@ -119,140 +108,26 @@ export async function saveTransform(
   return meta;
 }
 
-/**
- * 線形の加工ステップ列を sql-ops で合成する（起点データセット→絞込/型変換/集計/結合を順に適用）。
- * upto を指定すると先頭 upto ステップまで（ステップ単位のプレビュー用）。
- */
-export async function composeSteps(
-  source: string,
-  steps: TransformStep[],
-  upto: number = steps.length,
-): Promise<Resolved> {
-  let cur = await resolveDataset(source);
-  const n = Math.min(upto, steps.length);
-  for (let i = 0; i < n; i++) {
-    const s = steps[i];
-    if (s.op === "filter") {
-      cur = applySelect(cur, {
-        columns: cur.columns.map((c) => ({ source: c.name, name: c.name })),
-        where: s.where,
-        match: s.match,
-      });
-    } else if (s.op === "cast") {
-      cur = applyCast(cur, { casts: s.casts });
-    } else if (s.op === "aggregate") {
-      cur = applyAggregate(cur, { groupBy: s.groupBy, aggregations: s.aggregations });
-    } else if (s.op === "join") {
-      cur = applyJoin(cur, await resolveDataset(s.dataset), { kind: s.kind, on: s.on });
-    } else if (s.op === "union") {
-      cur = applyUnion([cur, await resolveDataset(s.dataset)]);
-    } else if (s.op === "select") {
-      cur = applyColumnSelect(cur, s.columns);
-    } else if (s.op === "rename") {
-      cur = applyRename(cur, s.renames);
-    } else if (s.op === "sort") {
-      cur = applySort(cur, s.by);
-    } else if (s.op === "deduplicate") {
-      cur = applyDeduplicate(cur, s.columns);
-    } else if (s.op === "limit") {
-      cur = applyLimit(cur, s.count);
-    } else if (s.op === "fillNull") {
-      cur = applyFillNull(cur, s.fills);
-    } else if (s.op === "compute") {
-      cur = applyCompute(cur, s.name, s.formula);
-    } else if (s.op === "text") {
-      cur = applyText(cur, s.fn, s.column, s.output, s.arg1, s.arg2);
-    } else if (s.op === "math") {
-      cur = applyMath(cur, s.fn, s.column, s.output, s.precision);
-    } else if (s.op === "dateExtract") {
-      cur = applyDateExtract(cur, s.fn, s.column, s.output);
-    }
-  }
-  return cur;
-}
 
-/** ステップ列が参照する入力データセットID（起点＋結合/ユニオン相手）。 */
-function referencedIdsOfSteps(source: string, steps: TransformStep[]): string[] {
-  return [
-    source,
-    ...steps.flatMap((s) => (s.op === "join" || s.op === "union" ? [s.dataset] : [])),
-  ];
-}
 
-/** 加工ステップを先頭 upto まで適用した結果をプレビュー（保存しない）。 */
-export async function previewSteps(
-  source: string,
-  steps: TransformStep[],
-  upto: number,
-  limit = 50,
-): Promise<{ columns: DatasetColumn[]; rows: Record<string, unknown>[] }> {
-  const { sql, columns } = await composeSteps(source, steps, upto);
-  const c = await getConnection();
-  const r = await c.run(`select * from (${sql}) limit ${Number(limit)}`);
-  const rows = jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
-  return { columns, rows };
-}
-
-/**
- * 加工ステップ列を出力データセットとして保存する。
- * editId 指定時は既存パイプラインを更新（同じ出力データセットを再構築＝編集再開）、
- * 未指定なら新規データセットを作成する。いずれも定義（kind=steps）を defs に書く。
- */
-export async function saveSteps(
-  source: string,
-  steps: TransformStep[],
-  name: string,
-  editId?: string,
-): Promise<DatasetMeta> {
-  const { sql, columns } = await composeSteps(source, steps);
-
-  if (editId) {
-    const reg = await loadRegistry();
-    const existing = reg.pipelines.find((p) => p.kind === "steps" && p.id === editId);
-    if (!existing || existing.kind !== "steps") throw new Error("編集対象のパイプラインが見つかりません");
-    const outId = existing.output.dataset;
-    await rebuildDataset(outId, { sql, columns }); // 同じ出力データセットを作り直す
-    await renameDataset(outId, name);
-    await writePipelineDef({ kind: "steps", id: editId, label: name, source, steps, output: { dataset: outId } });
-    const meta = await getDatasetMeta(outId);
-    if (!meta) throw new Error("出力データセットが見つかりません");
-    return meta;
-  }
-
-  const pipelineId = generateId("pl_");
-  const meta = await createDatasetFromQuery({ name, columns, sql, pipelineId });
-  await writePipelineDef({
-    kind: "steps",
-    id: pipelineId,
-    label: name,
-    source,
-    steps,
-    output: { dataset: meta.id },
-  });
-  return meta;
-}
-
-/** 派生パイプライン（transform / graph / steps）が参照する入力データセットID。 */
+/** 派生パイプライン（transform / graph）が参照する入力データセットID。 */
 function depsOfPipe(p: PipelineDef): string[] {
   if (p.kind === "transform") return referencedIds(p.spec);
   if (p.kind === "graph") return referencedDatasetsOfGraph(p.graph);
-  if (p.kind === "steps") return referencedIdsOfSteps(p.source, p.steps);
   return [];
 }
 
 /** 派生データセットを定義から再構築し、行数を返す。 */
 async function rebuildOutput(p: PipelineDef, dsId: string): Promise<number> {
+  // 作り直した定義の指紋を一緒に控える。あとで定義だけ直されたことに気づける。
+  const logicHash = pipelineLogicHash(p);
   if (p.kind === "transform") {
     const { sql, columns } = await buildQuery(p.spec);
-    return rebuildDataset(dsId, { sql, columns });
+    return rebuildDataset(dsId, { sql, columns, logicHash });
   }
   if (p.kind === "graph") {
     const { sql, columns } = await composeGraph(p.graph, p.graph.outputNode);
-    return rebuildDataset(dsId, { sql, columns });
-  }
-  if (p.kind === "steps") {
-    const { sql, columns } = await composeSteps(p.source, p.steps);
-    return rebuildDataset(dsId, { sql, columns });
+    return rebuildDataset(dsId, { sql, columns, logicHash });
   }
   return 0;
 }
@@ -281,7 +156,7 @@ export async function recomputeDataset(
   // 出力データセットID → 派生パイプライン（依存グラフの辺）
   const pipeByOutput = new Map<string, PipelineDef>();
   for (const p of reg.pipelines)
-    if (p.kind === "transform" || p.kind === "graph" || p.kind === "steps")
+    if (p.kind === "transform" || p.kind === "graph")
       pipeByOutput.set(p.output.dataset, p);
 
   // 再計算対象 S = id ∪ その推移的な依存先

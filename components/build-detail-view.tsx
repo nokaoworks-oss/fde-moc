@@ -33,7 +33,7 @@ type Build = {
   error?: string;
 };
 
-const STAGE_COLORS = ["#4a90d9", "#e8913d", "#3da35d", "#4a90d9", "#8a63d2"];
+const STAGE_COLORS = ["#2e74be", "#5952c8", "#c33c6e", "#8fc6ee", "#b7b1e2"];
 const fmtTime = (iso?: string) =>
   iso ? new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--";
 const fmtMs = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);

@@ -17,9 +17,15 @@ import { recomputeDataset } from "@/lib/datasets/transform";
 import { fireDatasetUpdated, type TriggerFireResult } from "@/lib/triggers/engine";
 import { selectFields } from "@/lib/connections/select";
 import { fetchExternal } from "@/lib/connections/outbound";
+import { resolveHeadersForTenant } from "@/lib/connections/secrets";
+import { pickupFiles, markProcessed, writeExport, type PickedFile } from "@/lib/exchange/io";
+import { parseTable } from "@/lib/ingest/table";
+import { docToCsv } from "@/lib/export/csv";
+import type { ExportDoc } from "@/lib/export/types";
+import { docToXlsx } from "@/lib/export/xlsx";
 
 /**
- * 汎用データコネクション同期エンジン（server専用）。
+ * 汎用外部データ接続同期エンジン（server専用）。
  *
  * 接続定義（defs/connections）に従って外部システムの API から行を取得し、取込先データセットへ
  * 同期する。何をどこへ同期するかはすべて defs から受け取り、特定システム名をコードに直書きしない。
@@ -65,9 +71,17 @@ function inferColumns(rows: Row[]): DatasetColumn[] {
 }
 
 /** コネクタから行を取得する（今回は rest = 実際に HTTP 取得）。 */
-async function fetchRows(source: ConnectorConfig): Promise<Row[]> {
+/**
+ * 受信した行と、拾ったファイル。
+ *
+ * ファイルは **ここでは動かさない**。取り込みが成功してから退避する
+ * （プレビューでも拾うので、ここで動かすと「見ただけ」で消える）。
+ */
+type Fetched = { rows: Row[]; picked: PickedFile[] };
+
+async function fetchRows(source: ConnectorConfig): Promise<Fetched> {
   if (source.kind === "rest") {
-    const headers = Object.fromEntries(source.headers.map((h) => [h.key, h.value]));
+    const headers = await resolveHeadersForTenant(source.headers);
     let res: Response;
     try {
       res = await fetchExternal(source.url, { method: source.method, headers });
@@ -78,9 +92,21 @@ async function fetchRows(source: ConnectorConfig): Promise<Row[]> {
     const json = (await res.json().catch(() => null)) as unknown;
     if (json === null) throw new Error("レスポンスがJSONではありません");
     const rows = resolveRows(json, source.rowsPath).map(normalizeRecord);
-    return selectFields(rows, source.fields);
+    return { rows: selectFields(rows, source.fields), picked: [] };
   }
-  throw new Error("未対応のコネクタ種別です");
+  // ファイル連携: 外のスクリプトが置いたファイルを拾う。
+  // **拾うだけで、ここでは動かさない** ―― 取り込みが成功してから退避する
+  // （失敗したのに退避すると、元のファイルが見つからなくなる）。
+  const picked = await pickupFiles(source.dir);
+  if (picked.length === 0) {
+    throw new Error(`連携フォルダ「${source.dir}」に取り込めるファイルがありません`);
+  }
+  const rows: Row[] = [];
+  for (const f of picked) {
+    const table = parseTable(f.name, f.bytes);
+    for (const r of table.rows) rows.push(normalizeRecord(r));
+  }
+  return { rows, picked };
 }
 
 export type ConnectionPreview = { columns: DatasetColumn[]; rows: Row[] };
@@ -90,7 +116,8 @@ export async function previewConnection(
   def: ConnectionDef,
   limit = 50,
 ): Promise<ConnectionPreview> {
-  const rows = await fetchRows(def.source);
+  // プレビューは取り込まないので、拾ったファイルは退避しない（見ただけで消えないように）
+  const { rows } = await fetchRows(def.source);
   return { columns: inferColumns(rows), rows: rows.slice(0, limit) };
 }
 
@@ -113,7 +140,7 @@ export async function runConnection(
   reg: OntologyRegistry,
   def: ConnectionDef,
 ): Promise<ConnectionRunResult> {
-  const rows = await fetchRows(def.source);
+  const { rows, picked } = await fetchRows(def.source);
   if (rows.length === 0) throw new Error("受信データが0件でした");
   const columns = inferColumns(rows);
 
@@ -139,6 +166,12 @@ export async function runConnection(
     datasetId = meta.id;
     created = true;
   }
+
+  // 行が入ったので、拾ったファイルを退避する。**ここでやる** ――
+  // 置いたままだと次回また同じ行を読み、追記だと静かに二重になる。
+  // 連鎖再計算より前なのは、再計算が失敗しても行は既に入っているため
+  // （退避しないまま再実行すると、やはり二重になる）。
+  if (def.source.kind === "file") await markProcessed(def.source.dir, picked);
 
   // 派生データセットの連鎖再計算 → 更新された各データセットの dataset.updated を発火／自動送信
   const recomputed = await recomputeDataset(datasetId);
@@ -166,9 +199,27 @@ export async function sendConnection(def: ConnectionDef): Promise<ConnectionSend
     delete (o as Record<string, unknown>).__rowid; // 内部の行ID列は送らない
     return o;
   });
+  if (def.outbound.kind === "file") {
+    const cols = (ds?.meta.columns ?? []).map((c) => ({
+      name: c.name,
+      label: c.name,
+      type: c.type,
+    }));
+    const doc: ExportDoc = {
+      title: def.dataset,
+      tables: [{ name: def.dataset, columns: cols, rows }],
+    };
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+$/, "").replace("T", "-");
+    const ext = def.outbound.format;
+    const body = ext === "xlsx" ? docToXlsx(doc) : docToCsv(doc);
+    await writeExport(def.outbound.dir, `${def.dataset}-${stamp}.${ext}`, body);
+    // ファイルは書けたか書けなかったかしかない。HTTP の 200 に合わせておく
+    return { connection: def.id, dataset: existing.id, sent: rows.length, status: 200 };
+  }
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...Object.fromEntries(def.outbound.headers.map((h) => [h.key, h.value])),
+    ...(await resolveHeadersForTenant(def.outbound.headers)),
   };
   let res: Response;
   try {

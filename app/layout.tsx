@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Lora } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
+import { currentRole } from "@/lib/accounts/context";
 import { AccessGate } from "@/components/access-gate";
 import { accessState } from "@/lib/auth/session";
 
@@ -11,7 +12,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const lora = Lora({ variable: "--font-lora", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Ontology",
+  title: "Connect",
 };
 
 /**
@@ -50,7 +51,7 @@ export default async function RootLayout({
         actionHref={`${site}/pricing`}
       />
     ) : (
-      <AppShell>{children}</AppShell>
+      <AppShell role={await currentRole()}>{children}</AppShell>
     );
 
   return (

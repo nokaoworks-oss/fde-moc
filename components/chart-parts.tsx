@@ -13,13 +13,15 @@ export const VIZ_ITEMS: { viz: ChartViz; label: string }[] = [
 ];
 export const VIZ_LABEL_MAP: Record<ChartViz, string> = Object.fromEntries(VIZ_ITEMS.map((v) => [v.viz, v.label])) as Record<ChartViz, string>;
 
-export const PALETTE = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
+// ブランドの 3 色（スカイ・ペリウィンクル・ブラッシュ）を濃淡で展開したもの。
+// 同系色なので、隣り合う系列が見分けにくいときは明るさの差が大きい順に当たる並びにしてある。
+export const PALETTE = ["#5952c8", "#2e74be", "#c33c6e", "#8fc6ee", "#3b3596", "#f7bed3", "#7c82a6", "#b7b1e2"];
 
 export function VizThumb({ viz, size = 28 }: { viz: ChartViz; size?: number }) {
   const s = size;
   const p = 3;
   const common = { xmlns: "http://www.w3.org/2000/svg", viewBox: `0 0 ${s} ${s}`, width: s, height: s, className: "shrink-0" };
-  const c1 = "#6366f1", c2 = "#22c55e", c3 = "#f59e0b";
+  const c1 = "#5952c8", c2 = "#2e74be", c3 = "#c33c6e";
   switch (viz) {
     case "bar": return (
       <svg {...common}>

@@ -49,74 +49,80 @@
 }
 
 :root {
-  /* Claude / Anthropic ブランド（ライト）: クリーム地 + スレート文字 + コーラル */
-  --background: oklch(0.96 0.008 92); /* #F0EEE6 ivory */
-  --foreground: oklch(0.24 0.006 60); /* slate near-black */
-  --card: oklch(0.99 0.005 92); /* #FBFAF7 */
-  --card-foreground: oklch(0.24 0.006 60);
-  --popover: oklch(0.99 0.005 92);
-  --popover-foreground: oklch(0.24 0.006 60);
-  --primary: oklch(0.64 0.13 42); /* coral #D97757 */
-  --primary-foreground: oklch(0.99 0.004 90);
-  --secondary: oklch(0.92 0.012 92);
-  --secondary-foreground: oklch(0.28 0.006 60);
-  --muted: oklch(0.93 0.01 92);
-  --muted-foreground: oklch(0.52 0.012 70);
-  --accent: oklch(0.91 0.02 60);
-  --accent-foreground: oklch(0.28 0.006 60);
-  --destructive: oklch(0.58 0.22 27);
-  --border: oklch(0.88 0.012 90);
-  --input: oklch(0.88 0.012 90);
-  --ring: oklch(0.64 0.13 42);
-  --chart-1: oklch(0.64 0.14 42);
-  --chart-2: oklch(0.6 0.07 240);
-  --chart-3: oklch(0.76 0.1 80);
-  --chart-4: oklch(0.66 0.06 150);
-  --chart-5: oklch(0.58 0.015 70);
+  /* 色は要件マップ（../Mindmap の app/globals.css）のブランド定義に合わせる。
+     スカイブルー → ペリウィンクル → ピンク。**黒は使わない** ――
+     いちばん濃い文字も黒ではなく深いネイビーバイオレット。
+     向こうを直したらこちらも直す（色の出どころは向こうが持っている）。 */
+  --background: #fbfcfe; /* paper */
+  --foreground: #262b52; /* ink */
+  --card: #ffffff;
+  --card-foreground: #262b52;
+  --popover: #ffffff;
+  --popover-foreground: #262b52;
+  --primary: #5952c8; /* accent（CTA・リンク） */
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5fb; /* paper-alt */
+  --secondary-foreground: #3a4066; /* body */
+  --muted: #f1f5fb;
+  --muted-foreground: #4a5072; /* muted */
+  --accent: #eef3fa; /* hover */
+  --accent-foreground: #3b3596; /* accent-ink */
+  /* 危険色だけはブランド外。要件マップに定義が無く、ブランドのピンク
+     （blush-deep）を使うと「エラー」と「強調」が同じ色になる。 */
+  --destructive: #d92d20;
+  --border: #e4eaf3; /* line */
+  --input: #d3dbea; /* line-strong */
+  --ring: #5952c8;
+  --chart-1: #5952c8;
+  --chart-2: #2e74be; /* sky-deep */
+  --chart-3: #c33c6e; /* blush-deep */
+  --chart-4: #8fc6ee; /* sky */
+  --chart-5: #b7b1e2; /* peri */
   --radius: 0.625rem;
-  --sidebar: oklch(0.94 0.01 92);
-  --sidebar-foreground: oklch(0.24 0.006 60);
-  --sidebar-primary: oklch(0.64 0.13 42);
-  --sidebar-primary-foreground: oklch(0.99 0.004 90);
-  --sidebar-accent: oklch(0.91 0.015 92);
-  --sidebar-accent-foreground: oklch(0.28 0.006 60);
-  --sidebar-border: oklch(0.88 0.012 90);
-  --sidebar-ring: oklch(0.64 0.13 42);
+  --sidebar: #f1f5fb;
+  --sidebar-foreground: #262b52;
+  --sidebar-primary: #5952c8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eef3fa;
+  --sidebar-accent-foreground: #3b3596;
+  --sidebar-border: #e4eaf3;
+  --sidebar-ring: #5952c8;
 }
 
 .dark {
-  /* Claude Code 風: 温かみのある近黒ダーク + コーラル(テラコッタ)のアクセント */
-  --background: oklch(0.19 0.005 60);
-  --foreground: oklch(0.95 0.006 70);
-  --card: oklch(0.225 0.005 60);
-  --card-foreground: oklch(0.95 0.006 70);
-  --popover: oklch(0.225 0.005 60);
-  --popover-foreground: oklch(0.95 0.006 70);
-  --primary: oklch(0.7 0.13 42);
-  --primary-foreground: oklch(0.99 0.004 70);
-  --secondary: oklch(0.28 0.006 60);
-  --secondary-foreground: oklch(0.95 0.006 70);
-  --muted: oklch(0.28 0.006 60);
-  --muted-foreground: oklch(0.72 0.012 70);
-  --accent: oklch(0.33 0.04 42);
-  --accent-foreground: oklch(0.96 0.006 70);
-  --destructive: oklch(0.65 0.2 25);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.7 0.13 42);
-  --chart-1: oklch(0.7 0.13 42);
-  --chart-2: oklch(0.76 0.08 65);
-  --chart-3: oklch(0.82 0.09 85);
-  --chart-4: oklch(0.62 0.015 60);
-  --chart-5: oklch(0.46 0.012 60);
-  --sidebar: oklch(0.21 0.005 60);
-  --sidebar-foreground: oklch(0.95 0.006 70);
-  --sidebar-primary: oklch(0.7 0.13 42);
-  --sidebar-primary-foreground: oklch(0.99 0.004 70);
-  --sidebar-accent: oklch(0.28 0.006 60);
-  --sidebar-accent-foreground: oklch(0.95 0.006 70);
-  --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.7 0.13 42);
+  /* 要件マップに夜間の配色が無いので、こちらで組んだもの。
+     色相は動かさず（ネイविーバイオレット）、明るさだけを反転させている。 */
+  --background: #14162b;
+  --foreground: #e6e8f5;
+  --card: #1b1e38;
+  --card-foreground: #e6e8f5;
+  --popover: #1b1e38;
+  --popover-foreground: #e6e8f5;
+  --primary: #8b85e8;
+  --primary-foreground: #14162b;
+  --secondary: #262b52;
+  --secondary-foreground: #e6e8f5;
+  --muted: #262b52;
+  --muted-foreground: #a7adce;
+  --accent: #2e3360;
+  --accent-foreground: #e6e8f5;
+  --destructive: #ef5350;
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 15%);
+  --ring: #8b85e8;
+  --chart-1: #8b85e8;
+  --chart-2: #6ea9e0;
+  --chart-3: #e883ab;
+  --chart-4: #b7b1e2;
+  --chart-5: #7c82a6;
+  --sidebar: #171a30;
+  --sidebar-foreground: #e6e8f5;
+  --sidebar-primary: #8b85e8;
+  --sidebar-primary-foreground: #14162b;
+  --sidebar-accent: #2e3360;
+  --sidebar-accent-foreground: #e6e8f5;
+  --sidebar-border: rgb(255 255 255 / 10%);
+  --sidebar-ring: #8b85e8;
 }
 
 @layer base {
@@ -181,5 +187,24 @@
   /* 総勘定元帳のように「1区分＝1ページ」で綴じたい表のための目印 */
   #print-doc .page-break {
     break-before: page;
+  }
+}
+
+/*
+ * ホームの工程見出し。矢羽根の形は **広いときだけ**。
+ * 狭いまま切り欠くと、文字が切り欠きに食い込んで読めなくなる
+ * （「(COLLECT)」が枠の外へはみ出した）。形は飾りなので、収まらないときは落とす。
+ * 本文（main）が @container なので、画面幅ではなく本文の幅で切り替わる。
+ */
+@container (min-width: 42rem) {
+  .stage-chevron {
+    clip-path: polygon(
+      0 0,
+      calc(100% - 14px) 0,
+      100% 50%,
+      calc(100% - 14px) 100%,
+      0 100%,
+      14px 50%
+    );
   }
 }

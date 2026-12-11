@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { listBuilds } from "@/lib/builds/store";
-import { runBuild } from "@/lib/builds/run";
+import { submitBuild } from "@/lib/builds/queue";
 import { withRoute } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return NextResponse.json({ error: "invalid input" }, { status: 400 });
-  const build = await runBuild({
+  const build = await submitBuild({
     target: parsed.data.target,
     executor: parsed.data.executor ?? "あなた",
     branch: currentBranch(req),

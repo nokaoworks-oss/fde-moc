@@ -31,7 +31,7 @@ export default async function ReportPage({
     <div className="space-y-3">
       <div className="print:hidden">
         <Link href="/dashboard" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
-          <ChevronLeft className="size-4" /> ワークショップへ戻る
+          <ChevronLeft className="size-4" /> ダッシュボードへ戻る
         </Link>
       </div>
       <ReportView

@@ -3,9 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LinkPending } from "@/components/link-pending";
+import { SCREENS, can } from "@/lib/accounts/capabilities";
+import type { Role } from "@/lib/accounts/roles";
 import {
   Home,
-  Lightbulb,
   Database,
   Plug,
   Table2,
@@ -15,8 +17,11 @@ import {
   BarChart3,
   GitBranch,
   GitFork,
-  Hammer,
   ShieldCheck,
+  Share2,
+  UserCog,
+  KeyRound,
+  type LucideIcon,
   CircleDot,
   FolderTree,
   Archive,
@@ -29,30 +34,45 @@ import { Input } from "@/components/ui/input";
 import { BranchSwitcher } from "@/components/branch-switcher";
 import { UserSwitcher } from "@/components/user-switcher";
 
-const NAV = [
+/**
+ * 並びと見出しはここ、**開けるかどうかは `lib/accounts/capabilities.ts`**。
+ * 判定を 2 か所に書くと、画面には出ないのに API は通る（逆もある）形になる。
+ */
+const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/", label: "ホーム", icon: Home },
-  { href: "/requirements", label: "要件マップ", icon: Lightbulb },
   { href: "/sources", label: "データ取り込み", icon: Database },
-  { href: "/connections", label: "データコネクション", icon: Plug },
+  { href: "/connections", label: "外部データ接続", icon: Plug },
   { href: "/datasets", label: "データセット", icon: Table2 },
   { href: "/pipelines", label: "パイプライン", icon: Workflow },
   { href: "/ontology", label: "オントロジー", icon: Network },
-  { href: "/contour", label: "コンター（分析）", icon: Compass },
-  // { href: "/ai", label: "AI構造化", icon: Sparkles },
-  // { href: "/vision", label: "非構造化取り込み", icon: ScanText },
-  { href: "/dashboard", label: "ワークショップ", icon: BarChart3 },
-  { href: "/lineage", label: "データリネージ", icon: GitBranch },
+  { href: "/analysis", label: "分析ボード", icon: Compass },
+  { href: "/dashboard", label: "ダッシュボード", icon: BarChart3 },
+  { href: "/deliver", label: "提供", icon: Share2 },
+  { href: "/lineage", label: "データ来歴", icon: GitBranch },
   { href: "/branching", label: "ブランチ管理", icon: GitFork },
-  { href: "/builds", label: "ビルド", icon: Hammer },
-  { href: "/ci", label: "検証（CI/CD）", icon: ShieldCheck },
+  { href: "/ci", label: "CI / CD", icon: ShieldCheck },
   { href: "/issues", label: "issue管理", icon: CircleDot },
   { href: "/repository", label: "リポジトリ", icon: FolderTree },
   { href: "/backups", label: "バックアップ", icon: Archive },
+  { href: "/accounts", label: "アカウント管理", icon: UserCog },
+  { href: "/access", label: "アクセス管理", icon: KeyRound },
 ];
 
 type Hit = { type: string; typeLabel: string; id: string; title: string };
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  role,
+}: {
+  children: React.ReactNode;
+  role: Role;
+}) {
+  // 開けない画面はナビに出さない。出しておいて押したら断る形にすると、
+  // 「壊れている」のか「権限が無い」のかが分からない
+  const nav = NAV.filter((i) => {
+    const screen = SCREENS.find((s) => s.href === i.href);
+    return !screen || can(role, screen.cap);
+  });
   const pathname = usePathname();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -72,17 +92,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "shrink-0 border-r bg-sidebar flex flex-col transition-[width] duration-200",
-          collapsed ? "w-14" : "w-60",
+          collapsed ? "w-14" : "w-48",
         )}
       >
         <div
           className={cn(
             "py-5 border-b flex items-center",
-            collapsed ? "justify-center px-0" : "justify-between px-5",
+            collapsed ? "justify-center px-0" : "justify-between px-4",
           )}
         >
           {!collapsed && (
-            <div className="text-sm font-semibold tracking-tight">Ontology</div>
+            <div className="text-sm font-semibold tracking-tight">Connect</div>
           )}
           <button
             onClick={() => setCollapsed((v) => !v)}
@@ -93,8 +113,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
           </button>
         </div>
-        <nav className="flex-1 p-3 space-y-1">
-          {NAV.map((item) => {
+        <nav className="flex-1 p-2 space-y-0.5">
+          {nav.map((item) => {
             const active =
               item.href === "/"
                 ? pathname === "/"
@@ -105,15 +125,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href={item.href}
                 title={collapsed ? item.label : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-md py-2 text-sm transition-colors",
-                  collapsed ? "justify-center px-0" : "px-3",
+                  "flex items-center gap-2.5 rounded-md py-1.5 text-sm transition-colors",
+                  collapsed ? "justify-center px-0" : "px-2.5",
                   active
                     ? "bg-sidebar-accent text-foreground font-medium"
                     : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                 )}
               >
                 <item.icon className="size-4 shrink-0" />
-                {!collapsed && item.label}
+                {!collapsed && (
+                  <>
+                    {item.label}
+                    <LinkPending className="ml-auto" />
+                  </>
+                )}
               </Link>
             );
           })}
@@ -157,7 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <BranchSwitcher />
           </div>
         </header>
-        <main className="flex-1 p-6 overflow-auto">{children}</main>
+        <main className="@container flex-1 overflow-auto p-4 lg:p-6">{children}</main>
       </div>
     </div>
   );

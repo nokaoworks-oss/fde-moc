@@ -1,81 +1,91 @@
 import { getConnection } from "@/lib/ontology/store";
 import { jsonSafeRows, type DatasetColumn } from "@/lib/datasets/store";
-import type { ContourStep } from "@/lib/ontology/schema";
+import type { ContourPathDef } from "@/lib/ontology/schema";
 import {
-  resolveDataset,
-  applySelect,
-  applyJoin,
-  applyCast,
   applyAggregate,
-  applyUnion,
-  applyColumnSelect,
-  applyRename,
-  applySort,
-  applyDeduplicate,
-  applyLimit,
-  applyFillNull,
-  applyCompute,
-  applyText,
-  applyMath,
-  applyDateExtract,
+  applyStep,
   qid,
+  resolveDataset,
   type Resolved,
 } from "@/lib/datasets/sql-ops";
 
 /**
- * 汎用コンター（分析パス）エンジン（server専用・純関数寄り）。
+ * 汎用分析ボード（分析パス）エンジン（server専用・純関数寄り）。
  * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、chart のみ表示専用（表を変えない）。
  */
 
-export type ContourPath = { source: string; steps: ContourStep[] };
+export type ContourAnalysis = { paths: ContourPathDef[] };
 
-/** 起点データセットに、先頭から upto 個のステップを線形適用した表を合成する。 */
-export async function composeContour(
-  path: ContourPath,
-  upto: number = path.steps.length,
+/**
+ * 1 本のパスの結果を合成する。
+ *
+ * 起点が別のパスなら、そのパスを**丸ごと**合成してから自分のボードを積む
+ * （パイプラインのノードグラフと同じ再帰・メモ化・循環検出）。
+ * メモ化するのは最後まで積んだ結果だけ ―― upto で途中まで止めた結果を
+ * ためると、同じパスを下流が参照したときに短い方が使われる。
+ */
+export async function composeContourPath(
+  a: ContourAnalysis,
+  pathId: string,
+  upto?: number,
+  cache: Map<string, Resolved> = new Map(),
+  guard: Set<string> = new Set(),
 ): Promise<Resolved> {
-  let cur = await resolveDataset(path.source);
-  const n = Math.min(upto, path.steps.length);
+  const path = a.paths.find((p) => p.id === pathId);
+  if (!path) throw new Error("パスが見つかりません");
+
+  const whole = upto === undefined || upto >= path.steps.length;
+  if (whole) {
+    const hit = cache.get(pathId);
+    if (hit) return hit;
+  }
+  if (guard.has(pathId)) throw new Error("パスの起点が循環しています");
+  guard.add(pathId);
+
+  let cur =
+    path.from.kind === "dataset"
+      ? await resolveDataset(path.from.dataset)
+      : await composeContourPath(a, path.from.path, undefined, cache, guard);
+
+  const n = Math.min(upto ?? path.steps.length, path.steps.length);
   for (let i = 0; i < n; i++) {
     const s = path.steps[i];
     if ("board" in s) continue; // chart: 表示専用。表の状態は変えない。
-    if (s.op === "filter") {
-      cur = applySelect(cur, {
-        columns: cur.columns.map((c) => ({ source: c.name, name: c.name })),
-        where: s.where,
-        match: s.match,
-      });
-    } else if (s.op === "cast") {
-      cur = applyCast(cur, { casts: s.casts });
-    } else if (s.op === "aggregate") {
-      cur = applyAggregate(cur, { groupBy: s.groupBy, aggregations: s.aggregations });
-    } else if (s.op === "join") {
-      cur = applyJoin(cur, await resolveDataset(s.dataset), { kind: s.kind, on: s.on });
-    } else if (s.op === "union") {
-      cur = applyUnion([cur, await resolveDataset(s.dataset)]);
-    } else if (s.op === "select") {
-      cur = applyColumnSelect(cur, s.columns);
-    } else if (s.op === "rename") {
-      cur = applyRename(cur, s.renames);
-    } else if (s.op === "sort") {
-      cur = applySort(cur, s.by);
-    } else if (s.op === "deduplicate") {
-      cur = applyDeduplicate(cur, s.columns);
-    } else if (s.op === "limit") {
-      cur = applyLimit(cur, s.count);
-    } else if (s.op === "fillNull") {
-      cur = applyFillNull(cur, s.fills);
-    } else if (s.op === "compute") {
-      cur = applyCompute(cur, s.name, s.formula);
-    } else if (s.op === "text") {
-      cur = applyText(cur, s.fn, s.column, s.output, s.arg1, s.arg2);
-    } else if (s.op === "math") {
-      cur = applyMath(cur, s.fn, s.column, s.output, s.precision);
-    } else if (s.op === "dateExtract") {
-      cur = applyDateExtract(cur, s.fn, s.column, s.output);
-    }
+    // 加工はパイプラインと同一仕様。分岐は sql-ops の applyStep が唯一の持ち場。
+    cur = await applyStep(cur, s);
   }
+
+  guard.delete(pathId);
+  if (whole) cache.set(pathId, cur);
   return cur;
+}
+
+/**
+ * 各ボードの「入力に当たる列」を先頭から順に返す（最後の要素はパス全体の出力）。
+ *
+ * **問い合わせは 1 本も投げない。** 列は SQL の組み立て（sql-ops）だけで決まるので、
+ * 全段ぶんまとめて取っても費用はゼロ。画面が列を自分で溜め込むと、5 枚目の
+ * ボードで増えた列が 1 枚目の選択肢に現れて、保存して初めて「その列は無い」と
+ * 分かることになる。
+ */
+export async function contourColumns(
+  a: ContourAnalysis,
+  pathId: string,
+): Promise<string[][]> {
+  const path = a.paths.find((p) => p.id === pathId);
+  if (!path) throw new Error("パスが見つかりません");
+
+  let cur =
+    path.from.kind === "dataset"
+      ? await resolveDataset(path.from.dataset)
+      : await composeContourPath(a, path.from.path);
+
+  const out: string[][] = [cur.columns.map((c) => c.name)];
+  for (const s of path.steps) {
+    if (!("board" in s)) cur = await applyStep(cur, s);
+    out.push(cur.columns.map((c) => c.name));
+  }
+  return out;
 }
 
 async function runRows(sql: string, limit: number): Promise<Record<string, unknown>[]> {
@@ -100,11 +110,12 @@ export type ContourPreview = {
 
 /** 指定ボードまで適用した結果をプレビュー（「データを表示する / 行数と列数を計算」）。 */
 export async function previewContour(
-  path: ContourPath,
+  a: ContourAnalysis,
+  pathId: string,
   upto: number,
   limit = 50,
 ): Promise<ContourPreview> {
-  const { sql, columns } = await composeContour(path, upto);
+  const { sql, columns } = await composeContourPath(a, pathId, upto);
   const [rows, rowCount] = await Promise.all([runRows(sql, limit), countRows(sql)]);
   return { columns, rows, rowCount, colCount: columns.length };
 }
@@ -129,12 +140,14 @@ export type ContourChartData =
 
 /** chart ボードの描画データ。viz に応じたデータ形状を返す。 */
 export async function contourChart(
-  path: ContourPath,
+  a: ContourAnalysis,
+  pathId: string,
   stepIndex: number,
 ): Promise<ContourChartData> {
-  const step = path.steps[stepIndex];
+  const path = a.paths.find((p) => p.id === pathId);
+  const step = path?.steps[stepIndex];
   if (!step || !("board" in step) || step.board !== "chart") throw new Error("chart ボードではありません");
-  const base = await composeContour(path, stepIndex);
+  const base = await composeContourPath(a, pathId, stepIndex);
   const c = await getConnection();
 
   // scatter: x/y 列の生データを返す
