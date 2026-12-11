@@ -27,6 +27,15 @@ function routes(dir: string, base = "/api"): string[] {
   return out;
 }
 
+/**
+ * この関門（`withValidation` / `withRoute`）を通らない口。**ここを増やすときは理由を書く。**
+ *
+ * - `/api/service` —— 合言葉で入る別サービス用（人のログインを持たない）
+ * - `/api/public`  —— 一般公開のダッシュボード。アカウントを持たない人が開く。
+ *   守りは口の中にある（鍵の照合・作業空間を設定で固定・行を出すウィジェットの除去）
+ */
+const EXEMPT = ["/api/service", "/api/public"];
+
 describe("capabilityFor", () => {
   it("長い前置きが先に当たる（/api/defs/print が /api/defs に飲まれない）", () => {
     expect(capabilityFor("/api/defs/print", "GET")).toBe("ontology:read");
@@ -48,12 +57,25 @@ describe("capabilityFor", () => {
   });
 
   it("実在する API がすべて表にある（足したら必ずここが落ちる）", () => {
-    // 付け忘れを「一般ユーザーが使えない」として気づけるようにするための網。
-    // service/* は合言葉で入る別サービス用でこの関門を通らない
+    // 付け忘れを「一般ユーザーが使えない」として気づけるようにするための網
     const missing = routes("app/api")
-      .filter((p) => !p.startsWith("/api/service"))
+      .filter((p) => !EXEMPT.some((x) => p === x || p.startsWith(`${x}/`)))
       .filter((p) => capabilityFor(p, "GET") === null || capabilityFor(p, "POST") === null);
     expect(missing).toEqual([]);
+  });
+
+  it("関門を通らない経路は、数えられるだけしかない", () => {
+    // 素通しの口が増えていないかを見る。**ここが増えるときは必ず理由を書くこと**
+    const exempt = routes("app/api").filter((p) =>
+      EXEMPT.some((x) => p === x || p.startsWith(`${x}/`)),
+    );
+    expect(exempt.sort()).toEqual([
+      "/api/public/dashboard",
+      "/api/service/datasets",
+      "/api/service/options",
+      "/api/service/rows",
+      "/api/service/values",
+    ]);
   });
 });
 
@@ -100,7 +122,7 @@ describe("役割ごとに、実際に通る経路", () => {
 
   it("管理者はすべて通る", () => {
     const missing = routes("app/api")
-      .filter((p) => !p.startsWith("/api/service"))
+      .filter((p) => !EXEMPT.some((x) => p === x || p.startsWith(`${x}/`)))
       .filter((p) => !allows("admin", p, "GET") || !allows("admin", p, "POST"));
     expect(missing).toEqual([]);
   });

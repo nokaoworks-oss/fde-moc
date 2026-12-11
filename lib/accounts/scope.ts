@@ -254,3 +254,24 @@ export function dashboardLeaks(
   }
   return out;
 }
+
+/**
+ * 一般公開のダッシュボードを描くときの範囲。
+ *
+ * **アカウントを持たない人の範囲**なので、ここだけは役割も付与も見ない。
+ * 開けるのは渡された業務アプリ 1 本だけで、画面の権限は何も無い。
+ *
+ * `objects` が "all" なのは、業務アプリが **アプリ単位** で配られるのと同じ扱い
+ * （中のウィジェットが読む型までは問わない）。行をそのまま出すウィジェットは
+ * 公開側で落とすので（`lib/publish/view.ts`）、ここから出るのは集計だけ。
+ * **この関数を他の用途に使わないこと。**
+ */
+export function publicAccess(dashboardId: string): Access {
+  return {
+    role: "member",
+    capabilities: [],
+    objects: "all",
+    dashboards: [dashboardId],
+    rows: new Map(),
+  };
+}

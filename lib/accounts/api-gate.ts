@@ -34,6 +34,15 @@ const TABLE: Entry[] = [
   // 所属・業務・付与。**付与で配れない権限**なので、管理者だけが触れる
   e("/api/access", "admin:members"),
 
+  /*
+   * `/api/public/*` はこの表に **載せない**。
+   *
+   * あそこはログインしていない人が開く唯一の口で、`withValidation` / `withRoute` を
+   * 通さないので、この表は参照されない。載せると「ここで守られている」と読めてしまう
+   * ―― 実際に守っているのは口の中（鍵の照合・作業空間の固定・行を出すウィジェットの除去）。
+   * 新しい公開の口を足すときは、その中で同じ 4 つを自分で書くこと。
+   */
+
   // 完成したデータを読む・使う
   e("/api/registry", "ontology:read"),
   e("/api/objects", "ontology:read", "ontology:edit"),

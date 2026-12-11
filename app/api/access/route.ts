@@ -25,6 +25,10 @@ import {
   isGrantable,
 } from "@/lib/accounts/scope";
 import type { Capability } from "@/lib/accounts/capabilities";
+import { listPublic, publicTenant, publish, unpublish } from "@/lib/publish/store";
+import { groupRisk, isPublishable, whyNotPublishable } from "@/lib/publish/view";
+import { computeDashboard } from "@/lib/dashboard/compute";
+import { currentTenant } from "@/lib/tenants/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +48,32 @@ function dashboardObjectMap(
   return new Map(dashboards.map((d) => [d.id, [...new Set(d.tiles.map((t) => t.object))]]));
 }
 
-async function getRoute() {
+/**
+ * 公開する前に人に見せるもの。
+ *
+ * 「どのウィジェットが出るか」と「まとまりが小さくないか」を**実データで**数えて返す。
+ * 小さいまとまりを機械で伏せない ―― 死者数のように小さくても公表すべき数はあるし、
+ * 逆に 5 件でも特定される場合がある。数を見せて、人に決めさせる。
+ */
+async function publishPreview(dashboardId: string) {
+  const dash = await computeDashboard(dashboardId, {});
+  return {
+    title: dash.title,
+    tiles: dash.tiles.map((t) => ({
+      title: t.title || t.objectLabel,
+      viz: t.viz,
+      object: t.object,
+      publishable: isPublishable(t.viz),
+      reason: whyNotPublishable(t.viz),
+      risk: groupRisk(("data" in t ? t.data : []) ?? []),
+    })),
+  };
+}
+
+async function getRoute(req: Request) {
+  const preview = new URL(req.url).searchParams.get("preview");
+  if (preview) return NextResponse.json(await publishPreview(preview));
+
   const [reg, groups, scopes, grants, members, memberGroups] = await Promise.all([
     loadRegistry(),
     listGroups(),
@@ -53,6 +82,9 @@ async function getRoute() {
     listMembers(),
     allMemberGroups(),
   ]);
+  const published = await listPublic();
+  // 公開を受け持つ作業空間でなければ、公開しても誰も開けない。黙って効かないより、言う
+  const tenant = await currentTenant();
   const objects = reg.objects.map((o) => ({
     type: o.type,
     label: o.label,
@@ -69,6 +101,8 @@ async function getRoute() {
     objects,
     dashboards,
     grantable: GRANTABLE,
+    published,
+    publicEnabled: tenant === publicTenant(),
     // 配ったものだけを映していると気づけないもの
     warnings: {
       dangling: danglingScopeRefs(
@@ -109,6 +143,17 @@ const putBody = z.discriminatedUnion("kind", [
     userId: z.string().min(1),
     groupIds: z.array(z.string().min(1)).default([]),
   }),
+  z.object({
+    kind: z.literal("publish"),
+    dashboardId: z.string().min(1),
+    note: z.string().default(""),
+    /**
+     * 画面に出ていた「公開されるウィジェットの数」。食い違ったら止める。
+     * 画面を開いたあとに定義が変わって、見たより多くが世に出るのを防ぐ
+     * （一斉送信と同じ構え ―― 確認の文言では足りない。数が変わるのは画面の外）。
+     */
+     seenTiles: z.number().int().min(0),
+  }),
 ]);
 
 async function putRoute(req: Request) {
@@ -126,6 +171,17 @@ async function putRoute(req: Request) {
       rows: b.rows,
     });
   else if (b.kind === "memberGroups") await setMemberGroups(b.userId, b.groupIds);
+  else if (b.kind === "publish") {
+    const now = (await publishPreview(b.dashboardId)).tiles.filter((t) => t.publishable).length;
+    if (now !== b.seenTiles)
+      return NextResponse.json(
+        {
+          error: `公開されるウィジェットの数が、画面に出ていた ${b.seenTiles} 件から ${now} 件に変わりました。もう一度確かめてください。`,
+        },
+        { status: 409 },
+      );
+    return NextResponse.json({ ok: true, published: await publish(b.dashboardId, b.note) });
+  }
   else {
     // 配れない権限（admin:members）が混じっていたら断る。黙って落とすと、
     // 画面では付いているように見えて効かない ―― どちらか分からないほうが危ない
@@ -150,6 +206,7 @@ const deleteBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group"), id: z.string().min(1) }),
   z.object({ kind: z.literal("scope"), id: z.string().min(1) }),
   z.object({ kind: z.literal("grant"), subject }),
+  z.object({ kind: z.literal("publish"), dashboardId: z.string().min(1) }),
 ]);
 
 async function deleteRoute(req: Request) {
@@ -158,6 +215,7 @@ async function deleteRoute(req: Request) {
   const b = parsed.data;
   if (b.kind === "group") await removeGroup(b.id);
   else if (b.kind === "scope") await removeScope(b.id);
+  else if (b.kind === "publish") await unpublish(b.dashboardId);
   else await removeGrant(b.subject);
   return NextResponse.json({ ok: true });
 }

@@ -12,7 +12,7 @@ import { queryObjects } from "@/lib/ontology/store";
 import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
 import { attrExpr, groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
 import { currentAccess } from "@/lib/accounts/context";
-import { canOpenDashboard, rowGroupsFor } from "@/lib/accounts/scope";
+import { canOpenDashboard, rowGroupsFor, type Access } from "@/lib/accounts/scope";
 import { NotEntitledError } from "@/lib/auth/session";
 import {
   conditionGroupsToSql,
@@ -291,6 +291,11 @@ export function listApps(reg: OntologyRegistry): AppSummary[] {
 export async function computeDashboard(
   id?: string,
   chosen: Record<string, string> = {},
+  /**
+   * 範囲を外から渡す。省略すると「いまログインしている人」の範囲。
+   * 一般公開の口だけが `publicAccess()` を渡す（そこにはログインしている人がいない）。
+   */
+  given?: Access,
 ): Promise<{
   id: string;
   title: string;
@@ -316,7 +321,7 @@ export async function computeDashboard(
    * 「この業務アプリは、この業務に入っていない型の行を表に出す」を挙げて見せる
    * （`dashboardLeaks`）。黙って通すのではなく、見えるようにして人に判断させる。
    */
-  const access = await currentAccess();
+  const access = given ?? (await currentAccess());
   const visible = reg.dashboards.filter((d) => canOpenDashboard(access, d.id));
   if (id && !canOpenDashboard(access, id))
     throw new NotEntitledError("この業務アプリを開く権限がありません");

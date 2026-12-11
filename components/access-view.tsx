@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Minus, Lock, Plus, Trash2, AlertTriangle, Users, Layers } from "lucide-react";
+import {
+  Check,
+  Minus,
+  Lock,
+  Plus,
+  Trash2,
+  AlertTriangle,
+  Users,
+  Layers,
+  Globe,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +55,23 @@ type Data = {
   objects: { type: string; label: string; attributes: { name: string; label: string }[] }[];
   dashboards: { id: string; label: string }[];
   grantable: Capability[];
+  published: { key: string; dashboardId: string; note: string; createdAt: string }[];
+  /** この作業空間が公開を受け持つか（FDEMOC_PUBLIC_TENANT）。 */
+  publicEnabled: boolean;
   warnings: Warnings;
+};
+
+/** 公開する前に人に見せるもの（実データで数えたもの）。 */
+type Preview = {
+  title: string;
+  tiles: {
+    title: string;
+    viz: string;
+    object: string;
+    publishable: boolean;
+    reason: string | null;
+    risk: { groups: number; smallest: number; singletons: number } | null;
+  }[];
 };
 
 const CAP_LABEL: Record<string, string> = {
@@ -140,6 +166,8 @@ export function AccessView({ role }: { role: Role }) {
         d && (
           <>
             <WarningPanel d={d} />
+
+            <PublishPanel d={d} send={send} />
 
             {/* ── 業務 ───────────────────────────── */}
             <section className="space-y-3 rounded-lg border bg-card p-4">
@@ -369,6 +397,163 @@ export function AccessView({ role }: { role: Role }) {
         </p>
       </section>
     </div>
+  );
+}
+
+/**
+ * 一般公開。**アカウントを持たない人が開ける**ので、ほかの節とは別物として扱う。
+ *
+ * 公開する前に、実データで数えた「何が出るか」を必ず見せる。
+ * 公開は止められるが、**見られたものは戻せない**。
+ */
+function PublishPanel({
+  d,
+  send,
+}: {
+  d: Data;
+  send: (method: "PUT" | "DELETE", body: unknown) => Promise<void>;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [note, setNote] = useState("");
+
+  async function open(id: string) {
+    setTarget(id);
+    setPreview(null);
+    setNote("");
+    const res = await fetch(`/api/access?preview=${encodeURIComponent(id)}`);
+    if (res.ok) setPreview(await res.json());
+  }
+
+  const base = typeof window === "undefined" ? "" : window.location.origin;
+  const publishable = preview?.tiles.filter((t) => t.publishable) ?? [];
+  const risky = publishable.filter((t) => t.risk && t.risk.singletons > 0);
+
+  return (
+    <section className="space-y-3 rounded-lg border bg-card p-4">
+      <div className="flex items-center gap-2">
+        <Globe className="size-4 text-primary" />
+        <h2 className="text-sm font-semibold">一般公開（アカウントを持たない人に見せる）</h2>
+      </div>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        業務アプリを、ログインなしで開けるリンクにします。<strong>集計だけ</strong>が出ます
+        ―― 行をそのまま出す一覧と入力欄は公開しません。リンクは推測できない鍵付きで、
+        一覧も作らず検索エンジンにも載せません。
+        <strong>公開は止められますが、見られたものは戻せません。</strong>
+      </p>
+      {!d.publicEnabled && (
+        <p className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs">
+          この作業空間は公開を受け持っていません（<code>FDEMOC_PUBLIC_TENANT</code>）。
+          公開してもリンクを開けません。
+        </p>
+      )}
+
+      {d.published.map((p) => {
+        const app = d.dashboards.find((x) => x.id === p.dashboardId);
+        return (
+          <div key={p.key} className="space-y-1.5 rounded-md border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge>公開中</Badge>
+              <span className="text-sm font-medium">{app?.label ?? p.dashboardId}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void send("DELETE", { kind: "publish", dashboardId: p.dashboardId })}
+              >
+                公開を止める
+              </Button>
+            </div>
+            {p.note && <p className="text-xs text-muted-foreground">{p.note}</p>}
+            <p className="break-all rounded bg-muted px-2 py-1 font-mono text-[11px]">
+              {base}/d/{p.key}
+            </p>
+          </div>
+        );
+      })}
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-40 shrink-0 text-xs text-muted-foreground">公開するものを選ぶ</span>
+        {d.dashboards
+          .filter((x) => !d.published.some((p) => p.dashboardId === x.id))
+          .map((x) => (
+            <button
+              key={x.id}
+              onClick={() => void open(x.id)}
+              className={
+                "rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
+                (target === x.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "hover:bg-accent")
+              }
+            >
+              {x.label}
+            </button>
+          ))}
+      </div>
+
+      {target && (
+        <div className="space-y-2 rounded-md border border-primary/40 p-3">
+          {!preview ? (
+            <p className="text-xs text-muted-foreground">数えています…</p>
+          ) : (
+            <>
+              <p className="text-xs font-medium">公開すると、この内容が誰でも見られます</p>
+              <ul className="space-y-1 text-xs">
+                {preview.tiles.map((t, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-1.5">
+                    {t.publishable ? (
+                      <Badge variant="secondary">出る</Badge>
+                    ) : (
+                      <Badge variant="outline">出ない</Badge>
+                    )}
+                    <span>{t.title}</span>
+                    {t.reason && <span className="text-muted-foreground">（{t.reason}）</span>}
+                    {t.publishable && t.risk && (
+                      <span
+                        className={
+                          t.risk.singletons > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
+                        }
+                      >
+                        {t.risk.groups} 区分・最小 {t.risk.smallest} 件
+                        {t.risk.singletons > 0 && `（1 件のまとまりが ${t.risk.singletons} 個）`}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {risky.length > 0 && (
+                <p className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs leading-relaxed">
+                  <strong>1 件だけのまとまりがあります。</strong>
+                  その 1 件が誰か分かる場合があります（伏せてはいません ―― 死者数のように
+                  小さくても公表すべき数があるので、機械では決められません）。
+                  公表してよい数かどうかを確かめてください。
+                </p>
+              )}
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="但し書き（例: 2026年12月11日 17時時点の集計）"
+                className="h-8 text-sm"
+              />
+              <Button
+                size="sm"
+                onClick={async () => {
+                  await send("PUT", {
+                    kind: "publish",
+                    dashboardId: target,
+                    note,
+                    seenTiles: publishable.length,
+                  });
+                  setTarget(null);
+                }}
+              >
+                {publishable.length} 件のウィジェットを公開する
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
