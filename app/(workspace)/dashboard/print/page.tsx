@@ -33,6 +33,8 @@ export default async function ReportPage({
     if (isAccessError(e)) return <NotPermitted message={e.message} />;
     throw e;
   }
+  // 名指しされたアプリが無い。権限の話ではないので、そう書く
+  if (!dash) return <NotPermitted message="この業務アプリは見つかりません（削除された可能性があります）。" />;
   const print = (await loadRegistry()).printSettings;
   const subtitle = dash.params.map((p) => `${p.label}: ${p.value}`).join("　");
   const printedAt = new Date().toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });

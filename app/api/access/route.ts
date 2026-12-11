@@ -26,7 +26,12 @@ import {
 } from "@/lib/accounts/scope";
 import type { Capability } from "@/lib/accounts/capabilities";
 import { listPublic, publicTenant, publish, unpublish } from "@/lib/publish/store";
-import { groupRisk, isPublishable, whyNotPublishable } from "@/lib/publish/view";
+import {
+  danglingPublications,
+  groupRisk,
+  isPublishable,
+  whyNotPublishable,
+} from "@/lib/publish/view";
 import { computeDashboard } from "@/lib/dashboard/compute";
 import { currentTenant } from "@/lib/tenants/context";
 
@@ -54,9 +59,14 @@ function dashboardObjectMap(
  * 「どのウィジェットが出るか」と「まとまりが小さくないか」を**実データで**数えて返す。
  * 小さいまとまりを機械で伏せない ―― 死者数のように小さくても公表すべき数はあるし、
  * 逆に 5 件でも特定される場合がある。数を見せて、人に決めさせる。
+ *
+ * **絞り込みも必ず出す。** 絞り込みの選択肢は実在値の一覧なので、
+ * 氏名のような属性に付いていると、選択肢そのものが名簿になる
+ * （ウィジェットの区分だけ見せて、ここを見せていなかった）。
  */
 async function publishPreview(dashboardId: string) {
   const dash = await computeDashboard(dashboardId, {});
+  if (!dash) return null;
   return {
     title: dash.title,
     tiles: dash.tiles.map((t) => ({
@@ -67,12 +77,23 @@ async function publishPreview(dashboardId: string) {
       reason: whyNotPublishable(t.viz),
       risk: groupRisk(("data" in t ? t.data : []) ?? []),
     })),
+    params: dash.params.map((p) => ({
+      label: p.label,
+      count: p.options.length,
+      // 中身も数件見せる。件数だけだと「43 件」が年度なのか氏名なのか分からない
+      sample: p.options.slice(0, 3),
+    })),
   };
 }
 
 async function getRoute(req: Request) {
   const preview = new URL(req.url).searchParams.get("preview");
-  if (preview) return NextResponse.json(await publishPreview(preview));
+  if (preview) {
+    const pv = await publishPreview(preview);
+    return pv
+      ? NextResponse.json(pv)
+      : NextResponse.json({ error: "not found" }, { status: 404 });
+  }
 
   const [reg, groups, scopes, grants, members, memberGroups] = await Promise.all([
     loadRegistry(),
@@ -118,6 +139,7 @@ async function getRoute(req: Request) {
         objects.map((o) => o.type),
       ),
       leaks: dashboardLeaks(scopes, dashboardObjectMap(reg.dashboards)),
+      stalePublications: danglingPublications(published, dashboards.map((d) => d.id)),
     },
   });
 }
@@ -177,7 +199,14 @@ async function putRoute(req: Request) {
     });
   else if (b.kind === "memberGroups") await setMemberGroups(b.userId, b.groupIds);
   else if (b.kind === "publish") {
-    const now = (await publishPreview(b.dashboardId)).tiles.filter((t) => t.publishable).length;
+    const pv = await publishPreview(b.dashboardId);
+    // 先頭のアプリにすり替わらなくなったので、ここで初めて「無い」が届く
+    if (!pv)
+      return NextResponse.json(
+        { error: `業務アプリ「${b.dashboardId}」は見つかりません。` },
+        { status: 404 },
+      );
+    const now = pv.tiles.filter((t) => t.publishable).length;
     if (now !== b.seenTiles)
       return NextResponse.json(
         {

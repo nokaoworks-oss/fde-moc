@@ -52,3 +52,19 @@ export function groupRisk(data: readonly { key: string; count: number }[]): Grou
     singletons: counts.filter((c) => c <= 1).length,
   };
 }
+
+/**
+ * 公開しているのに、指しているアプリがもう無いもの（画面と CI で共用）。
+ *
+ * 公開を止めれば鍵は消えるが、**アプリのほうを消しても公開の行は残る**。
+ * 残った行は空のページを出すだけでなく、同じ id でアプリを作り直されたら
+ * 誰も承認していない中身をそのリンクから出す。黙って腐らせずに挙げる
+ * （業務の参照切れ＝`danglingScopeRefs` と同じ構え）。
+ */
+export function danglingPublications(
+  published: readonly { key: string; dashboardId: string }[],
+  knownDashboards: readonly string[],
+): string[] {
+  const known = new Set(knownDashboards);
+  return published.filter((p) => !known.has(p.dashboardId)).map((p) => p.dashboardId);
+}

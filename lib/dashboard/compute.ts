@@ -296,7 +296,7 @@ export async function computeDashboard(
    * 一般公開の口だけが `publicAccess()` を渡す（そこにはログインしている人がいない）。
    */
   given?: Access,
-): Promise<{
+): Promise<null | {
   id: string;
   title: string;
   tiles: ComputedTile[];
@@ -326,7 +326,13 @@ export async function computeDashboard(
   if (id && !canOpenDashboard(access, id))
     throw new NotEntitledError("この業務アプリを開く権限がありません");
   const apps = listApps({ ...reg, dashboards: visible });
-  const dash = (id && visible.find((d) => d.id === id)) || visible[0];
+
+  // **名指ししたものが無ければ、黙って別のものに落とさない。**
+  // 先頭に落とすと、消えたアプリの公開リンクが別のアプリを映したり、
+  // 公開前のプレビューが「公開する相手とは別のアプリ」を見せたりする
+  // （実際にそうなっていた）。無いなら無いと言って、呼ぶ側に 404 を返させる。
+  const dash = id ? visible.find((d) => d.id === id) : visible[0];
+  if (id && !dash) return null;
   if (!dash) return { id: "", title: "ダッシュボード", tiles: [], def: [], apps, params: [] };
   const requiredOf = (type: string) => rowGroupsFor(access, type);
   const params = await resolveParams(dash.params ?? [], chosen, requiredOf, idx);

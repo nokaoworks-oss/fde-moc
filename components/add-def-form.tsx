@@ -59,6 +59,12 @@ export function AddDefForm({
       }
       close();
       router.refresh();
+    } catch (e) {
+      // **黙って戻らない。** 通信が落ちたとき、以前は回転が止まるだけで
+      // 何も出さなかったので、押した人には「効いたのかどうか」が分からなかった
+      setError(
+        `保存できませんでした（${e instanceof Error ? e.message : "通信エラー"}）。通信を確かめて、もう一度お試しください。`,
+      );
     } finally {
       setSaving(false);
     }

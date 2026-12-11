@@ -35,6 +35,10 @@ export async function GET(req: Request) {
     const row = await findPublic(key);
     if (!row) return null;
     const dash = await computeDashboard(row.dashboardId, chosen, publicAccess(row.dashboardId));
+    // 公開した後でアプリが消された。**空のページを出さない** ――
+    // 「中身が無い」と「公開されていない」は見ている人には区別がつかないし、
+    // 同じ id で別のアプリが作り直されたら、誰も承認していない中身が出てしまう
+    if (!dash) return null;
     return {
       title: dash.title,
       note: row.note,

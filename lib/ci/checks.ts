@@ -12,6 +12,8 @@ import { validateCheck } from "@/lib/checks/validate";
 import { isAccessError } from "@/lib/auth/session";
 import { listScopes } from "@/lib/accounts/access-store";
 import { dashboardLeaks, danglingScopeRefs, unassignedObjects } from "@/lib/accounts/scope";
+import { danglingPublications } from "@/lib/publish/view";
+import { listPublic } from "@/lib/publish/store";
 import type { CIIssue, CheckResult } from "@/lib/ci/types";
 // ここは **検証の合成点**。用途特化の機能の検証を足すならこの 1 箇所に足す
 // （基盤 → 用途特化 の向きの依存を許すのはここだけ）。
@@ -356,6 +358,18 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
   const scopes = await listScopes();
   const objIdx = indexObjects(reg.objects);
   const accessIssues: CIIssue[] = [];
+
+  // **業務が 1 つも無くても見る。** 一般公開は業務の設定と関係なく成立するので、
+  // `if (scopes.length)` の中に入れると、業務を配る前の作業空間では黙る
+  // （実際にそう書いてしまい、業務 0 件では一度も出なかった）
+  for (const d of danglingPublications(await listPublic(), reg.dashboards.map((x) => x.id)))
+    accessIssues.push({
+      message: `一般公開しているアプリ「${d}」が、もう存在しない`,
+      cause:
+        "配ったリンクは生きたままです。同じ id でアプリを作り直すと、誰も公開を承認していない中身がそのリンクから出ます",
+      fix: "アクセス管理で公開を止めるか、そのアプリを元に戻してください",
+    });
+
   if (scopes.length) {
     for (const t of unassignedObjects(scopes, reg.objects.map((o) => o.type)))
       accessIssues.push({
@@ -392,12 +406,14 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
   results.push({
     name: "アクセス権の取りこぼし",
     ok: true,
+    // 件数を先に見る。業務が未設定でも一般公開の取りこぼしは出るので、
+    // 「業務が未設定」を先に書くと、下に並んでいる指摘と食い違う
     detail:
-      scopes.length === 0
-        ? "業務が未設定（単体インストールでは使いません）"
-        : accessIssues.length === 0
-          ? `${scopes.length}件の業務すべて問題なし`
-          : `${accessIssues.length}件が要確認`,
+      accessIssues.length > 0
+        ? `${accessIssues.length}件が要確認`
+        : scopes.length === 0
+          ? "業務が未設定（単体インストールでは使いません）"
+          : `${scopes.length}件の業務すべて問題なし`,
     issues: accessIssues.length ? accessIssues : undefined,
   });
 

@@ -90,6 +90,7 @@ export async function fromDashboard(
   chosen: Record<string, string>,
 ): Promise<ExportDoc> {
   const dash = await computeDashboard(id, chosen);
+  if (!dash) throw new Error(`業務アプリ「${id}」は見つかりません`);
   const tables: ExportTable[] = [];
 
   const stats = dash.tiles.filter((t) => t.viz === "stat");

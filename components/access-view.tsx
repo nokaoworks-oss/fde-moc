@@ -41,9 +41,11 @@ import { generateId } from "@/lib/utils";
  */
 
 type Warnings = {
-  dangling: { scope: string; kind: "object" | "dashboard"; ref: string }[];
+  dangling: { scope: string; kind: "object" | "dashboard" | "lineage"; ref: string }[];
   unassigned: string[];
   leaks: { scope: string; dashboard: string; objects: string[] }[];
+  /** 公開したまま、指しているアプリが消えたもの。リンクは生きている。 */
+  stalePublications: string[];
 };
 
 type Data = {
@@ -65,6 +67,8 @@ type Data = {
 /** 公開する前に人に見せるもの（実データで数えたもの）。 */
 type Preview = {
   title: string;
+  /** 絞り込みの選択肢は実在値の一覧 ―― 氏名に付いていれば、それ自体が名簿になる。 */
+  params: { label: string; count: number; sample: string[] }[];
   tiles: {
     title: string;
     viz: string;
@@ -537,6 +541,23 @@ function PublishPanel({
                   </li>
                 ))}
               </ul>
+              {preview.params.length > 0 && (
+                <div className="space-y-1 rounded border border-amber-500/40 bg-amber-500/5 p-2">
+                  <p className="text-xs font-medium">
+                    絞り込みの選択肢も、そのまま誰でも見られます
+                  </p>
+                  {preview.params.map((p, i) => (
+                    <p key={i} className="text-xs">
+                      「{p.label}」{p.count} 件：{p.sample.join("・")}
+                      {p.count > p.sample.length && " …"}
+                    </p>
+                  ))}
+                  <p className="text-xs text-muted-foreground">
+                    ここに氏名や住所のような値が並んでいたら、公開しないでください。
+                    選択肢は実在する値をそのまま並べます。
+                  </p>
+                </div>
+              )}
               {risky.length > 0 && (
                 <p className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs leading-relaxed">
                   <strong>1 件だけのまとまりがあります。</strong>
@@ -575,8 +596,9 @@ function PublishPanel({
 
 /** 配ったものだけを見ていると気づけないことを、上に出す。 */
 function WarningPanel({ d }: { d: Data }) {
-  const { dangling, unassigned, leaks } = d.warnings;
-  if (!dangling.length && !unassigned.length && !leaks.length) return null;
+  const { dangling, unassigned, leaks, stalePublications } = d.warnings;
+  if (!dangling.length && !unassigned.length && !leaks.length && !stalePublications.length)
+    return null;
   const scopeLabel = (id: string) => d.scopes.find((s) => s.id === id)?.label ?? id;
   const objLabel = (t: string) => d.objects.find((o) => o.type === t)?.label ?? t;
   return (
@@ -585,6 +607,13 @@ function WarningPanel({ d }: { d: Data }) {
         <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
         点検
       </div>
+      {stalePublications.map((id) => (
+        <p key={id} className="text-xs leading-relaxed">
+          <strong>一般公開しているアプリ「{id}」が、もう存在しません。</strong>
+          配ったリンクは生きたままです。同じ機械キーでアプリを作り直すと、
+          誰も公開を承認していない中身がそのリンクから出ます。公開を止めてください。
+        </p>
+      ))}
       <ul className="space-y-1 text-xs">
         {unassigned.map((t) => (
           <li key={`u-${t}`}>

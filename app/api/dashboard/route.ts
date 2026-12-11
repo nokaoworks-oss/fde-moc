@@ -15,7 +15,10 @@ async function getRoute(req: Request) {
   // p_<name>=<value> を実行時パラメータとして受ける（年度選択など）
   const chosen: Record<string, string> = {};
   for (const [k, v] of sp) if (k.startsWith("p_")) chosen[k.slice(2)] = v;
-  return NextResponse.json(await computeDashboard(id, chosen));
+  const dash = await computeDashboard(id, chosen);
+  // 名指しされたのに無い。先頭のアプリを黙って返すと、選んだものと違うものが出る
+  if (!dash) return NextResponse.json({ error: "not found" }, { status: 404 });
+  return NextResponse.json(dash);
 }
 
 export const GET = withRoute(getRoute);
