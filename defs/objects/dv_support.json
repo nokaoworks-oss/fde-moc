@@ -1,0 +1,87 @@
+{
+  "type": "dv_support",
+  "label": "見守り相談支援",
+  "titleAttribute": "name",
+  "attributes": [
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "name",
+      "label": "氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "visited_on",
+      "label": "実施日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "contact_method",
+      "label": "実施区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "organization",
+      "label": "実施機関",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "staff",
+      "label": "担当者",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "contact_result",
+      "label": "接触結果",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "topics",
+      "label": "相談内容区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "support_detail",
+      "label": "支援内容",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "referred_to",
+      "label": "つないだ先",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "watch_level",
+      "label": "見守り区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "next_planned_on",
+      "label": "次回予定日",
+      "type": "date",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "victim",
+      "label": "被災者",
+      "to": "dv_victim",
+      "cardinality": "one"
+    }
+  ]
+}

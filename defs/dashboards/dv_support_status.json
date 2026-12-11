@@ -1,0 +1,119 @@
+{
+  "id": "dv_support_status",
+  "title": "② 世帯への支援の行き渡り",
+  "group": "被災者支援アプリ",
+  "description": "義援金とみなし仮設が世帯に行き渡っているかを見る。未申請のまま残っているものを拾う。",
+  "params": [],
+  "tiles": [
+    {
+      "id": "s1",
+      "title": "義援金の支給済 件数",
+      "viz": "stat",
+      "object": "dv_donation",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "status",
+          "op": "eq",
+          "value": "支給済"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "s2",
+      "title": "支給額の合計",
+      "viz": "stat",
+      "object": "dv_donation",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "amount"
+      },
+      "filter": [
+        {
+          "attribute": "status",
+          "op": "eq",
+          "value": "支給済"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "s3",
+      "title": "支援の区分別 支給額",
+      "viz": "bar",
+      "object": "dv_donation",
+      "groupBy": "support_category",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "sum",
+        "attribute": "amount"
+      },
+      "filter": [
+        {
+          "attribute": "status",
+          "op": "eq",
+          "value": "支給済"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "s4",
+      "title": "未申請のまま残っているもの",
+      "viz": "table",
+      "object": "dv_donation",
+      "columns": [
+        "household_id",
+        "applicant_name",
+        "allocation_round",
+        "support_category",
+        "amount"
+      ],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "status",
+          "op": "eq",
+          "value": "未申請"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "s5",
+      "title": "みなし仮設の入居状況",
+      "viz": "table",
+      "object": "dv_housing",
+      "columns": [
+        "household_id",
+        "tenant_name",
+        "household_size",
+        "property_name",
+        "monthly_rent",
+        "rent_cap",
+        "contract_start",
+        "supply_deadline",
+        "extension_count",
+        "status"
+      ],
+      "width": "full",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "household_id",
+          "order": "asc"
+        }
+      ]
+    }
+  ]
+}

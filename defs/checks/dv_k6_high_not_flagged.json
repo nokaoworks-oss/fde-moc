@@ -1,0 +1,20 @@
+{
+  "id": "dv_k6_high_not_flagged",
+  "label": "K6高度リスクなのに要確認者になっていない",
+  "object": "dv_assessment",
+  "when": [
+    {
+      "attribute": "k6_band",
+      "op": "contains",
+      "value": "高度リスク"
+    },
+    {
+      "attribute": "needs_check",
+      "op": "ne",
+      "value": "該当"
+    }
+  ],
+  "severity": "error",
+  "message": "K6が13点以上（高度リスク）なのに、要確認者の欄が「該当」になっていません。",
+  "hint": "区分と要確認者は手入力のため食い違うことがあります。回答票に戻って保健師が確認してください。自動では直しません。"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "dv_housing_deadline",
+  "label": "みなし仮設の供与期限が近い",
+  "object": "dv_housing",
+  "when": [
+    {
+      "attribute": "moved_out_on",
+      "op": "empty",
+      "value": ""
+    },
+    {
+      "attribute": "supply_deadline",
+      "op": "lte",
+      "value": "2026-12-31"
+    }
+  ],
+  "severity": "warn",
+  "message": "退去の記録がないまま、供与期限（原則2年）が近づいています。",
+  "hint": "延長を希望する場合は市町経由で延長申出書の提出が要ります。退去届は退去の40日前までです。"
+}

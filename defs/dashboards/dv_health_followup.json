@@ -1,0 +1,135 @@
+{
+  "id": "dv_health_followup",
+  "title": "③ 見守りと健康のフォロー",
+  "group": "被災者支援アプリ",
+  "description": "健康調査の要確認者と、見守り訪問の実施状況を突き合わせる。",
+  "params": [],
+  "tiles": [
+    {
+      "id": "h1",
+      "title": "要確認者の人数",
+      "viz": "stat",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "needs_check",
+          "op": "eq",
+          "value": "該当"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h2",
+      "title": "K6 区分別 件数",
+      "viz": "donut",
+      "object": "dv_assessment",
+      "groupBy": "k6_band",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h3",
+      "title": "住居の種類別 K6 平均点",
+      "viz": "column",
+      "object": "dv_assessment",
+      "groupBy": "housing_type",
+      "columns": [],
+      "width": "half",
+      "measure": {
+        "fn": "avg",
+        "attribute": "k6_score"
+      },
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h4",
+      "title": "フォローが未対応の要確認者",
+      "viz": "table",
+      "object": "dv_assessment",
+      "columns": [
+        "name",
+        "fiscal_year",
+        "k6_score",
+        "k6_band",
+        "treatment_status",
+        "check_reason"
+      ],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "needs_check",
+          "op": "eq",
+          "value": "該当"
+        },
+        {
+          "attribute": "follow_up",
+          "op": "eq",
+          "value": "未対応"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h5",
+      "title": "見守り区分別 訪問件数",
+      "viz": "bar",
+      "object": "dv_support",
+      "groupBy": "watch_level",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h6",
+      "title": "実施区分別 件数",
+      "viz": "pie",
+      "object": "dv_support",
+      "groupBy": "contact_method",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "h7",
+      "title": "直近の見守り記録",
+      "viz": "table",
+      "object": "dv_support",
+      "columns": [
+        "visited_on",
+        "name",
+        "contact_method",
+        "organization",
+        "staff",
+        "contact_result",
+        "topics",
+        "referred_to",
+        "watch_level",
+        "next_planned_on"
+      ],
+      "width": "full",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "visited_on",
+          "order": "desc"
+        }
+      ],
+      "limit": 60
+    }
+  ]
+}

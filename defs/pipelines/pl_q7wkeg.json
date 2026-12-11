@@ -1,0 +1,123 @@
+{
+  "kind": "objectify",
+  "id": "pl_q7wkeg",
+  "label": "被災者台帳のオブジェクト化",
+  "source": "ds_bdj1qo",
+  "target": "dv_victim",
+  "targetLabel": "被災者台帳",
+  "idColumn": "被災者ID",
+  "map": [
+    {
+      "attribute": "name",
+      "column": "氏名",
+      "label": "氏名"
+    },
+    {
+      "attribute": "kana",
+      "column": "フリガナ",
+      "label": "フリガナ"
+    },
+    {
+      "attribute": "birth_date",
+      "column": "生年月日",
+      "label": "生年月日"
+    },
+    {
+      "attribute": "age",
+      "column": "年齢",
+      "label": "年齢"
+    },
+    {
+      "attribute": "sex",
+      "column": "性別",
+      "label": "性別"
+    },
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "head_name",
+      "column": "世帯主氏名",
+      "label": "世帯主氏名"
+    },
+    {
+      "attribute": "relation",
+      "column": "続柄",
+      "label": "続柄"
+    },
+    {
+      "attribute": "household_type",
+      "column": "世帯区分",
+      "label": "世帯区分"
+    },
+    {
+      "attribute": "address_at_disaster",
+      "column": "住所（被災時）",
+      "label": "住所（被災時）"
+    },
+    {
+      "attribute": "current_residence",
+      "column": "居所（現在）",
+      "label": "居所（現在）"
+    },
+    {
+      "attribute": "housing_type",
+      "column": "住居の種類",
+      "label": "住居の種類"
+    },
+    {
+      "attribute": "phone",
+      "column": "電話番号",
+      "label": "電話番号"
+    },
+    {
+      "attribute": "mobile",
+      "column": "携帯電話番号",
+      "label": "携帯電話番号"
+    },
+    {
+      "attribute": "damage_level",
+      "column": "住家の被害認定結果",
+      "label": "住家の被害認定結果"
+    },
+    {
+      "attribute": "damage_assessed_on",
+      "column": "被害認定日",
+      "label": "被害認定日"
+    },
+    {
+      "attribute": "personal_injury",
+      "column": "人的被害の状況",
+      "label": "人的被害の状況"
+    },
+    {
+      "attribute": "death_date",
+      "column": "死亡日",
+      "label": "死亡日"
+    },
+    {
+      "attribute": "special_needs",
+      "column": "要配慮者区分",
+      "label": "要配慮者区分"
+    },
+    {
+      "attribute": "certificate_status",
+      "column": "罹災証明書の交付状況",
+      "label": "罹災証明書の交付状況"
+    },
+    {
+      "attribute": "consent_to_share",
+      "column": "台帳情報提供の同意",
+      "label": "台帳情報提供の同意"
+    },
+    {
+      "attribute": "registered_on",
+      "column": "台帳登録日",
+      "label": "台帳登録日"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}

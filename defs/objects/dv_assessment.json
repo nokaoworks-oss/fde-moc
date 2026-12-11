@@ -1,0 +1,147 @@
+{
+  "type": "dv_assessment",
+  "label": "こころとからだのアセスメント実施状況",
+  "titleAttribute": "name",
+  "attributes": [
+    {
+      "name": "name",
+      "label": "氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "fiscal_year",
+      "label": "実施年度",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "conducted_on",
+      "label": "実施日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "response_method",
+      "label": "回答方法",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "housing_type",
+      "label": "住居の種類",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "checkup_status",
+      "label": "健康診断の受診状況",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "balanced_meals",
+      "label": "そろった食事の1日の回数",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "weight_change",
+      "label": "半年前と比べた体重の増減",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "exercise",
+      "label": "運動習慣",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "going_out",
+      "label": "外出の頻度",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "oral_condition",
+      "label": "歯と口の状態",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "has_illness",
+      "label": "治療中の病気",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "treatment_status",
+      "label": "治療状況",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "k6_score",
+      "label": "K6合計点",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "k6_band",
+      "label": "K6区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "loneliness",
+      "label": "孤独感",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sleep_hours",
+      "label": "睡眠時間",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "purpose_in_life",
+      "label": "生きがい",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "needs_check",
+      "label": "要確認者",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "check_reason",
+      "label": "確認事由",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "follow_up",
+      "label": "フォロー状況",
+      "type": "string",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "victim",
+      "label": "被災者",
+      "to": "dv_victim",
+      "cardinality": "one"
+    }
+  ]
+}

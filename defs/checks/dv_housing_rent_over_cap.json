@@ -1,0 +1,12 @@
+{
+  "id": "dv_housing_rent_over_cap",
+  "label": "みなし仮設の月額家賃が上限額を超えている",
+  "object": "dv_housing",
+  "when": [
+    { "attribute": "monthly_rent", "op": "gt", "value": "", "valueAttribute": "rent_cap" },
+    { "attribute": "moved_out_on", "op": "empty", "value": "" }
+  ],
+  "severity": "warn",
+  "message": "月額家賃が家賃上限額（2人以下6万／3〜4人8万／5人以上11万）を超えています。",
+  "hint": "超過分を個人負担にはできません。世帯人員の変更（様式第10号）後は、貸主との家賃交渉・転居・入居決定取消（様式第11号）のどれにするかを人が判断してください。"
+}

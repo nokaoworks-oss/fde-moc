@@ -1,0 +1,123 @@
+{
+  "type": "dv_housing",
+  "label": "みなし仮設住宅入居状況",
+  "titleAttribute": "tenant_name",
+  "attributes": [
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "tenant_name",
+      "label": "名義人氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_size",
+      "label": "入居世帯人数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applied_on",
+      "label": "入居申込日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "decided_on",
+      "label": "入居決定日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "property_name",
+      "label": "物件名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "property_address",
+      "label": "物件所在地",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "landlord",
+      "label": "貸主",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "agent",
+      "label": "仲介業者",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "monthly_rent",
+      "label": "月額家賃",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "rent_cap",
+      "label": "家賃上限額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "contract_start",
+      "label": "契約開始日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "supply_deadline",
+      "label": "供与期限",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "extension_count",
+      "label": "延長回数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "move_out_notice_on",
+      "label": "退去届提出日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "moved_out_on",
+      "label": "退去日",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "status",
+      "label": "状態",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "note",
+      "label": "備考",
+      "type": "string",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "tenant",
+      "label": "名義人",
+      "to": "dv_victim",
+      "cardinality": "one"
+    }
+  ]
+}

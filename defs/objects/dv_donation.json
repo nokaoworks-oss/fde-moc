@@ -1,0 +1,81 @@
+{
+  "type": "dv_donation",
+  "label": "義援金支給状況",
+  "titleAttribute": "applicant_name",
+  "attributes": [
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applicant_name",
+      "label": "申請者氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applicant_relation",
+      "label": "被災者と申請者の関係",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "donor",
+      "label": "義援金の主体",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "allocation_round",
+      "label": "配分次",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "support_category",
+      "label": "支援の区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applied_on",
+      "label": "申請日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "decided_on",
+      "label": "支給決定日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "amount",
+      "label": "支給額",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "paid_on",
+      "label": "支給日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "status",
+      "label": "状態",
+      "type": "string",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "victim",
+      "label": "被災者",
+      "to": "dv_victim",
+      "cardinality": "one"
+    }
+  ]
+}

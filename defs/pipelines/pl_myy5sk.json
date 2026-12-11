@@ -1,0 +1,682 @@
+{
+  "kind": "graph",
+  "id": "pl_myy5sk",
+  "label": "被災者台帳 援護の実施状況（各業務から集約）",
+  "graph": {
+    "nodes": [
+      {
+        "id": "L0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_bdj1qo"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "L1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "select",
+            "columns": [
+              "被災者ID",
+              "氏名",
+              "世帯番号",
+              "住居の種類",
+              "住家の被害認定結果",
+              "罹災証明書の交付状況"
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_n2rdj7"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "Cx",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "compute",
+            "name": "調査日数",
+            "formula": {
+              "kind": "fn",
+              "fn": "dateDiffDays",
+              "args": [
+                {
+                  "kind": "value",
+                  "value": "2000-01-01"
+                },
+                {
+                  "kind": "column",
+                  "column": "調査日"
+                }
+              ]
+            }
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "aggregate",
+            "groupBy": [
+              "世帯番号"
+            ],
+            "aggregations": [
+              {
+                "fn": "max",
+                "column": "調査日数",
+                "name": "最新調査日数"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C2",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C2b",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "compute",
+            "name": "最新との差",
+            "formula": {
+              "kind": "calc",
+              "op": "-",
+              "left": {
+                "kind": "column",
+                "column": "調査日数"
+              },
+              "right": {
+                "kind": "column",
+                "column": "最新調査日数"
+              }
+            }
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C3",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "filter",
+            "where": [
+              {
+                "column": "最新との差",
+                "op": "gte",
+                "value": "0"
+              }
+            ],
+            "match": "all"
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C4",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "select",
+            "columns": [
+              "世帯番号",
+              "住家の被害の程度",
+              "調査日",
+              "状態"
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "C5",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "rename",
+            "renames": [
+              {
+                "from": "住家の被害の程度",
+                "to": "証明書上の被害の程度"
+              },
+              {
+                "from": "調査日",
+                "to": "証明書上の調査日"
+              },
+              {
+                "from": "状態",
+                "to": "証明書の状態"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "G0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_atukw0"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "G1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "filter",
+            "where": [
+              {
+                "column": "状態",
+                "op": "eq",
+                "value": "支給済"
+              }
+            ],
+            "match": "all"
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "G2",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "aggregate",
+            "groupBy": [
+              "世帯番号"
+            ],
+            "aggregations": [
+              {
+                "fn": "count",
+                "name": "義援金_支給済件数"
+              },
+              {
+                "fn": "sum",
+                "column": "支給額",
+                "name": "義援金_支給額合計"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "U0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_atukw0"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "U1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "filter",
+            "where": [
+              {
+                "column": "状態",
+                "op": "eq",
+                "value": "未申請"
+              }
+            ],
+            "match": "all"
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "U2",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "aggregate",
+            "groupBy": [
+              "世帯番号"
+            ],
+            "aggregations": [
+              {
+                "fn": "count",
+                "name": "義援金_未申請件数"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "M0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_be36bw"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "M1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "select",
+            "columns": [
+              "世帯番号",
+              "状態",
+              "供与期限"
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "M2",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "rename",
+            "renames": [
+              {
+                "from": "状態",
+                "to": "みなし仮設_状態"
+              },
+              {
+                "from": "供与期限",
+                "to": "みなし仮設_供与期限"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "W0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_9wghuz"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "Wx",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "compute",
+            "name": "実施日数",
+            "formula": {
+              "kind": "fn",
+              "fn": "dateDiffDays",
+              "args": [
+                {
+                  "kind": "value",
+                  "value": "2000-01-01"
+                },
+                {
+                  "kind": "column",
+                  "column": "実施日"
+                }
+              ]
+            }
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "W1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "aggregate",
+            "groupBy": [
+              "世帯番号"
+            ],
+            "aggregations": [
+              {
+                "fn": "count",
+                "name": "見守り_件数"
+              },
+              {
+                "fn": "max",
+                "column": "実施日数",
+                "name": "見守り_最終実施日数(2000-01-01起点)"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "A0",
+        "op": {
+          "op": "source",
+          "dataset": "ds_ydi713"
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "A1",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "filter",
+            "where": [
+              {
+                "column": "要確認者",
+                "op": "eq",
+                "value": "該当"
+              }
+            ],
+            "match": "all"
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "A2",
+        "op": {
+          "op": "step",
+          "step": {
+            "op": "aggregate",
+            "groupBy": [
+              "被災者ID"
+            ],
+            "aggregations": [
+              {
+                "fn": "count",
+                "name": "健康調査_要確認件数"
+              }
+            ]
+          }
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J1",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J2",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J3",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J4",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J5",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "世帯番号",
+              "right": "世帯番号"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "J6",
+        "op": {
+          "op": "join",
+          "kind": "left",
+          "on": [
+            {
+              "left": "被災者ID",
+              "right": "被災者ID"
+            }
+          ]
+        },
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "edges": [
+      {
+        "from": "L0",
+        "to": "L1"
+      },
+      {
+        "from": "C0",
+        "to": "Cx"
+      },
+      {
+        "from": "Cx",
+        "to": "C2",
+        "handle": "left"
+      },
+      {
+        "from": "Cx",
+        "to": "C1"
+      },
+      {
+        "from": "C1",
+        "to": "C2",
+        "handle": "right"
+      },
+      {
+        "from": "C2",
+        "to": "C2b"
+      },
+      {
+        "from": "C2b",
+        "to": "C3"
+      },
+      {
+        "from": "C3",
+        "to": "C4"
+      },
+      {
+        "from": "C4",
+        "to": "C5"
+      },
+      {
+        "from": "G0",
+        "to": "G1"
+      },
+      {
+        "from": "G1",
+        "to": "G2"
+      },
+      {
+        "from": "U0",
+        "to": "U1"
+      },
+      {
+        "from": "U1",
+        "to": "U2"
+      },
+      {
+        "from": "M0",
+        "to": "M1"
+      },
+      {
+        "from": "M1",
+        "to": "M2"
+      },
+      {
+        "from": "W0",
+        "to": "Wx"
+      },
+      {
+        "from": "Wx",
+        "to": "W1"
+      },
+      {
+        "from": "A0",
+        "to": "A1"
+      },
+      {
+        "from": "A1",
+        "to": "A2"
+      },
+      {
+        "from": "L1",
+        "to": "J1",
+        "handle": "left"
+      },
+      {
+        "from": "C5",
+        "to": "J1",
+        "handle": "right"
+      },
+      {
+        "from": "J1",
+        "to": "J2",
+        "handle": "left"
+      },
+      {
+        "from": "G2",
+        "to": "J2",
+        "handle": "right"
+      },
+      {
+        "from": "J2",
+        "to": "J3",
+        "handle": "left"
+      },
+      {
+        "from": "U2",
+        "to": "J3",
+        "handle": "right"
+      },
+      {
+        "from": "J3",
+        "to": "J4",
+        "handle": "left"
+      },
+      {
+        "from": "M2",
+        "to": "J4",
+        "handle": "right"
+      },
+      {
+        "from": "J4",
+        "to": "J5",
+        "handle": "left"
+      },
+      {
+        "from": "W1",
+        "to": "J5",
+        "handle": "right"
+      },
+      {
+        "from": "J5",
+        "to": "J6",
+        "handle": "left"
+      },
+      {
+        "from": "A2",
+        "to": "J6",
+        "handle": "right"
+      }
+    ],
+    "outputNode": "J6"
+  },
+  "output": {
+    "dataset": "ds_b1jppb"
+  }
+}

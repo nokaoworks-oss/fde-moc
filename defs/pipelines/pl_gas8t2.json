@@ -1,0 +1,128 @@
+{
+  "kind": "objectify",
+  "id": "pl_gas8t2",
+  "label": "こころとからだのアセスメント実施状況のオブジェクト化",
+  "source": "ds_ydi713",
+  "target": "dv_assessment",
+  "targetLabel": "こころとからだのアセスメント実施状況",
+  "idColumn": "実施番号",
+  "map": [
+    {
+      "attribute": "name",
+      "column": "氏名",
+      "label": "氏名"
+    },
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "fiscal_year",
+      "column": "実施年度",
+      "label": "実施年度"
+    },
+    {
+      "attribute": "conducted_on",
+      "column": "実施日",
+      "label": "実施日"
+    },
+    {
+      "attribute": "response_method",
+      "column": "回答方法",
+      "label": "回答方法"
+    },
+    {
+      "attribute": "housing_type",
+      "column": "住居の種類",
+      "label": "住居の種類"
+    },
+    {
+      "attribute": "checkup_status",
+      "column": "健康診断の受診状況",
+      "label": "健康診断の受診状況"
+    },
+    {
+      "attribute": "balanced_meals",
+      "column": "そろった食事の1日の回数",
+      "label": "そろった食事の1日の回数"
+    },
+    {
+      "attribute": "weight_change",
+      "column": "半年前と比べた体重の増減",
+      "label": "半年前と比べた体重の増減"
+    },
+    {
+      "attribute": "exercise",
+      "column": "運動習慣",
+      "label": "運動習慣"
+    },
+    {
+      "attribute": "going_out",
+      "column": "外出の頻度",
+      "label": "外出の頻度"
+    },
+    {
+      "attribute": "oral_condition",
+      "column": "歯と口の状態",
+      "label": "歯と口の状態"
+    },
+    {
+      "attribute": "has_illness",
+      "column": "治療中の病気",
+      "label": "治療中の病気"
+    },
+    {
+      "attribute": "treatment_status",
+      "column": "治療状況",
+      "label": "治療状況"
+    },
+    {
+      "attribute": "k6_score",
+      "column": "K6合計点",
+      "label": "K6合計点"
+    },
+    {
+      "attribute": "k6_band",
+      "column": "K6区分",
+      "label": "K6区分"
+    },
+    {
+      "attribute": "loneliness",
+      "column": "孤独感",
+      "label": "孤独感"
+    },
+    {
+      "attribute": "sleep_hours",
+      "column": "睡眠時間",
+      "label": "睡眠時間"
+    },
+    {
+      "attribute": "purpose_in_life",
+      "column": "生きがい",
+      "label": "生きがい"
+    },
+    {
+      "attribute": "needs_check",
+      "column": "要確認者",
+      "label": "要確認者"
+    },
+    {
+      "attribute": "check_reason",
+      "column": "確認事由",
+      "label": "確認事由"
+    },
+    {
+      "attribute": "follow_up",
+      "column": "フォロー状況",
+      "label": "フォロー状況"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "victim",
+      "column": "被災者ID"
+    }
+  ],
+  "replace": true
+}

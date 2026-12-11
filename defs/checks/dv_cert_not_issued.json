@@ -1,0 +1,15 @@
+{
+  "id": "dv_cert_not_issued",
+  "label": "判定済なのに交付日がない罹災証明書",
+  "object": "dv_certificate",
+  "when": [
+    {
+      "attribute": "issued_on",
+      "op": "empty",
+      "value": ""
+    }
+  ],
+  "severity": "warn",
+  "message": "被害認定の判定は出ていますが、罹災証明書の交付日が記録されていません。",
+  "hint": "交付済であれば交付日を入れてください。未交付であれば申請者へ連絡してください。"
+}

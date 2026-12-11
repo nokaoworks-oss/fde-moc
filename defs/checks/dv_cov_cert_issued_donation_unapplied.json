@@ -1,0 +1,20 @@
+{
+  "id": "dv_cov_cert_issued_donation_unapplied",
+  "label": "【横断】罹災証明書は交付済なのに義援金が未申請の人",
+  "object": "dv_person_coverage",
+  "when": [
+    {
+      "attribute": "cert_delivery",
+      "op": "eq",
+      "value": "交付済"
+    },
+    {
+      "attribute": "donation_unapplied_count",
+      "op": "gt",
+      "value": "0"
+    }
+  ],
+  "severity": "warn",
+  "message": "罹災証明書は交付済なのに、義援金に未申請の配分次が残っている人です（人単位で見た支援漏れの疑い）。",
+  "hint": "世帯の見守り訪問・電話で申請を案内してください。こちらで申請扱いにはしません。台帳の提供同意が不同意の人は市町村以外へつなげません。"
+}

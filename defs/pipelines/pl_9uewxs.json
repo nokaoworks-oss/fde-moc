@@ -1,0 +1,78 @@
+{
+  "kind": "objectify",
+  "id": "pl_9uewxs",
+  "label": "見守り相談支援のオブジェクト化",
+  "source": "ds_9wghuz",
+  "target": "dv_support",
+  "targetLabel": "見守り相談支援",
+  "idColumn": "記録番号",
+  "map": [
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "name",
+      "column": "氏名",
+      "label": "氏名"
+    },
+    {
+      "attribute": "visited_on",
+      "column": "実施日",
+      "label": "実施日"
+    },
+    {
+      "attribute": "contact_method",
+      "column": "実施区分",
+      "label": "実施区分"
+    },
+    {
+      "attribute": "organization",
+      "column": "実施機関",
+      "label": "実施機関"
+    },
+    {
+      "attribute": "staff",
+      "column": "担当者",
+      "label": "担当者"
+    },
+    {
+      "attribute": "contact_result",
+      "column": "接触結果",
+      "label": "接触結果"
+    },
+    {
+      "attribute": "topics",
+      "column": "相談内容区分",
+      "label": "相談内容区分"
+    },
+    {
+      "attribute": "support_detail",
+      "column": "支援内容",
+      "label": "支援内容"
+    },
+    {
+      "attribute": "referred_to",
+      "column": "つないだ先",
+      "label": "つないだ先"
+    },
+    {
+      "attribute": "watch_level",
+      "column": "見守り区分",
+      "label": "見守り区分"
+    },
+    {
+      "attribute": "next_planned_on",
+      "column": "次回予定日",
+      "label": "次回予定日"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "victim",
+      "column": "被災者ID"
+    }
+  ],
+  "replace": true
+}

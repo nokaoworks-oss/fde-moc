@@ -1,0 +1,95 @@
+{
+  "id": "dv_certificate_progress",
+  "title": "① 罹災証明書の交付状況",
+  "group": "被災者支援アプリ",
+  "description": "罹災証明書の申請から交付までの進み具合と、交付日が入っていないものを見る。",
+  "params": [],
+  "tiles": [
+    {
+      "id": "c1",
+      "title": "申請件数",
+      "viz": "stat",
+      "object": "dv_certificate",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "c2",
+      "title": "被害の程度別 件数",
+      "viz": "column",
+      "object": "dv_certificate",
+      "groupBy": "damage_level",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "c3",
+      "title": "調査区分別 件数",
+      "viz": "pie",
+      "object": "dv_certificate",
+      "groupBy": "survey_round",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "c4",
+      "title": "交付日が未記入のもの",
+      "viz": "table",
+      "object": "dv_certificate",
+      "columns": [
+        "household_id",
+        "head_name",
+        "damage_level",
+        "applied_on",
+        "status"
+      ],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "issued_on",
+          "op": "empty",
+          "value": ""
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "c5",
+      "title": "交付一覧",
+      "viz": "table",
+      "object": "dv_certificate",
+      "columns": [
+        "household_id",
+        "head_name",
+        "household_size",
+        "damaged_house_address",
+        "survey_round",
+        "surveyed_on",
+        "loss_ratio",
+        "damage_level",
+        "issued_on",
+        "status"
+      ],
+      "width": "full",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "household_id",
+          "order": "asc"
+        }
+      ],
+      "limit": 100
+    }
+  ]
+}

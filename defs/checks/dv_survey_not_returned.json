@@ -1,0 +1,15 @@
+{
+  "id": "dv_survey_not_returned",
+  "label": "健康調査が未回収",
+  "object": "dv_assessment",
+  "when": [
+    {
+      "attribute": "response_method",
+      "op": "contains",
+      "value": "未回収"
+    }
+  ],
+  "severity": "warn",
+  "message": "健康調査の調査票が回収できていません。",
+  "hint": "再送や見守り訪問の機会に回答を依頼してください。未回収が続く方は見守り担当にも伝えてください。"
+}

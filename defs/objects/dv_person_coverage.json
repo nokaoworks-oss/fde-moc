@@ -1,0 +1,91 @@
+{
+  "type": "dv_person_coverage",
+  "label": "被災者ごとの援護の実施状況",
+  "attributes": [
+    {
+      "name": "name",
+      "label": "氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "housing_type",
+      "label": "住居の種類",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "damage_level",
+      "label": "住家の被害認定結果",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "cert_delivery",
+      "label": "罹災証明書の交付状況",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "cert_state",
+      "label": "証明書の状態",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "donation_paid_count",
+      "label": "義援金_支給済件数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "donation_paid_total",
+      "label": "義援金_支給額合計",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "donation_unapplied_count",
+      "label": "義援金_未申請件数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "kari_status",
+      "label": "みなし仮設_状態",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "kari_deadline",
+      "label": "みなし仮設_供与期限",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "watch_count",
+      "label": "見守り_件数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "watch_last_day",
+      "label": "見守り_最終実施日数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "health_flag_count",
+      "label": "健康調査_要確認件数",
+      "type": "number",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

@@ -1,0 +1,15 @@
+{
+  "id": "dv_cov_ledger_blank_assessment",
+  "label": "【横断】台帳に載っているが罹災証明の交付状況の欄が空の人",
+  "object": "dv_person_coverage",
+  "when": [
+    {
+      "attribute": "cert_delivery",
+      "op": "empty",
+      "value": ""
+    }
+  ],
+  "severity": "warn",
+  "message": "台帳に登録されているが、罹災証明書の交付状況が空です。罹災証明の申請・調査が始まっているか確認が必要です。",
+  "hint": "世帯の他の人が交付済でも本人の欄が空のことがあります（世帯員の追加など）。台帳担当に回してください。"
+}

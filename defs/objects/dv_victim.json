@@ -1,0 +1,140 @@
+{
+  "type": "dv_victim",
+  "label": "被災者台帳",
+  "titleAttribute": "name",
+  "attributes": [
+    {
+      "name": "name",
+      "label": "氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "kana",
+      "label": "フリガナ",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "birth_date",
+      "label": "生年月日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "age",
+      "label": "年齢",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "sex",
+      "label": "性別",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "head_name",
+      "label": "世帯主氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "relation",
+      "label": "続柄",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_type",
+      "label": "世帯区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "address_at_disaster",
+      "label": "住所（被災時）",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "current_residence",
+      "label": "居所（現在）",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "housing_type",
+      "label": "住居の種類",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "phone",
+      "label": "電話番号",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "mobile",
+      "label": "携帯電話番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "damage_level",
+      "label": "住家の被害認定結果",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "damage_assessed_on",
+      "label": "被害認定日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "personal_injury",
+      "label": "人的被害の状況",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "death_date",
+      "label": "死亡日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "special_needs",
+      "label": "要配慮者区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "certificate_status",
+      "label": "罹災証明書の交付状況",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "consent_to_share",
+      "label": "台帳情報提供の同意",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "registered_on",
+      "label": "台帳登録日",
+      "type": "date",
+      "origin": "pipeline"
+    }
+  ],
+  "links": []
+}

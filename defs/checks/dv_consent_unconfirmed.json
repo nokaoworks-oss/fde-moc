@@ -1,0 +1,15 @@
+{
+  "id": "dv_consent_unconfirmed",
+  "label": "台帳情報の提供同意が未確認",
+  "object": "dv_victim",
+  "when": [
+    {
+      "attribute": "consent_to_share",
+      "op": "eq",
+      "value": "未確認"
+    }
+  ],
+  "severity": "warn",
+  "message": "台帳情報を市町村以外へ提供してよいかの同意が確認できていません（災害対策基本法施行規則第8条の5第4号）。",
+  "hint": "提供の求めがあるたびに本人へ確認すると双方の負担になります。訪問や申請受付の機会に確認してください。"
+}

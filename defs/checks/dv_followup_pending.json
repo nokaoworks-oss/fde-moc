@@ -1,0 +1,20 @@
+{
+  "id": "dv_followup_pending",
+  "label": "要確認者なのにフォローが未対応",
+  "object": "dv_assessment",
+  "when": [
+    {
+      "attribute": "needs_check",
+      "op": "eq",
+      "value": "該当"
+    },
+    {
+      "attribute": "follow_up",
+      "op": "eq",
+      "value": "未対応"
+    }
+  ],
+  "severity": "error",
+  "message": "健康調査で「要確認者」と判定された方に、保健師等の確認が入った記録がありません。",
+  "hint": "市町の保健師または地域支え合いセンターに連絡し、確認の要否を人が判断してください。"
+}

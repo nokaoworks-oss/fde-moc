@@ -1,0 +1,20 @@
+{
+  "id": "dv_cov_kari_without_watch",
+  "label": "【横断】みなし仮設に居るのに見守りの記録が無い人",
+  "object": "dv_person_coverage",
+  "when": [
+    {
+      "attribute": "housing_type",
+      "op": "eq",
+      "value": "みなし仮設住宅"
+    },
+    {
+      "attribute": "watch_count",
+      "op": "empty",
+      "value": ""
+    }
+  ],
+  "severity": "warn",
+  "message": "住居の種類がみなし仮設住宅なのに、世帯の見守り相談支援の記録が1件も無い人です。",
+  "hint": "見守り担当へ回し、訪問計画に載せてください。"
+}

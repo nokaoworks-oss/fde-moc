@@ -1,0 +1,238 @@
+{
+  "id": "dv_person_coverage_status",
+  "title": "④ 被災者ごとの援護の届き方（人単位）",
+  "group": "",
+  "description": "",
+  "params": [],
+  "tiles": [
+    {
+      "id": "p1",
+      "title": "台帳に載っている人数",
+      "viz": "stat",
+      "object": "dv_person_coverage",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p2",
+      "title": "義援金の未申請が残っている人数",
+      "viz": "stat",
+      "object": "dv_person_coverage",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "donation_unapplied_count",
+          "op": "gt",
+          "value": "0"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p3",
+      "title": "見守り記録が1件も無い人数",
+      "viz": "stat",
+      "object": "dv_person_coverage",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "watch_count",
+          "op": "empty",
+          "value": ""
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p4",
+      "title": "罹災証明の欄が空の人数",
+      "viz": "stat",
+      "object": "dv_person_coverage",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "cert_delivery",
+          "op": "empty",
+          "value": ""
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p5",
+      "title": "住居の種類別 人数",
+      "viz": "bar",
+      "object": "dv_person_coverage",
+      "groupBy": "housing_type",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p6",
+      "title": "被害の程度別 人数",
+      "viz": "pie",
+      "object": "dv_person_coverage",
+      "groupBy": "damage_level",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p7",
+      "title": "義援金の未申請が残っている人（世帯ごとに案内）",
+      "viz": "table",
+      "object": "dv_person_coverage",
+      "columns": [
+        "household_id",
+        "name",
+        "damage_level",
+        "housing_type",
+        "donation_unapplied_count",
+        "donation_paid_total"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "donation_unapplied_count",
+          "op": "gt",
+          "value": "0"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "household_id",
+          "order": "asc"
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "title": "見守り記録が1件も無い人（みなし仮設は特に優先）",
+      "viz": "table",
+      "object": "dv_person_coverage",
+      "columns": [
+        "household_id",
+        "name",
+        "housing_type",
+        "damage_level",
+        "cert_delivery"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "watch_count",
+          "op": "empty",
+          "value": ""
+        }
+      ],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "household_id",
+          "order": "asc"
+        }
+      ]
+    },
+    {
+      "id": "p9",
+      "title": "罹災証明の交付状況の欄が空の人",
+      "viz": "table",
+      "object": "dv_person_coverage",
+      "columns": [
+        "household_id",
+        "name",
+        "housing_type",
+        "damage_level",
+        "cert_state"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "cert_delivery",
+          "op": "empty",
+          "value": ""
+        }
+      ],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "household_id",
+          "order": "asc"
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "title": "健康調査で要確認に当たった回数がある人",
+      "viz": "table",
+      "object": "dv_person_coverage",
+      "columns": [
+        "household_id",
+        "name",
+        "housing_type",
+        "health_flag_count",
+        "watch_count"
+      ],
+      "width": "full",
+      "filter": [
+        {
+          "attribute": "health_flag_count",
+          "op": "gt",
+          "value": "0"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": [
+        {
+          "attribute": "health_flag_count",
+          "order": "desc"
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "title": "義援金 支給日別 件数（日単位。月単位は出せない）",
+      "viz": "bar",
+      "object": "dv_donation",
+      "groupBy": "paid_on",
+      "columns": [],
+      "width": "half",
+      "filter": [
+        {
+          "attribute": "status",
+          "op": "eq",
+          "value": "支給済"
+        }
+      ],
+      "filterMatch": "all",
+      "sort": []
+    },
+    {
+      "id": "p12",
+      "title": "罹災証明 交付日別 件数（日単位）",
+      "viz": "bar",
+      "object": "dv_certificate",
+      "groupBy": "issued_on",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": []
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "kind": "objectify",
+  "id": "pl_9r8ixo",
+  "label": "みなし仮設住宅入居状況のオブジェクト化",
+  "source": "ds_be36bw",
+  "target": "dv_housing",
+  "targetLabel": "みなし仮設住宅入居状況",
+  "idColumn": "管理番号",
+  "map": [
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "tenant_name",
+      "column": "名義人氏名",
+      "label": "名義人氏名"
+    },
+    {
+      "attribute": "household_size",
+      "column": "入居世帯人数",
+      "label": "入居世帯人数"
+    },
+    {
+      "attribute": "applied_on",
+      "column": "入居申込日",
+      "label": "入居申込日"
+    },
+    {
+      "attribute": "decided_on",
+      "column": "入居決定日",
+      "label": "入居決定日"
+    },
+    {
+      "attribute": "property_name",
+      "column": "物件名",
+      "label": "物件名"
+    },
+    {
+      "attribute": "property_address",
+      "column": "物件所在地",
+      "label": "物件所在地"
+    },
+    {
+      "attribute": "landlord",
+      "column": "貸主",
+      "label": "貸主"
+    },
+    {
+      "attribute": "agent",
+      "column": "仲介業者",
+      "label": "仲介業者"
+    },
+    {
+      "attribute": "monthly_rent",
+      "column": "月額家賃",
+      "label": "月額家賃"
+    },
+    {
+      "attribute": "rent_cap",
+      "column": "家賃上限額",
+      "label": "家賃上限額"
+    },
+    {
+      "attribute": "contract_start",
+      "column": "契約開始日",
+      "label": "契約開始日"
+    },
+    {
+      "attribute": "supply_deadline",
+      "column": "供与期限",
+      "label": "供与期限"
+    },
+    {
+      "attribute": "extension_count",
+      "column": "延長回数",
+      "label": "延長回数"
+    },
+    {
+      "attribute": "move_out_notice_on",
+      "column": "退去届提出日",
+      "label": "退去届提出日"
+    },
+    {
+      "attribute": "moved_out_on",
+      "column": "退去日",
+      "label": "退去日"
+    },
+    {
+      "attribute": "status",
+      "column": "状態",
+      "label": "状態"
+    },
+    {
+      "attribute": "note",
+      "column": "備考",
+      "label": "備考"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "tenant",
+      "column": "名義人被災者ID"
+    }
+  ],
+  "replace": true
+}

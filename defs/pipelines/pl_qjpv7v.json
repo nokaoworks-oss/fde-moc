@@ -1,0 +1,123 @@
+{
+  "kind": "objectify",
+  "id": "pl_qjpv7v",
+  "label": "罹災証明書の発行のオブジェクト化",
+  "source": "ds_n2rdj7",
+  "target": "dv_certificate",
+  "targetLabel": "罹災証明書の発行",
+  "idColumn": "整理番号",
+  "map": [
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "head_name",
+      "column": "世帯主氏名",
+      "label": "世帯主氏名"
+    },
+    {
+      "attribute": "head_address",
+      "column": "世帯主住所",
+      "label": "世帯主住所"
+    },
+    {
+      "attribute": "household_size",
+      "column": "世帯人員",
+      "label": "世帯人員"
+    },
+    {
+      "attribute": "applicant_name",
+      "column": "申請者氏名",
+      "label": "申請者氏名"
+    },
+    {
+      "attribute": "applicant_relation",
+      "column": "世帯主との関係",
+      "label": "世帯主との関係"
+    },
+    {
+      "attribute": "disaster_name",
+      "column": "災害名",
+      "label": "災害名"
+    },
+    {
+      "attribute": "cause",
+      "column": "罹災原因",
+      "label": "罹災原因"
+    },
+    {
+      "attribute": "disaster_date",
+      "column": "被災日",
+      "label": "被災日"
+    },
+    {
+      "attribute": "damaged_house_address",
+      "column": "被災住家の所在地",
+      "label": "被災住家の所在地"
+    },
+    {
+      "attribute": "applied_on",
+      "column": "申請日",
+      "label": "申請日"
+    },
+    {
+      "attribute": "survey_round",
+      "column": "調査区分",
+      "label": "調査区分"
+    },
+    {
+      "attribute": "surveyed_on",
+      "column": "調査日",
+      "label": "調査日"
+    },
+    {
+      "attribute": "surveyor",
+      "column": "調査担当者",
+      "label": "調査担当者"
+    },
+    {
+      "attribute": "loss_ratio",
+      "column": "損害割合（％）",
+      "label": "損害割合（％）"
+    },
+    {
+      "attribute": "damage_level",
+      "column": "住家の被害の程度",
+      "label": "住家の被害の程度"
+    },
+    {
+      "attribute": "flood_type",
+      "column": "浸水区分",
+      "label": "浸水区分"
+    },
+    {
+      "attribute": "other_damage",
+      "column": "住家以外の被害",
+      "label": "住家以外の被害"
+    },
+    {
+      "attribute": "issued_on",
+      "column": "交付日",
+      "label": "交付日"
+    },
+    {
+      "attribute": "issued_count",
+      "column": "交付枚数",
+      "label": "交付枚数"
+    },
+    {
+      "attribute": "status",
+      "column": "状態",
+      "label": "状態"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "head",
+      "column": "世帯主被災者ID"
+    }
+  ],
+  "replace": true
+}

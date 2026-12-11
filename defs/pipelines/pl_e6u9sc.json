@@ -1,0 +1,73 @@
+{
+  "kind": "objectify",
+  "id": "pl_e6u9sc",
+  "label": "義援金支給状況のオブジェクト化",
+  "source": "ds_atukw0",
+  "target": "dv_donation",
+  "targetLabel": "義援金支給状況",
+  "idColumn": "管理番号",
+  "map": [
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "applicant_name",
+      "column": "申請者氏名",
+      "label": "申請者氏名"
+    },
+    {
+      "attribute": "applicant_relation",
+      "column": "被災者と申請者の関係",
+      "label": "被災者と申請者の関係"
+    },
+    {
+      "attribute": "donor",
+      "column": "義援金の主体",
+      "label": "義援金の主体"
+    },
+    {
+      "attribute": "allocation_round",
+      "column": "配分次",
+      "label": "配分次"
+    },
+    {
+      "attribute": "support_category",
+      "column": "支援の区分",
+      "label": "支援の区分"
+    },
+    {
+      "attribute": "applied_on",
+      "column": "申請日",
+      "label": "申請日"
+    },
+    {
+      "attribute": "decided_on",
+      "column": "支給決定日",
+      "label": "支給決定日"
+    },
+    {
+      "attribute": "amount",
+      "column": "支給額",
+      "label": "支給額"
+    },
+    {
+      "attribute": "paid_on",
+      "column": "支給日",
+      "label": "支給日"
+    },
+    {
+      "attribute": "status",
+      "column": "状態",
+      "label": "状態"
+    }
+  ],
+  "linkMap": [
+    {
+      "link": "victim",
+      "column": "被災者ID"
+    }
+  ],
+  "replace": true
+}

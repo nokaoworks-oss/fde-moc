@@ -1,0 +1,141 @@
+{
+  "type": "dv_certificate",
+  "label": "罹災証明書の発行",
+  "titleAttribute": "head_name",
+  "attributes": [
+    {
+      "name": "household_id",
+      "label": "世帯番号",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "head_name",
+      "label": "世帯主氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "head_address",
+      "label": "世帯主住所",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "household_size",
+      "label": "世帯人員",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applicant_name",
+      "label": "申請者氏名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applicant_relation",
+      "label": "世帯主との関係",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "disaster_name",
+      "label": "災害名",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "cause",
+      "label": "罹災原因",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "disaster_date",
+      "label": "被災日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "damaged_house_address",
+      "label": "被災住家の所在地",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "applied_on",
+      "label": "申請日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "survey_round",
+      "label": "調査区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "surveyed_on",
+      "label": "調査日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "surveyor",
+      "label": "調査担当者",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "loss_ratio",
+      "label": "損害割合（％）",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "damage_level",
+      "label": "住家の被害の程度",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "flood_type",
+      "label": "浸水区分",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "other_damage",
+      "label": "住家以外の被害",
+      "type": "string",
+      "origin": "pipeline"
+    },
+    {
+      "name": "issued_on",
+      "label": "交付日",
+      "type": "date",
+      "origin": "pipeline"
+    },
+    {
+      "name": "issued_count",
+      "label": "交付枚数",
+      "type": "number",
+      "origin": "pipeline"
+    },
+    {
+      "name": "status",
+      "label": "状態",
+      "type": "string",
+      "origin": "pipeline"
+    }
+  ],
+  "links": [
+    {
+      "name": "head",
+      "label": "世帯主",
+      "to": "dv_victim",
+      "cardinality": "one"
+    }
+  ]
+}

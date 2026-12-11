@@ -1,0 +1,15 @@
+{
+  "id": "dv_treatment_untreated",
+  "label": "治療の未治療",
+  "object": "dv_assessment",
+  "when": [
+    {
+      "attribute": "treatment_status",
+      "op": "eq",
+      "value": "未治療"
+    }
+  ],
+  "severity": "warn",
+  "message": "治療中の病気があるのに、未治療と回答しています。",
+  "hint": "石川県の健康調査では「治療を中断・未治療」は要確認者の抽出基準のひとつです。受診勧奨は医療職の判断で行ってください。"
+}

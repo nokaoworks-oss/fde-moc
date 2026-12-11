@@ -1,0 +1,15 @@
+{
+  "id": "dv_donation_unapplied",
+  "label": "義援金が未申請のまま残っている",
+  "object": "dv_donation",
+  "when": [
+    {
+      "attribute": "status",
+      "op": "eq",
+      "value": "未申請"
+    }
+  ],
+  "severity": "warn",
+  "message": "罹災証明書は交付済なのに、この配分次の義援金が申請されていません。支援漏れの疑いがあります。",
+  "hint": "見守り訪問や電話の際に申請を案内してください。こちらで勝手に申請扱いにはしません。"
+}

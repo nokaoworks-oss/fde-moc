@@ -1,0 +1,83 @@
+{
+  "kind": "objectify",
+  "id": "pl_ug0t7t",
+  "label": "被災者ごとの援護の届き方（人単位の串刺し）",
+  "source": "ds_b1jppb",
+  "target": "dv_person_coverage",
+  "targetLabel": "被災者ごとの援護の実施状況",
+  "idColumn": "被災者ID",
+  "map": [
+    {
+      "attribute": "name",
+      "column": "氏名",
+      "label": "氏名"
+    },
+    {
+      "attribute": "household_id",
+      "column": "世帯番号",
+      "label": "世帯番号"
+    },
+    {
+      "attribute": "housing_type",
+      "column": "住居の種類",
+      "label": "住居の種類"
+    },
+    {
+      "attribute": "damage_level",
+      "column": "住家の被害認定結果",
+      "label": "住家の被害認定結果"
+    },
+    {
+      "attribute": "cert_delivery",
+      "column": "罹災証明書の交付状況",
+      "label": "罹災証明書の交付状況"
+    },
+    {
+      "attribute": "cert_state",
+      "column": "証明書の状態",
+      "label": "証明書の状態"
+    },
+    {
+      "attribute": "donation_paid_count",
+      "column": "義援金_支給済件数",
+      "label": "義援金_支給済件数"
+    },
+    {
+      "attribute": "donation_paid_total",
+      "column": "義援金_支給額合計",
+      "label": "義援金_支給額合計"
+    },
+    {
+      "attribute": "donation_unapplied_count",
+      "column": "義援金_未申請件数",
+      "label": "義援金_未申請件数"
+    },
+    {
+      "attribute": "kari_status",
+      "column": "みなし仮設_状態",
+      "label": "みなし仮設_状態"
+    },
+    {
+      "attribute": "kari_deadline",
+      "column": "みなし仮設_供与期限",
+      "label": "みなし仮設_供与期限"
+    },
+    {
+      "attribute": "watch_count",
+      "column": "見守り_件数",
+      "label": "見守り_件数"
+    },
+    {
+      "attribute": "watch_last_day",
+      "column": "見守り_最終実施日数(2000-01-01起点)",
+      "label": "見守り_最終実施日数"
+    },
+    {
+      "attribute": "health_flag_count",
+      "column": "健康調査_要確認件数",
+      "label": "健康調査_要確認件数"
+    }
+  ],
+  "linkMap": [],
+  "replace": true
+}
