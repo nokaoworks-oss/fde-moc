@@ -100,7 +100,7 @@ export function BackupView() {
         <Input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="メモ（例: 決算前）"
+          placeholder="メモ（例: 設定変更の前）"
           className="h-9 w-56"
         />
         <Button size="sm" onClick={() => post({ label }, "create")} disabled={busy !== ""}>

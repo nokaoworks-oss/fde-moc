@@ -10,7 +10,11 @@ import { ConditionEditor } from "@/components/condition-editor";
 import type { ConditionDef, TileForm } from "@/lib/ontology/schema";
 
 /**
- * 伝票入力フォームの設定（列の振り分け表）。
+ * 明細入力フォームの設定（列の振り分け表）。
+ *
+ * **ドメインの語を使わない。** 以前は「伝票」と呼んでいたが会計の語で、
+ * 防災・福祉の利用者には通じない。この部品が扱うのは「共通欄 1 つ＋明細 N 行」
+ * という**形**だけで、何を入れるかは中のデータの話。
  *
  * これまで、業務アプリの「データを入れる部分」だけが定義の手書きでしか作れなかった。
  * 見る画面は誰でも作れて、入れる画面は作った本人しか作れない ―― ノーコードを
@@ -32,9 +36,9 @@ type Role = "none" | "group" | "id" | "line" | "header" | "detail";
 
 const ROLES: [Role, string][] = [
   ["none", "使わない"],
-  ["header", "伝票の共通欄"],
+  ["header", "共通欄（全行に同じ値）"],
   ["detail", "明細の入力欄"],
-  ["group", "伝票番号（自動採番）"],
+  ["group", "まとめ番号（自動採番）"],
   ["id", "行ID（自動採番）"],
   ["line", "行番号（自動採番）"],
 ];
@@ -161,7 +165,7 @@ export function FormEditor({
       rs.map((r) => {
         if (r.column !== col) return r;
         const next = { ...r, ...p };
-        // 単数の役割（伝票番号・行ID・行番号）は付け替える
+        // 単数の役割（まとめ番号・行ID・行番号）は付け替える
         return next;
       }),
     );
@@ -170,7 +174,7 @@ export function FormEditor({
     setRows((rs) =>
       rs.map((r) => {
         if (r.column === col) return { ...r, role };
-        // 伝票番号・行ID・行番号は 1 列ずつ。他に付いていたら外す
+        // まとめ番号・行ID・行番号は 1 列ずつ。他に付いていたら外す
         if (role !== "none" && ["group", "id", "line"].includes(role) && r.role === role)
           return { ...r, role: "none" };
         return r;
@@ -184,7 +188,7 @@ export function FormEditor({
 
   const problems: string[] = [];
   if (!dataset) problems.push("書き込み先のデータセットを選んでください");
-  if (!rows.some((r) => r.role === "group")) problems.push("伝票番号にする列を決めてください");
+  if (!rows.some((r) => r.role === "group")) problems.push("まとめ番号にする列を決めてください");
   if (!rows.some((r) => r.role === "id")) problems.push("行IDにする列を決めてください");
   if (detail.length === 0) problems.push("明細の入力欄を1つ以上決めてください");
   if (balance && (!balance.left || !balance.right))
@@ -198,7 +202,7 @@ export function FormEditor({
       <Card className="w-full max-w-3xl my-4" onClick={(e) => e.stopPropagation()}>
         <CardContent className="pt-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div className="text-sm font-medium">伝票入力の設定</div>
+            <div className="text-sm font-medium">明細入力の設定</div>
             <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
               <X className="size-4" />
             </button>
@@ -311,7 +315,7 @@ export function FormEditor({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1">
                   <span className="text-xs text-muted-foreground">
-                    伝票番号の接頭辞（空なら数字だけ）
+                    まとめ番号の接頭辞（空なら数字だけ）
                   </span>
                   <Input
                     value={prefix}
@@ -322,7 +326,7 @@ export function FormEditor({
                 </label>
                 <div className="grid gap-1">
                   <span className="text-xs text-muted-foreground">
-                    金額の一致を確かめる（借方と貸方など。不要なら「使わない」）
+                    2 つの列の合計が一致することを確かめる（不要なら「使わない」）
                   </span>
                   <div className="flex items-center gap-1">
                     <StyledSelect

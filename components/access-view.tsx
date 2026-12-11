@@ -260,7 +260,7 @@ export function AccessView({ role }: { role: Role }) {
                 </div>
               ))}
               <AddRow
-                placeholder="業務の名前（罹災証明・みなし仮設・見守り…）"
+                placeholder="業務の名前（申請受付・訪問記録・支給管理…）"
                 onAdd={(label) =>
                   void send("PUT", {
                     kind: "scope",

@@ -459,7 +459,7 @@ export const pipelineDef = z.discriminatedUnion("kind", [
       .default([]),
     /**
      * true にすると、元データから消えた行に対応するインスタンスも削除する（洗い替え）。
-     * パイプラインが唯一の生成元である型（仕訳・伝票など）で使う。既定の false は
+     * パイプラインが唯一の生成元である型で使う。既定の false は
      * 「アプリ側で作ったインスタンスを消さない」従来どおりのマージ動作。
      */
     replace: z.boolean().default(false),
@@ -536,8 +536,8 @@ export const condition = z.object({
 export type ConditionDef = z.infer<typeof condition>;
 
 /**
- * 伝票入力（親子フォーム）の1項目。書き込み先のデータセット列に対応する。
- * 選択肢は別データセット（マスタ）から引ける＝勘定科目・取引先などのコード選択。
+ * 明細入力（親子フォーム）の1項目。書き込み先のデータセット列に対応する。
+ * 選択肢は別データセット（一覧表）から引ける＝コード選択。
  */
 export const formField = z.object({
   column: z.string().min(1),
@@ -561,16 +561,19 @@ export const formField = z.object({
 export type FormField = z.infer<typeof formField>;
 
 /**
- * 伝票入力の設定。1伝票＝N明細を1画面で入力し、指定した2列の合計が一致しないと
- * 登録できない（複式簿記の貸借一致。受発注の明細入力では balance を省略する）。
+ * 明細入力の設定。共通欄 1 つ＋明細 N 行を 1 画面で入力する。
+ * `balance` を指定した 2 列は合計が一致しないと登録できない（省略すれば確かめない）。
+ *
+ * **業務の語で名前を付けない。** 以前は「伝票」と呼んでいたが会計の語で、
+ * 他の業務の利用者には通じない。ここが決めるのは形だけ。
  */
 export const tileForm = z.object({
   dataset: z.string().min(1), // 追加先データセット（取込元のみ）
-  idColumn: z.string().min(1), // 行ID列（<伝票番号>-<行番号> を自動採番）
-  groupColumn: z.string().min(1), // 伝票番号列（自動採番）
+  idColumn: z.string().min(1), // 行ID列（<まとめ番号>-<行番号> を自動採番）
+  groupColumn: z.string().min(1), // まとめ番号列（自動採番）
   groupPrefix: z.string().default("V"),
   lineColumn: z.string().optional(), // 行番号列
-  header: z.array(formField).default([]), // 伝票共通の入力（全明細に同じ値を書く）
+  header: z.array(formField).default([]), // 共通欄の入力（全明細に同じ値を書く）
   lines: z.array(formField).min(1), // 明細ごとの入力
   balance: z.object({ left: z.string().min(1), right: z.string().min(1) }).optional(),
 });

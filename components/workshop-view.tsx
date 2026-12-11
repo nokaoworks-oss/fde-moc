@@ -94,7 +94,7 @@ export function WorkshopView() {
   const [appId, setAppId] = useState("");
   const [apps, setApps] = useState<{ id: string; title: string; group?: string }[]>([]);
   const [objects, setObjects] = useState<ObjType[]>([]);
-  /** 伝票入力の書き込み先を選ぶために、データセットの一覧と列が要る。 */
+  /** 明細入力の書き込み先を選ぶために、データセットの一覧と列が要る。 */
   const [datasets, setDatasets] = useState<DatasetMeta[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [computed, setComputed] = useState<Record<string, Computed>>({});
@@ -222,7 +222,7 @@ export function WorkshopView() {
     const needsGroup = isChartViz(viz) && viz !== "kpi";
     const w: Widget = {
       id: newId(),
-      title: viz === "table" ? "テーブル" : viz === "form" ? "伝票入力" : VIZ_LABEL_MAP[viz as ChartViz] ?? viz,
+      title: viz === "table" ? "テーブル" : viz === "form" ? "明細入力" : VIZ_LABEL_MAP[viz as ChartViz] ?? viz,
       viz,
       object: obj.type,
       groupBy: needsGroup ? obj.attributes[0]?.name : undefined,
@@ -643,7 +643,7 @@ function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
             className="flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-sm hover:bg-accent text-left cursor-grab"
           >
             <PencilLine className="size-5 shrink-0 text-muted-foreground" />
-            伝票入力
+            明細入力
           </button>
           {VIZ_ITEMS.map(({ viz, label }) => (
             <button
@@ -785,7 +785,7 @@ function WidgetSettings({
         {widget.viz === "table" || widget.viz === "form" ? (
           <div className="flex items-center gap-2 h-8 rounded-md border bg-background px-2 text-sm">
             <TableIcon className="size-4 text-muted-foreground" />
-            {widget.viz === "form" ? "伝票入力" : "テーブル"}
+            {widget.viz === "form" ? "明細入力" : "テーブル"}
           </div>
         ) : (
           <VizPicker
@@ -848,7 +848,7 @@ function WidgetSettings({
         </label>
       )}
 
-      {/* 集計: 件数だけでなく金額の合計・平均も出せる（試算表・B/S・P/L に必須） */}
+      {/* 集計: 件数だけでなく金額の合計・平均も出せる */}
       {widget.viz !== "table" && (
         <div className="grid gap-1">
           <span className="text-xs text-muted-foreground">集計</span>
@@ -916,7 +916,7 @@ function WidgetSettings({
         </button>
       </div>
 
-      {/* 並び替え: 先に書いたキーが優先（区分順、その中で科目コード順） */}
+      {/* 並び替え: 先に書いたキーが優先（区分順、その中でコード順、のように重ねられる） */}
       <div className="grid gap-1">
         <span className="text-xs text-muted-foreground">
           並び替え{(widget.sort ?? []).length > 1 && "（上のキーが優先）"}

@@ -13,7 +13,7 @@ import type { ConditionDef } from "@/lib/ontology/schema";
  * 意味は lib/ontology/filter.ts の compare が唯一の定義（JS でも SQL でも同じ結果になる）。
  *
  * 使う場所:
- *  - 伝票入力フォームの「選択肢に出す行の条件」（小計行・廃止コードを外す）
+ *  - 明細入力フォームの「選択肢に出す行の条件」（小計行・廃止コードを外す）
  *  - データの妥当性検証ルールの「疑わしいとみなす条件」
  */
 

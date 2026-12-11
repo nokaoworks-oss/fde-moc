@@ -86,7 +86,7 @@ export function IssuesView() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm">
               <span className="text-muted-foreground text-xs">タイトル</span>
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例: 売上データの日付欠損を直す" />
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例: 取り込んだデータの日付欠損を直す" />
             </label>
             <label className="grid gap-1 text-sm">
               <span className="text-muted-foreground text-xs">対象（任意）</span>

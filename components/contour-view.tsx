@@ -268,7 +268,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
         <CardContent className="py-4 space-y-3">
           <label className="space-y-1 text-sm block sm:max-w-md">
             <span className="text-xs text-muted-foreground">分析名</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="災害関連死_能登町_避難者IDを結合" />
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="例: 件数の推移_地区別" />
           </label>
         </CardContent>
       </Card>

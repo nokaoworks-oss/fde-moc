@@ -141,7 +141,7 @@ export function FormulaEditor({
           <Input
             value={value.value}
             onChange={(e) => onChange({ kind: "value", value: e.target.value })}
-            placeholder="例: 貸方 / 100"
+            placeholder="例: 金額 / 100"
             className="h-9 text-sm"
           />
         )}

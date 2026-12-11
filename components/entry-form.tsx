@@ -7,18 +7,21 @@ import { Input } from "@/components/ui/input";
 import { revisionOf } from "@/lib/datasets/revision";
 
 /**
- * 汎用の伝票入力（親子フォーム）。1伝票＝N明細を1画面で入力し、指定した2列の合計が
- * 一致しないと登録できない。会計の複合仕訳入力（貸借一致）を成立させるための部品だが、
+ * 汎用の明細入力（親子フォーム）。共通欄 1 つ＋明細 N 行を 1 画面で入力し、
+ * 指定した 2 列の合計が一致しないと登録できない。
+ *
+ * **ドメインの語を使わない。** 以前は「伝票」「貸借」と呼んでいたが会計の語で、
+ * 他の業務の利用者には通じない。ここが扱うのは形だけで、中身は業務の話。
  * 会計固有の語は持たず、受発注の明細入力や経費精算にもそのまま使える。
  *
  * 書き込み先はデータセット。登録するとパイプラインが連鎖再計算され、オントロジーと
  * 業務アプリまで自動で追随する。
  *
- * 登録だけでなく **訂正** もここで行う。既存の伝票を番号で呼び出し、明細の増減を
+ * 登録だけでなく **訂正** もここで行う。既存の記録をまとめ番号で呼び出し、明細の増減を
  * 含めて差し替える／削除する。変更前後はすべて履歴に残る（lib/datasets/history.ts）。
- * 締めた期間のものは呼び出せても保存できず、代わりに「反対仕訳を作る」を案内する。
+ * 締めた期間のものは呼び出せても保存できず、代わりに「打ち消しの記録を作る」を案内する。
  *
- * 訂正のときは **呼び出したときの姿** を添えて送る。同じ伝票を 2 人が開いて直すと、
+ * 訂正のときは **呼び出したときの姿** を添えて送る。同じ記録を 2 人が開いて直すと、
  * あとから保存したほうが黙って勝ち、先の訂正が痕跡なく消えるため（lib/datasets/revision.ts）。
  */
 
@@ -72,7 +75,7 @@ export function EntryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  /** 呼び出し中の伝票番号。空なら新規入力。 */
+  /** 呼び出し中のまとめ番号。空なら新規入力。 */
   const [editing, setEditing] = useState("");
   /** 呼び出した時点の内容の印。訂正・削除に添えて後勝ちを防ぐ。 */
   const [baseRevision, setBaseRevision] = useState("");
@@ -118,7 +121,7 @@ export function EntryForm({
     setError("");
   }
 
-  /** 既存の伝票を番号で呼び出して入力欄に載せる（訂正の起点）。 */
+  /** 既存の記録をまとめ番号で呼び出して入力欄に載せる（訂正の起点）。 */
   async function recall(no: string, invert = false) {
     const target = no.trim();
     if (!target) return;
@@ -139,19 +142,19 @@ export function EntryForm({
         setError(`${target} は見つかりませんでした`);
         return;
       }
-      // 呼び出した姿を覚えておく（反対仕訳は新規登録なので印は要らない）
+      // 呼び出した姿を覚えておく（打ち消しは新規登録なので印は要らない）
       const cols = (data.meta?.columns ?? []).map((c) => c.name);
       setBaseRevision(invert ? "" : revisionOf(found, cols));
       const h = blank(config.header);
       for (const f of config.header) h[f.column] = String(found[0][f.column] ?? "");
-      // 反対仕訳は「今日の日付」で立てる（締めた期は動かせないため）
+      // 打ち消しは「今日の日付」で立てる（ロックした範囲は動かせないため）
       if (invert) for (const f of config.header) if (f.input === "date") h[f.column] = today;
       setHeader(h);
       setRows(
         found.map((r) => {
           const line = blank(config.lines);
           for (const f of config.lines) line[f.column] = String(r[f.column] ?? "");
-          // 赤伝: 貸借を入れ替えて打ち消す
+          // 対にした 2 列を入れ替えて打ち消す
           if (invert && config.balance) {
             const l = line[config.balance.left];
             line[config.balance.left] = line[config.balance.right];
@@ -161,7 +164,7 @@ export function EntryForm({
         }),
       );
       setEditing(invert ? "" : target);
-      if (invert) setSaved(`${target} の反対仕訳を用意しました。内容を確認して登録してください`);
+      if (invert) setSaved(`${target} の打ち消しの記録を用意しました。内容を確認して登録してください`);
     } catch {
       setError("呼び出しに失敗しました");
     } finally {
@@ -169,7 +172,7 @@ export function EntryForm({
     }
   }
 
-  /** 呼び出し中の伝票を削除する。 */
+  /** 呼び出し中の記録を削除する。 */
   async function removeGroup() {
     if (!editing) return;
     if (!confirm(`${editing} を削除します。履歴には残ります。よろしいですか？`)) return;
@@ -210,7 +213,7 @@ export function EntryForm({
         const line = String(i + 1);
         const row: Row = { ...header, ...r, [config.groupColumn]: no, [config.idColumn]: `${no}-${line}` };
         if (config.lineColumn) row[config.lineColumn] = line;
-        // 未入力の数値欄は 0 で埋める（借方だけ／貸方だけの行を許すため）
+        // 未入力の数値欄は 0 で埋める（対の片側だけに入る行を許すため）
         for (const f of config.lines) if (f.input === "number" && !String(row[f.column] ?? "").trim()) row[f.column] = "0";
         return row;
       });
@@ -290,8 +293,8 @@ export function EntryForm({
         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy || !lookup.trim()} onClick={() => recall(lookup)}>
           呼び出す
         </Button>
-        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy || !lookup.trim()} onClick={() => recall(lookup, true)} title="貸借を入れ替えた打ち消しの伝票を用意します">
-          <Undo2 className="size-3.5" /> 反対仕訳を作る
+        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy || !lookup.trim()} onClick={() => recall(lookup, true)} title="金額を入れ替えて打ち消す記録を用意します">
+          <Undo2 className="size-3.5" /> 打ち消しの記録を作る
         </Button>
         {editing && (
           <span className="ml-auto inline-flex items-center gap-2 text-xs">
@@ -303,7 +306,7 @@ export function EntryForm({
         )}
       </div>
 
-      {/* 伝票ヘッダ */}
+      {/* 共通欄（全明細に同じ値が入る） */}
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-0.5">
           <span className="text-[10px] text-muted-foreground">{config.groupColumn}</span>
@@ -377,7 +380,7 @@ export function EntryForm({
       {unbalanced && (
         <p className="text-xs text-destructive inline-flex items-center gap-1">
           <AlertTriangle className="size-3.5" />
-          貸借の合計金額が一致していません。一致するまで登録できません。
+          対にした 2 列の合計が一致していません。一致するまで登録できません。
         </p>
       )}
       {missing && !unbalanced && <p className="text-xs text-muted-foreground">{missing === "明細を入力してください" ? missing : `${missing} は必須です`}</p>}

@@ -136,7 +136,7 @@ export function ChecksPanel() {
 
         {checks.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            まだルールがありません。「借方の科目なのに残高が貸方にある」のような、
+            まだルールがありません。「終了日が開始日より前になっている」のような、
             構造では分からない疑わしさを宣言できます。
           </p>
         )}
@@ -320,7 +320,7 @@ function CheckEditor({
             <Input
               value={def.label}
               onChange={(e) => setDef({ ...def, label: e.target.value })}
-              placeholder="例: 借方科目が貸方残高"
+              placeholder="例: 終了日が開始日より前"
               className="h-9 text-sm"
             />
           </label>
@@ -373,7 +373,7 @@ function CheckEditor({
             <Input
               value={def.message}
               onChange={(e) => setDef({ ...def, message: e.target.value })}
-              placeholder="例: 借方の科目ですが残高が貸方に立っています。"
+              placeholder="例: 終了日が開始日より前になっています。"
               className="h-9 text-sm"
             />
           </label>
@@ -383,7 +383,7 @@ function CheckEditor({
             <Input
               value={def.hint ?? ""}
               onChange={(e) => setDef({ ...def, hint: e.target.value || undefined })}
-              placeholder="例: 相手科目の選び方が実態と合っているか確認してください。"
+              placeholder="例: どちらの日付が正しいか、元の書類で確認してください。"
               className="h-9 text-sm"
             />
           </label>
