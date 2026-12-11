@@ -43,6 +43,14 @@ export type Scope = {
   /** 開いてよい業務アプリ（ダッシュボード）。 */
   dashboards: string[];
   /**
+   * 開いてよいデータ来歴ファイル（`defs/lineage/*.json`）。
+   *
+   * 来歴の全体図は raw を含むので `data:raw` を持つ人にしか出せない。
+   * 業務担当者が要るのは「自分の扱う数字がどこから来たか」だけなので、
+   * 管理者が必要な範囲を切り出したファイルを作って、業務ごとに配る。
+   */
+  lineageViews?: string[];
+  /**
    * 型ごとの「見えてよい行」。**書かなければその型は全行**。
    *
    * 条件の書式は検証ルール・アプリの絞り込みと同じ（`lib/ontology/filter.ts`）。
@@ -88,6 +96,7 @@ export type Access = {
   capabilities: readonly Capability[];
   objects: "all" | readonly string[];
   dashboards: "all" | readonly string[];
+  lineageViews: "all" | readonly string[];
   /**
    * 型 → 行の条件のまとまり（**まとまり同士は or、中は and**）。
    *
@@ -127,6 +136,7 @@ export function effectiveAccess(input: AccessInput): Access {
       capabilities: capabilitiesOf("admin"),
       objects: "all",
       dashboards: "all",
+      lineageViews: "all",
       rows: new Map(),
     };
 
@@ -165,6 +175,7 @@ export function effectiveAccess(input: AccessInput): Access {
     capabilities,
     objects: uniq(used.flatMap((s) => s.objects)),
     dashboards: uniq(used.flatMap((s) => s.dashboards)),
+    lineageViews: uniq(used.flatMap((s) => s.lineageViews ?? [])),
     rows,
   };
 }
@@ -196,6 +207,17 @@ export function canOpenDashboard(access: Access, id: string): boolean {
 }
 
 /**
+ * そのデータ来歴ファイルを開いてよいか。
+ *
+ * **全体図には使わない。** 全体図は `data:raw`（`canOpen`）で判定する
+ * ―― あれは raw のデータセット名・列名・行数をそのまま出すので、
+ * ファイルを 1 つ配ったことが全体図を開く理由になってはいけない。
+ */
+export function canOpenLineageView(access: Access, id: string): boolean {
+  return access.lineageViews === "all" || access.lineageViews.includes(id);
+}
+
+/**
  * 業務の定義のうち、もう存在しないものを指している行（画面と CI で共用）。
  *
  * 型を消しても業務の定義は残る。残ったまま「この業務には 5 つある」と見えていると、
@@ -205,14 +227,18 @@ export function danglingScopeRefs(
   scopes: readonly Scope[],
   knownObjects: readonly string[],
   knownDashboards: readonly string[],
-): { scope: string; kind: "object" | "dashboard"; ref: string }[] {
+  knownLineageViews: readonly string[] = [],
+): { scope: string; kind: "object" | "dashboard" | "lineage"; ref: string }[] {
   const objs = new Set(knownObjects);
   const dashes = new Set(knownDashboards);
-  const out: { scope: string; kind: "object" | "dashboard"; ref: string }[] = [];
+  const lins = new Set(knownLineageViews);
+  const out: { scope: string; kind: "object" | "dashboard" | "lineage"; ref: string }[] = [];
   for (const s of scopes) {
     for (const o of s.objects) if (!objs.has(o)) out.push({ scope: s.id, kind: "object", ref: o });
     for (const d of s.dashboards)
       if (!dashes.has(d)) out.push({ scope: s.id, kind: "dashboard", ref: d });
+    for (const l of s.lineageViews ?? [])
+      if (!lins.has(l)) out.push({ scope: s.id, kind: "lineage", ref: l });
   }
   return out;
 }
@@ -272,6 +298,7 @@ export function publicAccess(dashboardId: string): Access {
     capabilities: [],
     objects: "all",
     dashboards: [dashboardId],
+    lineageViews: [],
     rows: new Map(),
   };
 }

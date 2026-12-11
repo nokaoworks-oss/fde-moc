@@ -63,7 +63,11 @@ const TABLE: Entry[] = [
   e("/api/ingest", "data:raw"),
   e("/api/connections", "data:raw"),
   e("/api/pipelines", "data:raw"),
+  // 来歴の全体図は raw のデータセット名・列名・行数をそのまま出すので raw 側
   e("/api/lineage", "data:raw"),
+  // 切り出した来歴ファイル 1 本だけ。業務担当者が「この数字はどこから来たか」を見る口。
+  // **どのファイルを開いてよいか**は口の中で `canOpenLineageView` が決める
+  e("/api/lineage/view", "ontology:read"),
   e("/api/ai", "data:raw"),
   e("/api/checks", "data:raw"),
   e("/api/materializations", "data:raw"),

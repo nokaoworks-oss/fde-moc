@@ -92,6 +92,7 @@ async function getRoute(req: Request) {
     attributes: o.attributes.map((a) => ({ name: a.name, label: a.label, type: a.type })),
   }));
   const dashboards = reg.dashboards.map((d) => ({ id: d.id, label: d.title }));
+  const lineageViews = reg.lineageViews.map((v) => ({ id: v.id, label: v.label, nodes: v.nodeIds.length }));
   return NextResponse.json({
     groups,
     scopes,
@@ -100,6 +101,7 @@ async function getRoute(req: Request) {
     memberGroups,
     objects,
     dashboards,
+    lineageViews,
     grantable: GRANTABLE,
     published,
     publicEnabled: tenant === publicTenant(),
@@ -109,6 +111,7 @@ async function getRoute(req: Request) {
         scopes,
         objects.map((o) => o.type),
         dashboards.map((d) => d.id),
+        lineageViews.map((v) => v.id),
       ),
       unassigned: unassignedObjects(
         scopes,
@@ -129,6 +132,7 @@ const putBody = z.discriminatedUnion("kind", [
     label: z.string().min(1),
     objects: z.array(z.string().min(1)).default([]),
     dashboards: z.array(z.string().min(1)).default([]),
+    lineageViews: z.array(z.string().min(1)).default([]),
     /** 型ごとの「見えてよい行」。書かなければその型は全行。 */
     rows: z.record(z.string(), z.array(condition)).optional(),
   }),
@@ -168,6 +172,7 @@ async function putRoute(req: Request) {
       label: b.label,
       objects: b.objects,
       dashboards: b.dashboards,
+      lineageViews: b.lineageViews,
       rows: b.rows,
     });
   else if (b.kind === "memberGroups") await setMemberGroups(b.userId, b.groupIds);

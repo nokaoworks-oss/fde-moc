@@ -367,10 +367,11 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
       scopes,
       reg.objects.map((o) => o.type),
       reg.dashboards.map((x) => x.id),
+      reg.lineageViews.map((x) => x.id),
     ))
       accessIssues.push({
         message: `業務「${scopes.find((s2) => s2.id === d.scope)?.label ?? d.scope}」が、もう無い${
-          d.kind === "object" ? "型" : "業務アプリ"
+          d.kind === "object" ? "型" : d.kind === "dashboard" ? "業務アプリ" : "データ来歴ファイル"
         }「${d.ref}」を指している`,
         cause: "配っているつもりの数と、実際に配られている数が食い違います",
         fix: "アクセス管理でその参照を外してください",

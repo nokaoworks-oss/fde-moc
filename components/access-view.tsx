@@ -29,7 +29,7 @@ import { generateId } from "@/lib/utils";
  *
  * 3 段になっている。
  *   1. 役割（管理者 / 一般）ごとに開ける画面 —— **コードにあり、画面からは変えられない**
- *   2. 業務 —— 触れてよいデータのまとまり（オブジェクト型・業務アプリ）
+ *   2. 業務 —— 触れてよいデータのまとまり（オブジェクト型・業務アプリ・データ来歴ファイル）
  *   3. 付与 —— 所属 or 個人に、画面と業務を結ぶ
  *
  * 1 を画面から変えられるようにしないのは、作業空間の人が自分の見える範囲を
@@ -54,6 +54,7 @@ type Data = {
   memberGroups: Record<string, string[]>;
   objects: { type: string; label: string; attributes: { name: string; label: string }[] }[];
   dashboards: { id: string; label: string }[];
+  lineageViews: { id: string; label: string; nodes: number }[];
   grantable: Capability[];
   published: { key: string; dashboardId: string; note: string; createdAt: string }[];
   /** この作業空間が公開を受け持つか（FDEMOC_PUBLIC_TENANT）。 */
@@ -209,6 +210,20 @@ export function AccessView({ role }: { role: Role }) {
                       void send("PUT", { kind: "scope", ...s, dashboards: toggle(s.dashboards, v) })
                     }
                   />
+                  <Picker
+                    label="見られるデータ来歴ファイル"
+                    options={d.lineageViews.map(
+                      (x) => [x.id, `${x.label}（${x.nodes}）`] as const,
+                    )}
+                    selected={s.lineageViews ?? []}
+                    onToggle={(v) =>
+                      void send("PUT", {
+                        kind: "scope",
+                        ...s,
+                        lineageViews: toggle(s.lineageViews ?? [], v),
+                      })
+                    }
+                  />
                   {s.objects.length > 0 && (
                     <div className="space-y-2 border-t pt-2">
                       <p className="text-xs text-muted-foreground">
@@ -248,6 +263,7 @@ export function AccessView({ role }: { role: Role }) {
                     label,
                     objects: [],
                     dashboards: [],
+                    lineageViews: [],
                   })
                 }
               />
@@ -579,7 +595,12 @@ function WarningPanel({ d }: { d: Data }) {
         {dangling.map((x, i) => (
           <li key={`d-${i}`}>
             業務「{scopeLabel(x.scope)}」が、もう無い
-            {x.kind === "object" ? "オブジェクト型" : "業務アプリ"}「{x.ref}」を指しています。
+            {x.kind === "object"
+              ? "オブジェクト型"
+              : x.kind === "dashboard"
+                ? "業務アプリ"
+                : "データ来歴ファイル"}
+            「{x.ref}」を指しています。
           </li>
         ))}
         {leaks.map((x, i) => (

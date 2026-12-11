@@ -41,6 +41,7 @@ async function ensure() {
   // 行の条件はあとから足した列。既にある表にも入るように alter で足す
   // （作り直すと、設定済みの業務が消える）
   await c.run("alter table access_scopes add column if not exists rows varchar");
+  await c.run("alter table access_scopes add column if not exists lineage_views varchar");
   await c.run(
     `create table if not exists access_grants (
        subject_kind varchar, subject_id varchar, capabilities varchar, scopes varchar,
@@ -109,6 +110,7 @@ export async function listScopes(): Promise<Scope[]> {
     label: String(x.label ?? ""),
     objects: strings(x.objects),
     dashboards: strings(x.dashboards),
+    lineageViews: strings(x.lineage_views),
     rows: rowMap(x.rows),
   }));
 }
@@ -116,10 +118,10 @@ export async function listScopes(): Promise<Scope[]> {
 export async function putScope(s: Scope): Promise<void> {
   const c = await ensure();
   const p = await c.prepare(
-    `insert into access_scopes values ($1,$2,$3,$4,$5)
+    `insert into access_scopes values ($1,$2,$3,$4,$5,$6)
        on conflict (id) do update set label = excluded.label,
          objects = excluded.objects, dashboards = excluded.dashboards,
-         rows = excluded.rows`,
+         rows = excluded.rows, lineage_views = excluded.lineage_views`,
   );
   p.bindVarchar(1, s.id);
   p.bindVarchar(2, s.label);
@@ -130,6 +132,7 @@ export async function putScope(s: Scope): Promise<void> {
     Object.entries(s.rows ?? {}).filter(([t, c2]) => s.objects.includes(t) && c2.length > 0),
   );
   p.bindVarchar(5, JSON.stringify(rows));
+  p.bindVarchar(6, JSON.stringify(s.lineageViews ?? []));
   await p.run();
 }
 

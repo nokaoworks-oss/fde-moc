@@ -11,6 +11,7 @@ import {
   rowGroupsFor,
   type Grant,
   type Scope,
+  canOpenLineageView,
 } from "./scope";
 
 /**
@@ -262,5 +263,62 @@ describe("行の見える範囲", () => {
     const a = member(["sc_a"], scopes);
     expect(canReadObject(a, "dv_assessment")).toBe(false);
     expect(rowGroupsFor(a, "dv_assessment")).toBeNull();
+  });
+});
+
+describe("データ来歴ファイル", () => {
+  const view = (id: string): Scope => ({
+    id,
+    label: id,
+    objects: [],
+    dashboards: [],
+    lineageViews: [id === "sc_a" ? "lv_1" : "lv_2"],
+  });
+
+  it("配られたファイルだけ開ける（既定は何も無い）", () => {
+    const a = effectiveAccess({
+      role: "member",
+      userId: "u1",
+      groupIds: [],
+      scopes: [view("sc_a")],
+      grants: [{ subject: { kind: "user", id: "u1" }, capabilities: [], scopes: ["sc_a"] }],
+    });
+    expect(canOpenLineageView(a, "lv_1")).toBe(true);
+    expect(canOpenLineageView(a, "lv_2")).toBe(false);
+  });
+
+  it("業務が複数あれば足し算になる", () => {
+    const a = effectiveAccess({
+      role: "member",
+      userId: "u1",
+      groupIds: [],
+      scopes: [view("sc_a"), view("sc_b")],
+      grants: [
+        { subject: { kind: "user", id: "u1" }, capabilities: [], scopes: ["sc_a", "sc_b"] },
+      ],
+    });
+    expect(canOpenLineageView(a, "lv_1")).toBe(true);
+    expect(canOpenLineageView(a, "lv_2")).toBe(true);
+  });
+
+  it("管理者はすべて開ける", () => {
+    const a = effectiveAccess({ role: "admin", userId: "u1", groupIds: [], scopes: [], grants: [] });
+    expect(canOpenLineageView(a, "lv_どれでも")).toBe(true);
+  });
+
+  it("付与が無ければ何も開けない", () => {
+    const a = effectiveAccess({
+      role: "member",
+      userId: "u1",
+      groupIds: [],
+      scopes: [view("sc_a")],
+      grants: [],
+    });
+    expect(canOpenLineageView(a, "lv_1")).toBe(false);
+  });
+
+  it("もう無いファイルを指していたら挙げる", () => {
+    const d = danglingScopeRefs([view("sc_a")], [], [], ["lv_2"]);
+    expect(d).toEqual([{ scope: "sc_a", kind: "lineage", ref: "lv_1" }]);
   });
 });

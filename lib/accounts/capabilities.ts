@@ -63,7 +63,8 @@ export const SCREENS: { href: string; label: string; cap: Capability }[] = [
   { href: "/ontology", label: "オントロジー", cap: "ontology:read" },
   { href: "/analysis", label: "分析ボード", cap: "analysis" },
   { href: "/dashboard", label: "ダッシュボード", cap: "ontology:read" },
-  { href: "/lineage", label: "データ来歴", cap: "data:raw" },
+  // 全体図は raw だが、切り出した来歴ファイルは業務ごとに配れる（画面の中で分かれる）
+  { href: "/lineage", label: "データ来歴", cap: "ontology:read" },
   { href: "/branching", label: "ブランチ管理", cap: "ops" },
   { href: "/ci", label: "CI / CD", cap: "ops" },
   { href: "/issues", label: "issue管理", cap: "issues" },

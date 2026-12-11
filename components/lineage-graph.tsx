@@ -52,7 +52,7 @@ import { generateId } from "@/lib/utils";
 
 import type { LineageEdge as LEdge, LineageNode as LNode, LineageState } from "@/lib/lineage/types";
 import { COLOR_BY_LABEL, LEGENDS, swatchOf, type ColorBy } from "@/lib/lineage/coloring";
-type SavedView = { id: string; label: string; nodeIds: string[] };
+type SavedView = { id: string; label: string; nodeIds?: string[] };
 
 const POS_KEY = "lineage-graph-pos-v3";
 
@@ -197,7 +197,15 @@ const LineageNode = memo(function LineageNode({ id, data }: NodeProps) {
 
 const lineageNodeTypes = { lineage: LineageNode };
 
-export function LineageGraph({ viewId }: { viewId?: string }) {
+/**
+ * データ来歴の図。
+ *
+ * `shared` は **`data:raw` を持たない業務担当者向け**。配られた来歴ファイルだけを、
+ * `/api/lineage/view` から 1 本ずつ受け取って描く ―― 全体図を取って画面で隠すと、
+ * 通信をのぞけば全部見えるので、**絞り込みは必ずサーバ側**。
+ * この形では作成・編集・削除も出さない（来歴ファイルを作るのは管理者）。
+ */
+export function LineageGraph({ viewId, shared = false }: { viewId?: string; shared?: boolean }) {
   const router = useRouter();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -280,6 +288,16 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
   );
 
   useEffect(() => {
+    if (shared) {
+      void (async () => {
+        const list = await fetch("/api/lineage/view").then((r) => r.json());
+        const views = (list.views ?? []) as SavedView[];
+        setSavedViews(views);
+        const pick = viewId && views.some((v) => v.id === viewId) ? viewId : views[0]?.id;
+        if (pick) await loadShared(pick);
+      })();
+      return;
+    }
     Promise.all([
       fetch("/api/lineage").then((r) => r.json()),
       fetch("/api/lineage/views").then((r) => r.json()),
@@ -304,7 +322,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewId]);
+  }, [viewId, shared]);
 
   // 折りたたみ状態変更 → 表示ノードを再計算
   useEffect(() => {
@@ -571,7 +589,26 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
     }
   }
 
+  /** 配られた来歴ファイルを 1 本受け取って描く（絞り込み済みで届く）。 */
+  async function loadShared(id: string) {
+    const res = await fetch(`/api/lineage/view?id=${encodeURIComponent(id)}`);
+    if (!res.ok) return;
+    const d = (await res.json()) as { view: SavedView; nodes: LNode[]; edges: LEdge[] };
+    setAllNodes(d.nodes);
+    setAllEdges(d.edges);
+    setCurrentViewId(d.view.id);
+    setCurrentLabel(d.view.label);
+    setShowViewList(false);
+    resetCollapse();
+    renderView(d.nodes, d.edges, new Set(d.nodes.map((n) => n.id)), d.view.id);
+  }
+
   function loadView(view: SavedView) {
+    if (shared) {
+      void loadShared(view.id);
+      router.replace(`/lineage?view=${view.id}`);
+      return;
+    }
     setCurrentViewId(view.id);
     setCurrentLabel(view.label);
     setEditNodeIds(new Set(view.nodeIds));
@@ -603,10 +640,14 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
           <>
             <GraphToolbar
               groups={[
-                [
-                  { icon: Pencil, label: "編集", title: "ビューを編集", onClick: enterEditMode },
-                  { icon: Maximize2, label: "全体", title: "全体を表示", onClick: showAll },
-                ],
+                ...(shared
+                  ? []
+                  : [
+                      [
+                        { icon: Pencil, label: "編集", title: "ビューを編集", onClick: enterEditMode },
+                        { icon: Maximize2, label: "全体", title: "全体を表示", onClick: showAll },
+                      ],
+                    ]),
                 [
                   {
                     icon: FolderOpen,
@@ -621,15 +662,19 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
             <div className="relative">
               {showViewList && (
                 <div className="absolute top-full left-0 mt-1 z-50 min-w-[220px] rounded-md border bg-popover shadow-lg py-1">
-                  <button
-                    onClick={showAll}
-                    className="w-full text-left px-3 py-1.5 text-xs hover:bg-accent/50 transition-colors"
-                  >
-                    全体表示
-                  </button>
+                  {!shared && (
+                    <button
+                      onClick={showAll}
+                      className="w-full text-left px-3 py-1.5 text-xs hover:bg-accent/50 transition-colors"
+                    >
+                      全体表示
+                    </button>
+                  )}
                   {savedViews.length === 0 && (
                     <div className="px-3 py-2 text-[11px] text-muted-foreground">
-                      保存済みビューはありません
+                      {shared
+                        ? "この業務には来歴ファイルが配られていません"
+                        : "保存済みビューはありません"}
                     </div>
                   )}
                   {savedViews.map((v) => (
@@ -641,11 +686,14 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
                         }`}
                       >
                         {v.label}
-                        <span className="ml-1.5 text-[10px] text-muted-foreground">
-                          {v.nodeIds.length}ノード
-                        </span>
+                        {v.nodeIds && (
+                          <span className="ml-1.5 text-[10px] text-muted-foreground">
+                            {v.nodeIds.length}ノード
+                          </span>
+                        )}
                       </button>
                       <button
+                        hidden={shared}
                         onClick={() => handleDelete(v.id)}
                         className="opacity-0 group-hover:opacity-100 p-1 mr-1 rounded text-muted-foreground hover:text-destructive transition-opacity"
                       >
@@ -664,7 +712,7 @@ export function LineageGraph({ viewId }: { viewId?: string }) {
           </>
         )}
 
-        {editMode && !saving && (
+        {!shared && editMode && !saving && (
           <>
             <span className="text-xs font-medium text-primary">編集中</span>
             <span className="text-xs text-muted-foreground">
