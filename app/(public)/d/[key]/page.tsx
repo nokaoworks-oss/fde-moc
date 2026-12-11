@@ -9,6 +9,10 @@ export const dynamic = "force-dynamic";
 /**
  * 公開ダッシュボード。鍵は URL にしか無い（画面にも出さない）。
  *
+ * **出すのは公開した時点の写し。** 開くたびに計算し直さないので、管理者が
+ * 件数を確かめて承認した中身が、データの入れ替わりで静かに変わることがない。
+ * 代わりに「いつ時点か」を必ず出す ―― 止まった数字を日付無しで出さない。
+ *
  * **クライアント JS を 1 行も送らない。** 災害時に住民が細い回線のスマホで開くので、
  * React の土台を送るだけで数秒かかる（職員向け画面は約 600KB）。グラフは
  * `components/charts.tsx` の純粋な SVG なのでサーバで描ける。絞り込みは
@@ -21,20 +25,11 @@ export const dynamic = "force-dynamic";
  */
 export default async function PublicDashboardPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { key } = await params;
-  const sp = await searchParams;
-
-  const chosen: Record<string, string> = {};
-  for (const [k, v] of Object.entries(sp)) {
-    if (k.startsWith("p_") && typeof v === "string") chosen[k.slice(2)] = v;
-  }
-
-  const view = await publicView(key, chosen);
+  const view = await publicView(key);
   if (!view) notFound();
 
   return (
@@ -45,30 +40,14 @@ export default async function PublicDashboardPage({
       </div>
 
       {view.params.length > 0 && (
-        <form method="get" className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {view.params.map((p) => (
-            <label key={p.name} className="flex flex-col gap-1 text-sm">
-              <span className="text-xs text-muted-foreground">{p.label}</span>
-              <select
-                name={`p_${p.name}`}
-                defaultValue={chosen[p.name] ?? p.value}
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-              >
-                {p.options.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <span key={p.label}>
+              <span className="text-muted-foreground">{p.label}: </span>
+              {p.value || "すべて"}
+            </span>
           ))}
-          <button
-            type="submit"
-            className="h-9 rounded-md border bg-primary px-3 text-sm text-primary-foreground"
-          >
-            表示する
-          </button>
-        </form>
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -102,6 +81,16 @@ export default async function PublicDashboardPage({
           このページには集計だけを載せています。個人が特定されうる一覧（{view.hidden} 件）は公開していません。
         </p>
       )}
+      <p className="text-xs text-muted-foreground">
+        {new Date(view.snapshotAt).toLocaleString("ja-JP", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })}
+        現在の集計です。以降の変化は反映されません。
+      </p>
     </div>
   );
 }

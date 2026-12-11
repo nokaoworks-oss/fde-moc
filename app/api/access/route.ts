@@ -26,6 +26,7 @@ import {
 } from "@/lib/accounts/scope";
 import type { Capability } from "@/lib/accounts/capabilities";
 import { listPublic, publicTenant, publish, unpublish } from "@/lib/publish/store";
+import { buildSnapshot } from "@/lib/publish/page";
 import {
   danglingPublications,
   groupRisk,
@@ -214,7 +215,19 @@ async function putRoute(req: Request) {
         },
         { status: 409 },
       );
-    return NextResponse.json({ ok: true, published: await publish(b.dashboardId, b.note) });
+    // **公開する中身は、ここで写しを取って固める。** 公開ページは開くたびに
+    // 計算し直さない ―― いま確かめた件数のまま出し続ける。変えるには
+    // もう一度ここを通って、そのときの件数を確かめてもらう。
+    const snap = await buildSnapshot(b.dashboardId);
+    if (!snap)
+      return NextResponse.json(
+        { error: `業務アプリ「${b.dashboardId}」は見つかりません。` },
+        { status: 404 },
+      );
+    return NextResponse.json({
+      ok: true,
+      published: await publish(b.dashboardId, b.note, JSON.stringify(snap)),
+    });
   }
   else {
     // 配れない権限（admin:members）が混じっていたら断る。黙って落とすと、

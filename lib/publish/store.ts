@@ -20,6 +20,17 @@ export type PublicDashboard = {
   /** 公開ページに出す但し書き（「2026年12月11日時点の集計」など）。 */
   note: string;
   createdAt: string;
+  /**
+   * 公開した時点の**中身そのもの**（`PublicSnapshot` を JSON にしたもの）。
+   *
+   * 公開ページは毎回これを返す ―― 最新データで計算し直さない。計算し直すと、
+   * 管理者が「1 件だけのまとまりが 1 個」と確かめて承認した翌週に、
+   * データが入れ替わって 30 個になっていても、**誰も承認していない中身が
+   * 同じリンクから出続ける**。写しなら、変えるには人がもう一度承認する。
+   */
+  snapshot: string;
+  /** 写しを取った時刻。公開ページにも出す ―― 止まった数字を日付無しで出さない。 */
+  snapshotAt: string;
 };
 
 /**
@@ -38,6 +49,8 @@ async function ensure() {
        publish_key varchar primary key, dashboard_id varchar, note varchar, created_at varchar
      )`,
   );
+  await c.run("alter table public_dashboards add column if not exists snapshot varchar");
+  await c.run("alter table public_dashboards add column if not exists snapshot_at varchar");
   return c;
 }
 
@@ -47,6 +60,8 @@ function parse(x: Record<string, unknown>): PublicDashboard {
     dashboardId: String(x.dashboard_id),
     note: String(x.note ?? ""),
     createdAt: String(x.created_at ?? ""),
+    snapshot: String(x.snapshot ?? ""),
+    snapshotAt: String(x.snapshot_at ?? ""),
   };
 }
 
@@ -70,28 +85,42 @@ export async function findPublic(key: string): Promise<PublicDashboard | null> {
  * 公開する。**同じアプリを 2 回公開しても鍵は増やさない**
  * ―― 鍵が増えると、止めたつもりで別の鍵が生きている状態になる。
  */
-export async function publish(dashboardId: string, note: string): Promise<PublicDashboard> {
+export async function publish(
+  dashboardId: string,
+  note: string,
+  snapshot: string,
+): Promise<PublicDashboard> {
   const c = await ensure();
+  const snapshotAt = new Date().toISOString();
   const existing = (await listPublic()).find((x) => x.dashboardId === dashboardId);
   if (existing) {
-    const u = await c.prepare("update public_dashboards set note = $1 where publish_key = $2");
+    // 公開し直し＝写しの取り直し。鍵は増やさない（止めたつもりで別の鍵が生きる状態を作らない）
+    const u = await c.prepare(
+      "update public_dashboards set note = $1, snapshot = $2, snapshot_at = $3 where publish_key = $4",
+    );
     u.bindVarchar(1, note);
-    u.bindVarchar(2, existing.key);
+    u.bindVarchar(2, snapshot);
+    u.bindVarchar(3, snapshotAt);
+    u.bindVarchar(4, existing.key);
     await u.run();
-    return { ...existing, note };
+    return { ...existing, note, snapshot, snapshotAt };
   }
   const row: PublicDashboard = {
     // 32 バイト = 64 桁の 16 進。総当たりで当てられない長さにする
     key: randomBytes(32).toString("hex"),
     dashboardId,
     note,
-    createdAt: new Date().toISOString(),
+    createdAt: snapshotAt,
+    snapshot,
+    snapshotAt,
   };
-  const p = await c.prepare("insert into public_dashboards values ($1,$2,$3,$4)");
+  const p = await c.prepare("insert into public_dashboards values ($1,$2,$3,$4,$5,$6)");
   p.bindVarchar(1, row.key);
   p.bindVarchar(2, row.dashboardId);
   p.bindVarchar(3, row.note);
   p.bindVarchar(4, row.createdAt);
+  p.bindVarchar(5, row.snapshot);
+  p.bindVarchar(6, row.snapshotAt);
   await p.run();
   return row;
 }

@@ -58,7 +58,7 @@ type Data = {
   dashboards: { id: string; label: string }[];
   lineageViews: { id: string; label: string; nodes: number }[];
   grantable: Capability[];
-  published: { key: string; dashboardId: string; note: string; createdAt: string }[];
+  published: { key: string; dashboardId: string; note: string; createdAt: string; snapshotAt: string }[];
   /** この作業空間が公開を受け持つか（FDEMOC_PUBLIC_TENANT）。 */
   publicEnabled: boolean;
   warnings: Warnings;
@@ -484,6 +484,13 @@ function PublishPanel({
               </Button>
             </div>
             {p.note && <p className="text-xs text-muted-foreground">{p.note}</p>}
+            {/* いつの写しを配っているか。公開ページは開くたびに計算し直さないので、
+                これを出さないと「古い数字が出ている」に誰も気づけない */}
+            <p className="text-xs text-muted-foreground">
+              {p.snapshotAt
+                ? `${new Date(p.snapshotAt).toLocaleString("ja-JP")} 時点の内容を配っています。以降のデータの変化は反映されません。`
+                : "写しがありません（公開し直すと作られます）。"}
+            </p>
             <p className="break-all rounded bg-muted px-2 py-1 font-mono text-[11px]">
               {base}/d/{p.key}
             </p>
@@ -492,9 +499,8 @@ function PublishPanel({
       })}
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-40 shrink-0 text-xs text-muted-foreground">公開するものを選ぶ</span>
+        <span className="w-40 shrink-0 text-xs text-muted-foreground">公開する・内容を更新する</span>
         {d.dashboards
-          .filter((x) => !d.published.some((p) => p.dashboardId === x.id))
           .map((x) => (
             <button
               key={x.id}
@@ -517,7 +523,9 @@ function PublishPanel({
             <p className="text-xs text-muted-foreground">数えています…</p>
           ) : (
             <>
-              <p className="text-xs font-medium">公開すると、この内容が誰でも見られます</p>
+              <p className="text-xs font-medium">
+                公開すると、この内容が誰でも見られます（この時点の写しが固定されます）
+              </p>
               <ul className="space-y-1 text-xs">
                 {preview.tiles.map((t, i) => (
                   <li key={i} className="flex flex-wrap items-baseline gap-1.5">
@@ -584,7 +592,9 @@ function PublishPanel({
                   setTarget(null);
                 }}
               >
-                {publishable.length} 件のウィジェットを公開する
+                {d.published.some((p) => p.dashboardId === target)
+                  ? `${publishable.length} 件のウィジェットで公開内容を更新する`
+                  : `${publishable.length} 件のウィジェットを公開する`}
               </Button>
             </>
           )}
