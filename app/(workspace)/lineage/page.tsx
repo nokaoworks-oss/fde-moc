@@ -1,4 +1,4 @@
-import { LineageGraph } from "@/components/lineage-graph";
+import { LineageGraphPanel } from "@/components/lineage-graph-panel";
 import { LineageTopbar } from "@/components/lineage-topbar";
 import { IssueButton } from "@/components/issue-button";
 import { currentAccess } from "@/lib/accounts/context";
@@ -33,7 +33,7 @@ export default async function LineagePage({
         <IssueButton target="データ来歴" />
       </div>
       {raw && <LineageTopbar />}
-      <LineageGraph viewId={view} shared={!raw} />
+      <LineageGraphPanel viewId={view} shared={!raw} />
     </div>
   );
 }

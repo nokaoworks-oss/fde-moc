@@ -2,7 +2,7 @@ import Link from "next/link";
 import { loadRegistry } from "@/lib/defs/loader";
 import { getObjects } from "@/lib/ontology/store";
 import { cn } from "@/lib/utils";
-import { OntologyGraph } from "@/components/ontology-graph";
+import { OntologyGraphPanel } from "@/components/ontology-graph-panel";
 import { SchemaTable } from "@/components/schema-table";
 import { AddAttribute } from "@/components/add-attribute";
 import { AddLink } from "@/components/add-link";
@@ -35,7 +35,7 @@ export default async function OntologyPage({
           <IssueButton target="オントロジー" />
         </div>
 
-      <OntologyGraph
+      <OntologyGraphPanel
         objects={reg.objects.map((o) => ({
           type: o.type,
           label: o.label,
@@ -46,7 +46,6 @@ export default async function OntologyPage({
             cardinality: l.cardinality,
           })),
         }))}
-        selectedType={selected?.type}
       />
 
       <div className="flex flex-wrap items-center gap-2">

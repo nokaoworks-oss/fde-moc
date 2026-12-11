@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   Background,
@@ -182,7 +182,7 @@ const nodeTypes = { source: SourceNode, step: StepNode, join: JoinNode, union: U
 
 /* ---------- エディタ本体 ---------- */
 
-export function PipelineEditor() {
+export function PipelineEditor({ openId }: { openId?: string } = {}) {
   const [gnodes, setGnodes] = useState<GNode[]>([]);
   const [gedges, setGedges] = useState<GEdge[]>([]);
   const [outputNode, setOutputNode] = useState<string>("");
@@ -242,6 +242,17 @@ export function PipelineEditor() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadAll().catch(() => {});
   }, [loadAll]);
+
+  // 画面側で選ばれたパイプラインを開く。一覧が届いてから一度だけ。
+  // 名指しされたものが無ければ **開かない**（別のものを代わりに開かない）。
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (!openId || openedRef.current || pipes.length === 0) return;
+    const p = pipes.find((x) => x.id === openId);
+    if (!p) return;
+    openedRef.current = true;
+    loadPipeline(p);
+  }, [openId, pipes]);
 
   /** ノードの結果を合成して列と行を取る。ここが「保存前に確かめる」唯一の口。 */
   const previewNode = useCallback(
