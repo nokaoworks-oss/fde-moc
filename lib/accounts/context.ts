@@ -1,7 +1,8 @@
 import { currentSession, isAuthConfigured, NotEntitledError } from "@/lib/auth/session";
-import { listMembers, putMember } from "./store";
-import { groupsOf, listGrants, listScopes } from "./access-store";
-import { decideRole, type Role } from "./roles";
+import { listMembers, putMember, refreshIdentity } from "./store";
+import { applyIdpGroups, groupsOf, listGrants, listGroups, listScopes } from "./access-store";
+import { decideRole, needsIdentityRefresh, type Role } from "./roles";
+import { idpManagedGroupIds, matchIdpGroups } from "./idp";
 import { can, type Capability } from "./capabilities";
 import {
   canOpen,
@@ -21,9 +22,23 @@ import { indexObjects } from "@/lib/ontology/schema";
 import { kindLookup, matchesGroups } from "@/lib/ontology/filter";
 
 /**
+ * 最初の管理者として指名された人（環境変数）。
+ *
+ * **defs にも画面にも置かない。** 入ってよいかを判定するものを、
+ * 入る側が書き換えられてはいけない（`FDEMOC_ALLOWED_PLANS` と同じ理由）。
+ */
+function bootstrapAdmins(): string[] {
+  return (process.env.FDEMOC_BOOTSTRAP_ADMINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
  * いまの利用者の役割（server 専用）。
  *
- * 判断そのものは `decideRole`（純関数・テスト済み）にある。ここは IO だけ。
+ * 判断そのものは `decideRole` / `needsIdentityRefresh`（純関数・テスト済み）にある。
+ * ここは IO だけ ―― 名簿に載せる、写しを書き直す、IdP の所属を貼り替える。
  */
 export async function currentRole(): Promise<Role> {
   const authConfigured = isAuthConfigured();
@@ -33,10 +48,44 @@ export async function currentRole(): Promise<Role> {
   const decision = decideRole({
     authConfigured,
     userId: session?.userId ?? null,
+    email: session?.email,
     members,
+    bootstrapAdmins: bootstrapAdmins(),
   });
-  if (decision.bootstrap && session) {
-    await putMember({ userId: session.userId, email: session.email, role: "admin" });
+  if (!session) return decision.role;
+
+  if (decision.enroll) {
+    await putMember({
+      userId: session.userId,
+      email: session.email,
+      displayName: session.displayName,
+      role: decision.role,
+    });
+  }
+
+  const known = members.find((m) => m.userId === session.userId);
+  const stale = needsIdentityRefresh({
+    member: known,
+    email: session.email,
+    displayName: session.displayName,
+    idpGroups: session.idpGroups,
+    nowMs: Date.now(),
+  });
+  // 新しく載せた人も、写しが古い人も、ここで発行元の値に揃える
+  if (decision.enroll || stale) {
+    await refreshIdentity({
+      userId: session.userId,
+      email: session.email,
+      displayName: session.displayName,
+      idpGroups: session.idpGroups,
+    });
+    // 所属の貼り替えは **届いたときだけ**。未設定（null）で貼り替えると、
+    // SSO を入れる前に手で付けた所属が全部剥がれる
+    if (session.idpGroups !== null) {
+      const groups = await listGroups();
+      const { groupIds } = matchIdpGroups(session.idpGroups, groups);
+      await applyIdpGroups(session.userId, groupIds, idpManagedGroupIds(groups));
+    }
   }
   return decision.role;
 }

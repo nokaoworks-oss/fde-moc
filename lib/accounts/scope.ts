@@ -24,8 +24,15 @@ import { capabilitiesOf, type Capability } from "./capabilities";
  * 入る側が書き換えられてはいけない（規約の唯一の例外）。置き場は管理 DB。
  */
 
-/** 所属。 */
-export type Group = { id: string; label: string };
+/**
+ * 所属。
+ *
+ * `idpKeys` は、この所属が IdP（Entra ID・Google Workspace など）で何と呼ばれているか。
+ * **1 つでも書くと、その所属は IdP が決める**ようになる（ログインのたびに貼り替わる）。
+ * 書かなければ従来どおり手で付ける。複数書けるのは、出どころによって
+ * グループの id が来たり表示名が来たりするため（`lib/accounts/idp.ts`）。
+ */
+export type Group = { id: string; label: string; idpKeys?: string[] };
 
 /**
  * 業務。触れてよいデータのまとまり。

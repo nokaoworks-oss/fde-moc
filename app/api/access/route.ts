@@ -25,6 +25,7 @@ import {
   isGrantable,
 } from "@/lib/accounts/scope";
 import type { Capability } from "@/lib/accounts/capabilities";
+import { matchIdpGroups } from "@/lib/accounts/idp";
 import { listPublic, publicTenant, publish, unpublish } from "@/lib/publish/store";
 import { buildSnapshot } from "@/lib/publish/page";
 import { writePublicFile, removePublicFile } from "@/lib/publish/files";
@@ -145,6 +146,12 @@ async function getRoute(req: Request) {
       ),
       leaks: dashboardLeaks(scopes, dashboardObjectMap(reg.dashboards)),
       stalePublications: danglingPublications(published, dashboards.map((d) => d.id)),
+      // IdP から届いているのに、どの所属にも対応していないグループ。
+      // 黙って捨てると「SSO を設定したのに所属が付かない」の原因が分からない
+      unmappedIdpGroups: matchIdpGroups(
+        [...new Set(members.flatMap((m) => m.idpGroups))],
+        groups,
+      ).unmatched,
     },
   });
 }
@@ -152,7 +159,13 @@ async function getRoute(req: Request) {
 const subject = z.object({ kind: z.enum(["group", "user"]), id: z.string().min(1) });
 
 const putBody = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("group"), id: z.string().min(1), label: z.string().min(1) }),
+  z.object({
+    kind: z.literal("group"),
+    id: z.string().min(1),
+    label: z.string().min(1),
+    /** IdP での呼ばれ方。1 つでも書くと、その所属は IdP が決める。 */
+    idpKeys: z.array(z.string()).default([]),
+  }),
   z.object({
     kind: z.literal("scope"),
     id: z.string().min(1),
@@ -192,7 +205,7 @@ async function putRoute(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
   const b = parsed.data;
 
-  if (b.kind === "group") await putGroup({ id: b.id, label: b.label });
+  if (b.kind === "group") await putGroup({ id: b.id, label: b.label, idpKeys: b.idpKeys });
   else if (b.kind === "scope")
     await putScope({
       id: b.id,

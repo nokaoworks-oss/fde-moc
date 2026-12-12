@@ -25,16 +25,33 @@ async function ensure() {
        member_role varchar, added_at varchar
      )`,
   );
+  // あとから足した列。作り直すと登録済みの役割が消えるので alter で足す
+  // （`access_scopes` の行の条件と同じ扱い）
+  for (const col of ["display_name", "last_seen_at", "idp_groups"])
+    await c.run(`alter table members add column if not exists ${col} varchar`);
   return c;
+}
+
+/** JSON の列を文字列の配列に戻す。壊れていたら空（所属が増える側に倒さない）。 */
+function strings(v: unknown): string[] {
+  try {
+    const parsed: unknown = JSON.parse(String(v ?? "[]"));
+    return Array.isArray(parsed) ? parsed.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
 }
 
 function parse(row: Record<string, unknown>): Member {
   return {
     userId: String(row.user_id),
     email: String(row.email ?? ""),
+    displayName: String(row.display_name ?? ""),
     // 不明な値は一般ユーザーに倒す。管理者に倒すと、値が壊れただけで権限が増える
     role: row.member_role === "admin" ? "admin" : "member",
     addedAt: String(row.added_at ?? ""),
+    lastSeenAt: String(row.last_seen_at ?? ""),
+    idpGroups: strings(row.idp_groups),
   };
 }
 
@@ -51,19 +68,60 @@ export async function putMember(input: {
   userId: string;
   email: string;
   role: Role;
+  displayName?: string;
 }): Promise<Member> {
   const c = await ensure();
-  const member: Member = { ...input, addedAt: new Date().toISOString() };
+  const member: Member = {
+    userId: input.userId,
+    email: input.email,
+    displayName: input.displayName ?? "",
+    role: input.role,
+    addedAt: new Date().toISOString(),
+    lastSeenAt: "",
+    idpGroups: [],
+  };
   const p = await c.prepare(
-    `insert into members values ($1,$2,$3,$4)
-       on conflict (user_id) do update set email = excluded.email, member_role = excluded.member_role`,
+    `insert into members (user_id, email, member_role, added_at, display_name)
+       values ($1,$2,$3,$4,$5)
+       on conflict (user_id) do update set email = excluded.email,
+         member_role = excluded.member_role, display_name = excluded.display_name`,
   );
   p.bindVarchar(1, member.userId);
   p.bindVarchar(2, member.email);
   p.bindVarchar(3, member.role);
   p.bindVarchar(4, member.addedAt);
+  p.bindVarchar(5, member.displayName);
   await p.run();
   return member;
+}
+
+/**
+ * 発行元から来た写し（氏名・メール・IdP グループ）と最終ログインを書き直す。
+ *
+ * **役割には触らない。** ここはログインのたびに走るので、役割まで書くと
+ * 管理者が画面で変えた値が、本人の次のログインで黙って戻る。
+ * 書くかどうかの判断は `needsIdentityRefresh`（純関数）側にある。
+ */
+export async function refreshIdentity(input: {
+  userId: string;
+  email: string;
+  displayName: string;
+  /** null なら触らない（IdP からグループが届いていない＝未設定）。 */
+  idpGroups: string[] | null;
+}): Promise<void> {
+  const c = await ensure();
+  const sql =
+    input.idpGroups === null
+      ? `update members set email = $2, display_name = $3, last_seen_at = $4 where user_id = $1`
+      : `update members set email = $2, display_name = $3, last_seen_at = $4, idp_groups = $5
+           where user_id = $1`;
+  const p = await c.prepare(sql);
+  p.bindVarchar(1, input.userId);
+  p.bindVarchar(2, input.email);
+  p.bindVarchar(3, input.displayName);
+  p.bindVarchar(4, new Date().toISOString());
+  if (input.idpGroups !== null) p.bindVarchar(5, JSON.stringify(input.idpGroups));
+  await p.run();
 }
 
 export async function removeMember(userId: string): Promise<void> {

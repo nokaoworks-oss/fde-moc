@@ -3,6 +3,7 @@ import { z } from "zod";
 import { condition } from "@/lib/ontology/schema";
 import type { Condition } from "@/lib/ontology/filter";
 import { isGrantable, type Grant, type Group, type Scope, type Subject } from "./scope";
+import { mergeMemberships } from "./idp";
 
 /** 保存されている行の条件。読むときも検証する ―― 手で入れた行を素通りさせない。 */
 const scopeRows = z.record(z.string(), z.array(condition));
@@ -28,6 +29,8 @@ async function ensure() {
        id varchar primary key, label varchar
      )`,
   );
+  // IdP での呼ばれ方。あとから足した列なので alter（作り直すと所属が消える）
+  await c.run("alter table access_groups add column if not exists idp_keys varchar");
   await c.run(
     `create table if not exists access_member_groups (
        user_id varchar, group_id varchar, primary key (user_id, group_id)
@@ -67,17 +70,21 @@ export async function listGroups(): Promise<Group[]> {
   return ((await r.getRowObjects()) as Row[]).map((x) => ({
     id: String(x.id),
     label: String(x.label ?? ""),
+    idpKeys: strings(x.idp_keys),
   }));
 }
 
 export async function putGroup(g: Group): Promise<void> {
   const c = await ensure();
   const p = await c.prepare(
-    `insert into access_groups values ($1,$2)
-       on conflict (id) do update set label = excluded.label`,
+    `insert into access_groups (id, label, idp_keys) values ($1,$2,$3)
+       on conflict (id) do update set label = excluded.label, idp_keys = excluded.idp_keys`,
   );
   p.bindVarchar(1, g.id);
   p.bindVarchar(2, g.label);
+  // 空白だけの値は落とす。残すと「IdP に任せている所属」と見なされ、
+  // どの値にも当たらないので全員がその所属から外れる
+  p.bindVarchar(3, JSON.stringify((g.idpKeys ?? []).map((k) => k.trim()).filter(Boolean)));
   await p.run();
 }
 
@@ -207,6 +214,25 @@ export async function allMemberGroups(): Promise<Record<string, string[]>> {
     (out[u] ??= []).push(String(x.group_id));
   }
   return out;
+}
+
+/**
+ * IdP から届いたグループで所属を貼り替える（**任せている所属だけ**）。
+ *
+ * 手で付けた所属（`idpKeys` を書いていない所属）は残す ―― 応援職員のように
+ * 人が足した所属が、本人の次のログインで黙って消えるのを防ぐ。
+ * 読み替えと組み立ては `lib/accounts/idp.ts`（純関数）側にある。
+ */
+export async function applyIdpGroups(
+  userId: string,
+  fromIdp: readonly string[],
+  managed: readonly string[],
+): Promise<void> {
+  const current = await groupsOf(userId);
+  const next = mergeMemberships({ current, fromIdp, managed });
+  // 変わっていなければ書かない（ログインのたびに消して入れ直さない）
+  if (next.length === current.length && next.every((g) => current.includes(g))) return;
+  await setMemberGroups(userId, next);
 }
 
 /** その人の所属を、渡された一覧で置き換える。 */

@@ -46,6 +46,8 @@ type Warnings = {
   leaks: { scope: string; dashboard: string; objects: string[] }[];
   /** 公開したまま、指しているアプリが消えたもの。リンクは生きている。 */
   stalePublications: string[];
+  /** IdP から届いているが、どの所属にも対応していないグループ名。 */
+  unmappedIdpGroups: string[];
 };
 
 type Data = {
@@ -300,6 +302,12 @@ export function AccessView({ role }: { role: Role }) {
                         <Trash2 className="size-3.5" />
                       </Button>
                     </div>
+                    <IdpKeysInput
+                      value={g.idpKeys ?? []}
+                      onSave={(idpKeys) =>
+                        void send("PUT", { kind: "group", id: g.id, label: g.label, idpKeys })
+                      }
+                    />
                     <GrantEditor
                       d={d}
                       grant={grant}
@@ -327,7 +335,10 @@ export function AccessView({ role }: { role: Role }) {
               {d.members.map((m) => (
                 <div key={m.userId} className="space-y-2 rounded-md border p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm">{m.email || m.userId}</span>
+                    <span className="text-sm">{m.displayName || m.email || m.userId}</span>
+                    {m.displayName && (
+                      <span className="text-xs text-muted-foreground">{m.email}</span>
+                    )}
                     <Badge variant={m.role === "admin" ? "default" : "secondary"}>
                       {m.role === "admin" ? "管理者" : "一般ユーザー"}
                     </Badge>
@@ -617,8 +628,14 @@ function PublishPanel({
 
 /** 配ったものだけを見ていると気づけないことを、上に出す。 */
 function WarningPanel({ d }: { d: Data }) {
-  const { dangling, unassigned, leaks, stalePublications } = d.warnings;
-  if (!dangling.length && !unassigned.length && !leaks.length && !stalePublications.length)
+  const { dangling, unassigned, leaks, stalePublications, unmappedIdpGroups } = d.warnings;
+  if (
+    !dangling.length &&
+    !unassigned.length &&
+    !leaks.length &&
+    !stalePublications.length &&
+    !unmappedIdpGroups.length
+  )
     return null;
   const scopeLabel = (id: string) => d.scopes.find((s) => s.id === id)?.label ?? id;
   const objLabel = (t: string) => d.objects.find((o) => o.type === t)?.label ?? t;
@@ -635,6 +652,16 @@ function WarningPanel({ d }: { d: Data }) {
           誰も公開を承認していない中身がそのリンクから出ます。公開を止めてください。
         </p>
       ))}
+      {unmappedIdpGroups.length > 0 && (
+        <p className="text-xs leading-relaxed">
+          <strong>
+            IdP から届いているのに、どの所属にも対応していないグループがあります:{" "}
+            {unmappedIdpGroups.join("、")}
+          </strong>
+          。その部署の人は所属が付かないので何も開けません。対応する所属の「IdP
+          での呼ばれ方」に、この文字列をそのまま足してください。
+        </p>
+      )}
       <ul className="space-y-1 text-xs">
         {unassigned.map((t) => (
           <li key={`u-${t}`}>
@@ -687,6 +714,46 @@ function NameInput({ value, onSave }: { value: string; onSave: (v: string) => vo
       }}
       className="h-8 max-w-xs text-sm"
     />
+  );
+}
+
+/**
+ * 所属が IdP で何と呼ばれているか。**1 つでも書くと、その所属は IdP が決める。**
+ *
+ * 複数書けるのは、Entra ID がグループの id（GUID）を送り、Google Workspace が
+ * 表示名を送る、というように出どころで形が違うため。
+ */
+function IdpKeysInput({
+  value,
+  onSave,
+}: {
+  value: string[];
+  onSave: (v: string[]) => void;
+}) {
+  const joined = value.join(", ");
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs text-muted-foreground">
+        IdP での呼ばれ方（カンマ区切り。書くと、この所属はログインのたびに IdP で貼り替わります）
+      </span>
+      <Input
+        key={joined}
+        defaultValue={joined}
+        placeholder="市役所-税務課, 11111111-2222-3333-4444-555555555555"
+        onBlur={(e) => {
+          const next = e.target.value
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean);
+          if (next.join(", ") !== joined) onSave(next);
+          else e.target.value = joined;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        className="h-8 text-sm"
+      />
+    </label>
   );
 }
 

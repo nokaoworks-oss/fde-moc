@@ -28,7 +28,10 @@ export async function currentUser(): Promise<string> {
   const { isAuthConfigured, currentSession } = await import("@/lib/auth/session");
   if (isAuthConfigured()) {
     const session = await currentSession().catch(() => null);
-    return session?.displayName ?? UNKNOWN_USER;
+    if (!session) return UNKNOWN_USER;
+    // 氏名が分からなければメールで代える。履歴の「誰が」を空にしないための受け皿で、
+    // **名簿の氏名には使わない**（あちらは空のままにして「まだ知らない」を見せる）
+    return session.displayName || session.email || UNKNOWN_USER;
   }
   try {
     const { cookies } = await import("next/headers");

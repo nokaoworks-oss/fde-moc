@@ -32,6 +32,8 @@ async function getRoute() {
 const putBody = z.object({
   userId: z.string().min(1),
   email: z.string().email().or(z.literal("")).default(""),
+  /** 発行元が持っている氏名の写し。本人がログインすれば上書きされる。 */
+  displayName: z.string().max(100).default(""),
   role: z.enum(["admin", "member"]),
 });
 

@@ -26,6 +26,14 @@ export type Session = {
   plan: string;
   /** 作業空間（データ・定義の分離単位）。座席を束ねるので利用者 id とは別。 */
   tenantId: string;
+  /**
+   * IdP（Entra ID・Google Workspace など）から届いた所属グループ。
+   *
+   * **`null` は「届いていない」**（SSO を設定していない）。空配列とは意味が違う ――
+   * 空配列は「どの部署にも属していない」なので、所属を外す側に効く。
+   * 未設定を空と同じに扱うと、SSO を入れる前から全員の所属が剥がれる。
+   */
+  idpGroups: string[] | null;
 };
 
 /**
@@ -146,8 +154,29 @@ async function tokenFromRequest(): Promise<string | null> {
   return null;
 }
 
-type AuthUser = { id: string; email: string };
+type AuthUser = { id: string; email: string; idpGroups: string[] | null };
 type Profile = { plan?: unknown; tenant_id?: unknown; display_name?: unknown };
+
+/**
+ * IdP のグループを取り出す。**`app_metadata` しか見ない。**
+ *
+ * Supabase の SAML は、IdP の属性を既定で `user_metadata` に書く。
+ * そして `user_metadata` は **本人が `updateUser` で書き換えられる**。
+ * あちらを読むと、利用者が自分の部署を名乗って所属を得られる
+ * ―― 入ってよいかを判定するものを、入る側が書き換えられてはいけない。
+ * 発行元（要件マップ側）が検証して `app_metadata.groups` に写す前提にする。
+ *
+ * 配列でないものは「届いていない」（`null`）とする。空配列に倒すと、
+ * 設定を書き損じただけで全員の所属が剥がれる。
+ */
+function idpGroupsOf(body: unknown): string[] | null {
+  if (!body || typeof body !== "object" || !("app_metadata" in body)) return null;
+  const meta = (body as { app_metadata: unknown }).app_metadata;
+  if (!meta || typeof meta !== "object" || !("groups" in meta)) return null;
+  const raw = (meta as { groups: unknown }).groups;
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((x): x is string => typeof x === "string");
+}
 
 /** 発行元にトークンを渡して本人を確かめる。ここが唯一の検証点。 */
 async function verify(token: string): Promise<AuthUser | null> {
@@ -162,7 +191,11 @@ async function verify(token: string): Promise<AuthUser | null> {
   const id = (body as { id: unknown }).id;
   if (typeof id !== "string" || id === "") return null;
   const email = (body as { email?: unknown }).email;
-  return { id, email: typeof email === "string" ? email : "" };
+  return {
+    id,
+    email: typeof email === "string" ? email : "",
+    idpGroups: idpGroupsOf(body),
+  };
 }
 
 /**
@@ -219,14 +252,15 @@ export async function currentSession(): Promise<Session | null> {
   const session: Session = {
     userId: user.id,
     email: user.email,
-    displayName:
-      typeof profile.display_name === "string" && profile.display_name !== ""
-        ? profile.display_name
-        : (user.email || user.id),
+    // **メールで埋めない。** 名簿にそのまま写すので、埋めると氏名の列に
+    // メールが入り、「氏名をまだ知らない」が見えなくなる。
+    // 変更履歴の「誰が」を空にしない受け皿は `lib/users/context.ts` 側に置く
+    displayName: typeof profile.display_name === "string" ? profile.display_name : "",
     plan: typeof profile.plan === "string" ? profile.plan : "",
     // 作業空間 id はディレクトリ名になる。素性の怪しい値はここで落とす
     // （利用者 id に倒すと別人と同居しかねないので、通さず弾く）。
     tenantId: isValidTenantId(rawTenant) ? rawTenant : "",
+    idpGroups: user.idpGroups,
   };
   if (session.tenantId === "") return null;
 

@@ -9,6 +9,15 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { IssueButton } from "@/components/issue-button";
 import type { Member, Role } from "@/lib/accounts/roles";
 
+/** 最終ログイン。空＝一度も入っていない（写しがまだ発行元の値になっていない）。 */
+function seen(iso: string): string {
+  if (!iso) return "未ログイン";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "不明"
+    : d.toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+}
+
 /**
  * アカウント管理。
  *
@@ -30,6 +39,7 @@ export function AccountsView({
   const [members, setMembers] = useState(initial);
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [newRole, setNewRole] = useState<Role>("member");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,7 +114,9 @@ export function AccountsView({
             <h2 className="text-sm font-semibold">この作業空間の人</h2>
             <p className="text-xs text-muted-foreground">
               ログインそのものは発行元（要件マップ側のアカウント）にあります。ここで決めるのは役割だけで、
-              外してもその人のログインは消えません。
+              外してもその人のログインは消えません。氏名とメールは
+              <strong>発行元の写し</strong>で、本人がログインするたびに書き直します
+              ―― だから最終ログインより新しい変更は映っていません。
             </p>
             {members.length === 0 ? (
               <p className="text-sm text-muted-foreground">まだ誰も登録されていません。</p>
@@ -122,9 +134,16 @@ export function AccountsView({
                         <User className="size-4 shrink-0 text-muted-foreground" />
                       )}
                       <span className="min-w-0">
-                        <span className="block truncate text-sm">{m.email || m.userId}</span>
+                        <span className="block truncate text-sm">
+                          {m.displayName || m.email || m.userId}
+                        </span>
                         <span className="block truncate text-[11px] text-muted-foreground">
+                          {m.displayName ? `${m.email || "（メール不明）"} ・ ` : ""}
                           {m.userId}
+                        </span>
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          最終ログイン: {seen(m.lastSeenAt)}
+                          {m.idpGroups.length > 0 && ` ・ IdP: ${m.idpGroups.join("、")}`}
                         </span>
                       </span>
                     </span>
@@ -132,7 +151,13 @@ export function AccountsView({
                       <StyledSelect
                         value={m.role}
                         onChange={(v) =>
-                          send("PUT", { userId: m.userId, email: m.email, role: v })
+                          // 氏名も一緒に送る。送らないと、役割を変えただけで写しが消える
+                          send("PUT", {
+                            userId: m.userId,
+                            email: m.email,
+                            displayName: m.displayName,
+                            role: v,
+                          })
                         }
                         disabled={busy}
                         options={[
@@ -159,8 +184,10 @@ export function AccountsView({
           <section className="space-y-3 rounded-lg border bg-card p-4">
             <h2 className="text-sm font-semibold">人を追加する</h2>
             <p className="text-xs text-muted-foreground">
-              発行元の利用者 id で指定します。表示名やメールは変わりますが、id は変わらないので
-              鍵にできます。
+              発行元の利用者 id で指定します。氏名やメールは変わりますが、id は変わらないので
+              鍵にできます。<strong>初回ログインで自動的にここへ載ります</strong>ので、
+              ふつうは手で足す必要はありません（載っても付与がゼロなので何も開けません）。
+              先に名前を出しておきたいときだけ使ってください。
             </p>
             <div className="flex flex-wrap items-end gap-2">
               <label className="space-y-1">
@@ -170,6 +197,15 @@ export function AccountsView({
                   onChange={(e) => setUserId(e.target.value)}
                   placeholder="発行元の id"
                   className="h-8 w-64"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-xs text-muted-foreground">氏名（表示用）</span>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="能登 太郎"
+                  className="h-8 w-40"
                 />
               </label>
               <label className="space-y-1">
@@ -196,8 +232,16 @@ export function AccountsView({
                 size="sm"
                 disabled={!userId.trim() || busy}
                 onClick={async () => {
-                  if (await send("PUT", { userId: userId.trim(), email: email.trim(), role: newRole })) {
+                  if (
+                    await send("PUT", {
+                      userId: userId.trim(),
+                      email: email.trim(),
+                      displayName: displayName.trim(),
+                      role: newRole,
+                    })
+                  ) {
                     setUserId("");
+                    setDisplayName("");
                     setEmail("");
                   }
                 }}
