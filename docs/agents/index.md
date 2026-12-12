@@ -49,6 +49,33 @@ timestamp: 2026-12-11
 
 開発サーバは `http://localhost:3000`。
 
+### あなたのアカウント
+
+テストユーザーを担当ごとに 1 名ずつ作ってある。**認証を有効にして動かすときは、
+自分のアカウントで叩く**（`Authorization: Bearer <利用者id>`）。
+
+| エージェント | 利用者 id | 役割 | 配られている業務 |
+|---|---|---|---|
+| dv-risai | `dv-risai` | 一般 | 罹災証明書発行（`dv_certificate` ・ ①交付状況） |
+| dv-minashi | `dv-minashi` | 一般 | みなし仮設住宅（`dv_housing` ・ ②行き渡り） |
+| dv-gienkin | `dv-gienkin` | 一般 | 義援金支給（`dv_donation` ・ ②行き渡り） |
+| dv-mimamori | `dv-mimamori` | 一般 | 見守り・相談支援（`dv_support` ・ ③フォロー） |
+| dv-kenkou | `dv-kenkou` | 一般 | 健康調査（`dv_assessment` ・ ③フォロー） |
+| dv-daicho | `dv-daicho` | 一般 | 被災者台帳（`dv_victim`, `dv_person_coverage` ・ ④届き方） |
+| dv-toukatsu | `dv-toukatsu` | 一般 | 全体統括（全型・全アプリ。読むだけ） |
+| dv-sysadmin | `dv-sysadmin` | **管理者** | （管理者はすべて通る） |
+
+認証を設定していない手元の端末では、**誰でも管理者**として通る（`decideRole`）。
+その状態では権限の確認にならないので、関門を試すときは発行元を立てて動かすこと。
+
+**配られていない型は 403 で返る。** 自分の業務に無い型が要るときは、勝手に
+回り道を探さず、システム管理（`dv-sysadmin`）に配ってもらう ―― 何が足りないかが
+記録に残る。
+
+**いまは raw に業務の絞り込みが無い。** `data:raw`（`/api/datasets`）を持つと
+他業務のデータセットも読めてしまう。**見えても触らない。** 自分の担当データ以外に
+行を足したり直したりしない。
+
 ### 日本語を送るときの作法
 
 **`curl --data` で日本語を送ると壊れる**（Git Bash が UTF-8 を潰す。実際に踏んだ）。
