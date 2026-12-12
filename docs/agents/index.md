@@ -51,19 +51,29 @@ timestamp: 2026-12-11
 
 ### あなたのアカウント
 
-テストユーザーを担当ごとに 1 名ずつ作ってある。**認証を有効にして動かすときは、
-自分のアカウントで叩く**（`Authorization: Bearer <利用者id>`）。
+テストユーザーを **所属（課・係）ごとに複数名** 作ってある。エージェントは
+その所属の 1 人として動く。**認証を有効にして動かすときは、自分のアカウントで叩く**
+（`Authorization: Bearer <利用者id>`）。
 
-| エージェント | 利用者 id | 役割 | 配られている業務 |
-|---|---|---|---|
-| dv-risai | `dv-risai` | 一般 | 罹災証明書発行（`dv_certificate` ・ ①交付状況） |
-| dv-minashi | `dv-minashi` | 一般 | みなし仮設住宅（`dv_housing` ・ ②行き渡り） |
-| dv-gienkin | `dv-gienkin` | 一般 | 義援金支給（`dv_donation` ・ ②行き渡り） |
-| dv-mimamori | `dv-mimamori` | 一般 | 見守り・相談支援（`dv_support` ・ ③フォロー） |
-| dv-kenkou | `dv-kenkou` | 一般 | 健康調査（`dv_assessment` ・ ③フォロー） |
-| dv-daicho | `dv-daicho` | 一般 | 被災者台帳（`dv_victim`, `dv_person_coverage` ・ ④届き方） |
-| dv-toukatsu | `dv-toukatsu` | 一般 | 全体統括（全型・全アプリ。読むだけ） |
-| dv-sysadmin | `dv-sysadmin` | **管理者** | （管理者はすべて通る） |
+| エージェント | 利用者 id | 所属 | 役割 | 所属に配られている業務 |
+|---|---|---|---|---|
+| dv-risai | `dv-risai` | 税務課 資産税係（3 名） | 一般 | 罹災証明書発行（`dv_certificate` ・ ①交付状況） |
+| dv-minashi | `dv-minashi` | 福祉課 住宅支援係（2 名） | 一般 | みなし仮設住宅（`dv_housing` ・ ②行き渡り） |
+| dv-gienkin | `dv-gienkin` | 福祉課 援護係（3 名） | 一般 | 義援金支給（`dv_donation` ・ ②行き渡り） |
+| dv-mimamori | `dv-mimamori` | 地域支え合いセンター（3 名） | 一般 | 見守り・相談支援（`dv_support` ・ ③フォロー） |
+| dv-kenkou | `dv-kenkou` | 健康推進課 保健センター（2 名） | 一般 | 健康調査（`dv_assessment` ・ ③フォロー） |
+| dv-daicho | `dv-daicho` | 危機管理課 被災者支援係（2 名） | 一般 | 被災者台帳（`dv_victim`, `dv_person_coverage` ・ ④届き方） |
+| dv-toukatsu | `dv-toukatsu` | 災害対策本部 事務局（2 名） | 一般 | 全体統括（全型・全アプリ。読むだけ） |
+| dv-sysadmin | `dv-sysadmin` | 情報政策課（2 名） | **管理者** | （管理者はすべて通る） |
+
+**権限は所属に配ってある。個人には配っていない。** だから同じ係の同僚
+（`dv-risai-2` ・ `dv-risai-3` など）は、あなたと同じものが見える。
+人の出入りは所属への出し入れだけで済む ―― 1 人ずつ配り直さない。
+全員の一覧は [test-users.md](test-users.md)。
+
+**同じ人が 2 つの所属に入ることがある**（`dv-minashi-2` は住宅支援係と援護係の兼務）。
+そのとき見える範囲は **足し算**。引き算の仕組みは無いので、
+「この所属からは外す」はできない ―― 外したいときは所属を分ける。
 
 認証を設定していない手元の端末では、**誰でも管理者**として通る（`decideRole`）。
 その状態では権限の確認にならないので、関門を試すときは発行元を立てて動かすこと。

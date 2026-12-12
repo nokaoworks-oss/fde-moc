@@ -1,25 +1,68 @@
 # テストユーザー（取り急ぎの検証用）
 
 エージェントを「その業務の職員」として動かすために作ったアカウント一式。
+実際の窓口の形に合わせ、**課・係ごとの所属に複数名**を置いている。
 **本番の利用者ではない。**
 
 ## 中身
 
 | 置き場 | 件数 | 内容 |
 |---|---|---|
-| 名簿（`members`） | 8 | 担当ごとに 1 名。`dv-sysadmin` だけ管理者 |
+| 名簿（`members`） | 18 | 情報政策課の 2 名だけ管理者 |
+| 所属（`access_groups`） | 8 | 課・係・センター |
+| 所属の割り当て（`access_member_groups`） | 19 | 1 名だけ 2 所属（兼務） |
 | 業務（`access_scopes`） | 7 | 触れてよいオブジェクト型と業務アプリ |
-| 付与（`access_grants`） | 7 | 利用者に直接配っている（所属は作っていない） |
+| 付与（`access_grants`） | 7 | **すべて所属あて。個人への付与は無い** |
 
-所属（グループ）は作っていない。1 担当 1 名なので間に挟む意味が無い。
-同じ業務に人を足すときは、所属を作ってそちらに配り替える。
+## 所属と人
 
-## 配っている権限
+| 所属 | 利用者 id | メール | 役割 |
+|---|---|---|---|
+| 税務課 資産税係 | `dv-risai` | risai@example.com | 一般 |
+| | `dv-risai-2` | risai-kakaricho@example.com | 一般 |
+| | `dv-risai-3` | risai-chosa@example.com | 一般 |
+| 福祉課 住宅支援係 | `dv-minashi` | minashi@example.com | 一般 |
+| | `dv-minashi-2` | minashi-kakaricho@example.com | 一般（援護係と兼務） |
+| 福祉課 援護係 | `dv-gienkin` | gienkin@example.com | 一般 |
+| | `dv-gienkin-2` | gienkin-kakaricho@example.com | 一般 |
+| | `dv-minashi-2` | （上と同じ人） | 一般 |
+| 地域支え合いセンター | `dv-mimamori` | mimamori@example.com | 一般 |
+| | `dv-mimamori-2` | mimamori-soudan2@example.com | 一般 |
+| | `dv-mimamori-3` | mimamori-soudan3@example.com | 一般 |
+| 健康推進課 保健センター | `dv-kenkou` | kenkou@example.com | 一般 |
+| | `dv-kenkou-2` | kenkou-hokenshi@example.com | 一般 |
+| 危機管理課 被災者支援係 | `dv-daicho` | daicho@example.com | 一般 |
+| | `dv-daicho-2` | daicho-kakaricho@example.com | 一般 |
+| 災害対策本部 事務局 | `dv-toukatsu` | toukatsu@example.com | 一般 |
+| | `dv-toukatsu-2` | honbu-jimu@example.com | 一般 |
+| 情報政策課 | `dv-sysadmin` | sysadmin@example.com | **管理者** |
+| | `dv-sysadmin-2` | sysadmin-2@example.com | **管理者** |
 
-業務担当は `ontology:read` ・ `issues` ・ `data:raw`。
+エージェントは各所属の先頭の id で動く（`docs/agents/index.md`）。
+
+**管理者を 2 名にしてある。** 1 名だと、その人を一般に落とそうとしたとき
+「最後の管理者は降格できない」で止まる（`wouldOrphan`）―― 動かせない状態を
+テストデータで作らない。
+
+## 所属に配っているもの
+
+| 所属 | 画面の権限 | 業務 |
+|---|---|---|
+| 税務課 資産税係 | `ontology:read` `issues` `data:raw` | `sc_risai` |
+| 福祉課 住宅支援係 | 同上 | `sc_minashi` |
+| 福祉課 援護係 | 同上 | `sc_gienkin` |
+| 地域支え合いセンター | 同上 | `sc_mimamori` |
+| 健康推進課 保健センター | 同上 | `sc_kenkou` |
+| 危機管理課 被災者支援係 | 同上 ＋ `ontology:edit` | `sc_daicho` |
+| 災害対策本部 事務局 | `ontology:read` `analysis` `issues` | `sc_toukatsu` |
+| 情報政策課 | （付与なし。管理者は素通し） | — |
+
 `data:raw` が要るのは、**担当データセットに行を足す口（`/api/datasets/{id}/rows`）が
-raw 側にある**ため。台帳担当だけ `ontology:edit` を足している。
-統括は `ontology:read` ・ `analysis` ・ `issues`（読むだけ）。
+raw 側にある**ため。統括は読むだけなので持たせていない。
+
+**個人への付与は 1 件も無い。** 同じ係の人が同じものを見られるのは所属のおかげで、
+「なぜこの人に見えるのか」の答えが所属 1 つで済む。例外を足したくなったら、
+まず所属を分けられないかを問うこと。
 
 ## 分かっている穴
 
@@ -28,8 +71,14 @@ raw 側にある**ため。台帳担当だけ `ontology:edit` を足している
   実測: `dv-risai` は `dv_victim` のインスタンスを **403** で読めないのに、
   その元になる `ds_bdj1qo 被災者台帳` のデータセットは **200 で読め、書ける**。
   いまは「見えても触らない」という運用で凌いでいる（共通作法に明記）。
+- **業務アプリの一覧（`/api/dashboard/apps`）は配っていないアプリも返す。**
+  中身は `/api/dashboard?id=` で止まる（実測 403）が、**題名・説明・ウィジェット数は
+  全アプリぶん見える**。
 - **統括は `/api/ci` を読めない**（`data:raw` が要る口のため）。
   CI はシステム管理（`dv-sysadmin`）の担当として切り分けている。
+- **業務アプリが、その業務に無い型の行を出している**（アクセス管理の点検に 5 件出る）。
+  アプリはアプリ単位で配るので、意図して開いている穴（`dashboardLeaks`）。
+  見えている以上、配る前に人が見る前提。
 
 ## 本番に移すときに必ずやること
 
@@ -48,5 +97,5 @@ delete from access_member_groups;
 delete from access_groups;
 ```
 
-業務（Scope）と付与（Grant）の形はそのまま使えるので、
+所属・業務・付与の形はそのまま使えるので、
 **本物の利用者 id が分かってから、同じ形で入れ直す**のがよい。
