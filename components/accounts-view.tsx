@@ -30,12 +30,19 @@ export function AccountsView({
   role,
   me,
   initial,
+  serviceAdmins,
 }: {
   authConfigured: boolean;
   role: Role;
   me: { userId: string; email: string; plan: string } | null;
   initial: Member[];
+  /** 本サービスの運営者が指名した管理者のメール。 */
+  serviceAdmins: string[];
 }) {
+  // 指名された人はこの画面から変えられない（環境変数が勝つ）。
+  // **押せるのに効かない**より、押せないほうがよい
+  const named = serviceAdmins.map((e) => e.trim().toLowerCase());
+  const isNamed = (email: string) => email !== "" && named.includes(email.trim().toLowerCase());
   const [members, setMembers] = useState(initial);
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
@@ -118,6 +125,16 @@ export function AccountsView({
               <strong>発行元の写し</strong>で、本人がログインするたびに書き直します
               ―― だから最終ログインより新しい変更は映っていません。
             </p>
+            {serviceAdmins.length > 0 && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed">
+                <strong>
+                  本サービスの運営者が、{serviceAdmins.join("、")} を管理者として指名しています。
+                </strong>
+                下の名簿には載りませんが、管理者としてこの作業空間のすべてを開けます。
+                この画面からは外せません（外せる仕組みにすると、立ち上げ直後に
+                運営者が締め出されるため）。不要になったら運営者に連絡してください。
+              </p>
+            )}
             {members.length === 0 ? (
               <p className="text-sm text-muted-foreground">まだ誰も登録されていません。</p>
             ) : (
@@ -148,6 +165,11 @@ export function AccountsView({
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
+                      {isNamed(m.email) && (
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          運営者が指名
+                        </Badge>
+                      )}
                       <StyledSelect
                         value={m.role}
                         onChange={(v) =>
@@ -159,7 +181,7 @@ export function AccountsView({
                             role: v,
                           })
                         }
-                        disabled={busy}
+                        disabled={busy || isNamed(m.email)}
                         options={[
                           ["admin", "管理者"],
                           ["member", "一般ユーザー"],
@@ -168,9 +190,13 @@ export function AccountsView({
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={busy}
+                        disabled={busy || isNamed(m.email)}
                         onClick={() => send("DELETE", { userId: m.userId })}
-                        title="この作業空間から外す"
+                        title={
+                          isNamed(m.email)
+                            ? "運営者が指名した管理者なので、ここからは外せません"
+                            : "この作業空間から外す"
+                        }
                       >
                         <Trash2 className="size-3.5" />
                       </Button>

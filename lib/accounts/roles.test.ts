@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { decideRole, needsIdentityRefresh, wouldOrphan, type Member } from "./roles";
+import {
+  decideRole,
+  isServiceAdmin,
+  needsIdentityRefresh,
+  wouldOrphan,
+  type Member,
+} from "./roles";
 
 const m = (userId: string, role: Member["role"], over: Partial<Member> = {}): Member => ({
   userId,
@@ -67,7 +73,7 @@ describe("decideRole", () => {
     expect(decideRole({ authConfigured: true, userId: "z", members }).role).toBe("member");
   });
 
-  it("指名された人は、名簿が空でなくても管理者になる", () => {
+  it("運営者が指名した人は、名簿が空でなくても管理者になる", () => {
     // SSO では最初に入ってくるのが管理者とは限らない
     const members = [m("a", "member")];
     expect(
@@ -76,9 +82,36 @@ describe("decideRole", () => {
         userId: "z",
         email: "Boss@Example.com",
         members,
-        bootstrapAdmins: ["boss@example.com"],
+        serviceAdmins: ["boss@example.com"],
       }),
-    ).toEqual({ role: "admin", enroll: true });
+    ).toEqual({ role: "admin", enroll: false });
+  });
+
+  it("指名された人は名簿に載せない（環境変数から外せば、その場で管理者でなくなる）", () => {
+    // 載せると、運営者のアクセスを切ったつもりが管理者の行として残る
+    expect(
+      decideRole({
+        authConfigured: true,
+        userId: "z",
+        email: "boss@example.com",
+        members: [],
+        serviceAdmins: ["boss@example.com"],
+      }).enroll,
+    ).toBe(false);
+  });
+
+  it("名簿に一般ユーザーとして載っていても、指名があれば管理者", () => {
+    // 名簿が勝つと、作業空間の中の人が運営者の指名を外せてしまう
+    const members = [m("z", "member", { email: "boss@example.com" })];
+    expect(
+      decideRole({
+        authConfigured: true,
+        userId: "z",
+        email: "boss@example.com",
+        members,
+        serviceAdmins: ["boss@example.com"],
+      }).role,
+    ).toBe("admin");
   });
 
   it("指名があるとき、名簿が空でも指名外の人は一般ユーザー", () => {
@@ -90,7 +123,7 @@ describe("decideRole", () => {
         userId: "z",
         email: "staff@example.com",
         members: [],
-        bootstrapAdmins: ["boss@example.com"],
+        serviceAdmins: ["boss@example.com"],
       }),
     ).toEqual({ role: "member", enroll: true });
   });
@@ -101,9 +134,23 @@ describe("decideRole", () => {
         authConfigured: true,
         userId: "z",
         members: [m("a", "member")],
-        bootstrapAdmins: ["", "  "],
+        serviceAdmins: ["", "  "],
       }).role,
     ).toBe("member");
+  });
+});
+
+describe("isServiceAdmin", () => {
+  it("大文字小文字と前後の空白を吸収する", () => {
+    expect(isServiceAdmin(" Boss@Example.com ", ["boss@example.com"])).toBe(true);
+  });
+
+  it("空のメールは誰とも一致しない", () => {
+    expect(isServiceAdmin("", ["", "boss@example.com"])).toBe(false);
+  });
+
+  it("指名が無ければ常に偽", () => {
+    expect(isServiceAdmin("boss@example.com", [])).toBe(false);
   });
 });
 

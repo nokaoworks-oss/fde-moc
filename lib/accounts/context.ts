@@ -22,13 +22,15 @@ import { indexObjects } from "@/lib/ontology/schema";
 import { kindLookup, matchesGroups } from "@/lib/ontology/filter";
 
 /**
- * 最初の管理者として指名された人（環境変数）。
+ * 本サービスの運営者が指名した管理者（環境変数）。
  *
  * **defs にも画面にも置かない。** 入ってよいかを判定するものを、
  * 入る側が書き換えられてはいけない（`FDEMOC_ALLOWED_PLANS` と同じ理由）。
+ * 作業空間の管理者からも外せない ―― 外せるなら、運営者が立ち上げた直後に
+ * 締め出されうる。代わりに **指名されていることを画面に出す**（隠さない）。
  */
-function bootstrapAdmins(): string[] {
-  return (process.env.FDEMOC_BOOTSTRAP_ADMINS ?? "")
+export function serviceAdmins(): string[] {
+  return (process.env.FDEMOC_SERVICE_ADMINS ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -50,7 +52,7 @@ export async function currentRole(): Promise<Role> {
     userId: session?.userId ?? null,
     email: session?.email,
     members,
-    bootstrapAdmins: bootstrapAdmins(),
+    serviceAdmins: serviceAdmins(),
   });
   if (!session) return decision.role;
 
