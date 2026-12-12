@@ -225,17 +225,16 @@ export async function loadEditLocks(): Promise<EditLockDef[]> {
 export async function setEditLock(input: {
   dataset: string;
   label: string;
-  column: string;
-  until: string;
-  reason?: string;
+  locked: boolean;
 }): Promise<void> {
   const id = `lock_${input.dataset}`;
-  if (!input.until.trim()) {
-    await removeDef("locks", `${id}.json`, `締めを解除: ${input.label}`);
+  if (!input.locked) {
+    await removeDef("locks", `${id}.json`, `ロックを解除: ${input.label}`);
     return;
   }
-  const validated = editLockDef.parse({ ...input, id });
-  await writeDef("locks", `${id}.json`, validated, `締めを設定: ${input.label} ${input.until} まで`);
+  // 列と値は空＝そのデータセットの全行（lib/datasets/locks.ts の lockConditions）
+  const validated = editLockDef.parse({ id, dataset: input.dataset, label: input.label });
+  await writeDef("locks", `${id}.json`, validated, `ロックを設定: ${input.label}`);
 }
 
 /** 帳票の共通見出し（発行元・注記）を保存する。 */

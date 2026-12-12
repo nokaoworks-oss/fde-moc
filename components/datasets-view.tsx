@@ -599,11 +599,7 @@ export function DatasetsView() {
 
           {/* 締め（編集ロック）は元データ側にだけ掛ける */}
           {detail.meta.pipelineId === undefined && (
-            <LockPanel
-              datasetId={detail.meta.id}
-              datasetName={detail.meta.name}
-              columns={detail.meta.columns}
-            />
+            <LockPanel datasetId={detail.meta.id} datasetName={detail.meta.name} />
           )}
 
           <Card>

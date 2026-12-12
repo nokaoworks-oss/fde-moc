@@ -68,11 +68,54 @@ export function SelectOne({
 }
 
 /**
+ * 押すと中身が出る入れ物。`<select>` で表せないものはこれを使う。
+ *
+ * `<details>` なので JS が無くても開閉する。外を押したら閉じる ――
+ * 開きっぱなしだと、下にある別のカードが隠れて「消えた」と見える。
+ */
+export function Dropdown({
+  summary,
+  children,
+  className,
+  panelClassName,
+}: {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  panelClassName?: string;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function onDocDown(e: MouseEvent) {
+      const el = ref.current;
+      if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
+    }
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, []);
+  return (
+    <details ref={ref} className={cn("relative", className)}>
+      <summary className="cursor-pointer list-none marker:content-none">{summary}</summary>
+      <div
+        className={cn(
+          "absolute z-20 mt-1 max-h-72 overflow-auto rounded-md border bg-card p-1 shadow-md",
+          panelClassName,
+        )}
+      >
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** ドロップダウンの中の 1 行。選択肢・書き出し先など、押せるものに使う。 */
+export const DROPDOWN_ITEM =
+  "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent";
+
+/**
  * 複数選ぶ。たたんだときは **件数と、選んだものの名前だけ**を出す。
  *
- * ドロップダウンにできないので `<details>` で開閉する。選択肢を押しても
- * 閉じない（続けて選べる）。外を押したら閉じる ―― 開きっぱなしだと、
- * 下にある別のカードが隠れて「消えた」と見える。
+ * 選択肢を押しても閉じない（続けて選べる）。
  */
 export function MultiSelect({
   label,
@@ -87,17 +130,7 @@ export function MultiSelect({
   onChange: (next: string[]) => void;
   emptyLabel?: string;
 }) {
-  const ref = useRef<HTMLDetailsElement>(null);
   const [q, setQ] = useState("");
-
-  useEffect(() => {
-    function onDocDown(e: MouseEvent) {
-      const el = ref.current;
-      if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
-    }
-    document.addEventListener("mousedown", onDocDown);
-    return () => document.removeEventListener("mousedown", onDocDown);
-  }, []);
 
   const chosen = options.filter((o) => value.includes(o.value));
   const shown = q
@@ -111,51 +144,51 @@ export function MultiSelect({
   return (
     <div className="flex flex-wrap items-start gap-2 text-sm">
       <span className="pt-1.5 text-muted-foreground">{label}</span>
-      <details ref={ref} className="relative min-w-0 flex-1">
-        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border bg-background px-2 py-1.5 text-sm marker:content-none">
-          <span className="min-w-0 flex-1 truncate">
-            {chosen.length === 0 ? (
-              <span className="text-muted-foreground">{emptyLabel}</span>
-            ) : (
-              chosen.map((o) => o.label).join("、")
-            )}
+      <Dropdown
+        className="min-w-0 flex-1"
+        panelClassName="w-full"
+        summary={
+          <span className="flex items-center gap-2 rounded-md border bg-background px-2 py-1.5 text-sm">
+            <span className="min-w-0 flex-1 truncate">
+              {chosen.length === 0 ? (
+                <span className="text-muted-foreground">{emptyLabel}</span>
+              ) : (
+                chosen.map((o) => o.label).join("、")
+              )}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {chosen.length} / {options.length}
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {chosen.length} / {options.length}
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-        </summary>
-        <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-card p-1 shadow-md">
-          {options.length >= SEARCHABLE_FROM && (
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="絞り込む…"
-              className="mb-1 h-8 text-sm"
-            />
-          )}
-          {shown.length === 0 && (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">見つかりません</p>
-          )}
-          {shown.map((o) => {
-            const on = value.includes(o.value);
-            return (
-              <button
-                key={o.value}
-                type="button"
-                onClick={() => toggle(o.value)}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent",
-                  on && "font-medium",
-                )}
-              >
-                <Check className={cn("size-4 shrink-0", on ? "opacity-100" : "opacity-0")} />
-                <span className="min-w-0 truncate">{o.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </details>
+        }
+      >
+        {options.length >= SEARCHABLE_FROM && (
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="絞り込む…"
+            className="mb-1 h-8 text-sm"
+          />
+        )}
+        {shown.length === 0 && (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">見つかりません</p>
+        )}
+        {shown.map((o) => {
+          const on = value.includes(o.value);
+          return (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => toggle(o.value)}
+              className={cn(DROPDOWN_ITEM, on && "font-medium")}
+            >
+              <Check className={cn("size-4 shrink-0", on ? "opacity-100" : "opacity-0")} />
+              <span className="min-w-0 truncate">{o.label}</span>
+            </button>
+          );
+        })}
+      </Dropdown>
     </div>
   );
 }

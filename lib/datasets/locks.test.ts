@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { lockFor, isLocked, lockedRows, changedLockedRows, lockConditions } from "./locks";
+import {
+  lockFor,
+  isLocked,
+  lockedRows,
+  changedLockedRows,
+  lockConditions,
+  lockMessage,
+} from "./locks";
 import type { EditLockDef } from "@/lib/ontology/schema";
 
 /**
@@ -13,6 +20,15 @@ const lock: EditLockDef = {
   dataset: "ds1",
   column: "entry_date",
   until: "2026-08-31",
+};
+
+/** 画面から掛けられる形。列も値も無い＝そのデータセットの全行。 */
+const whole: EditLockDef = {
+  id: "lock_ds2",
+  label: "被災者台帳",
+  dataset: "ds2",
+  column: "",
+  until: "",
 };
 
 describe("lockFor", () => {
@@ -65,6 +81,36 @@ describe("lockConditions", () => {
       { attribute: "entry_date", op: "notEmpty" },
       { attribute: "entry_date", op: "lte", value: "2026-08-31" },
     ]);
+  });
+
+  /**
+   * 画面から掛けられるのはこちらだけ（ロックするか否か）。
+   * 条件が空＝全行 ―― JS も SQL も「条件なしは真」なので、意味がずれない。
+   */
+  it("列と値が空なら条件を出さない（＝全行）", () => {
+    expect(lockConditions(whole)).toEqual([]);
+  });
+});
+
+describe("データセット全体のロック", () => {
+  it("どの行も、どんな値でもロックされる", () => {
+    expect(isLocked(whole, { entry_date: "2026-12-31" })).toBe(true);
+    expect(isLocked(whole, { entry_date: "" })).toBe(true);
+    expect(isLocked(whole, {})).toBe(true);
+  });
+
+  it("1 行でも変われば止める", () => {
+    const cols = ["id", "v"];
+    const a = { id: "A", v: "1" };
+    const b = { id: "B", v: "2" };
+    expect(changedLockedRows(whole, [a, b], [a, b], cols)).toEqual([]);
+    expect(changedLockedRows(whole, [a, b], [a], cols)).toHaveLength(1);
+    expect(changedLockedRows(whole, [a], [a, b], cols)).toHaveLength(1);
+  });
+
+  it("理由の文面に、ありもしない列と値を書かない", () => {
+    expect(lockMessage(whole)).not.toContain("以前");
+    expect(lockMessage(lock)).toContain("entry_date が 2026-08-31 以前");
   });
 });
 

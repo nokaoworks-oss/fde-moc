@@ -23,12 +23,18 @@ export function lockFor(
 }
 
 /**
- * 締めを「条件」として表す。
+ * ロックを「条件」として表す。
  * オブジェクト（JS）でもデータセット（SQL）でも同じ条件式で評価できるので、
- * 締めの意味が場所によってずれない（lib/ontology/filter.ts）。
- * 判定列が空の行はロックしない ―― 判定材料が無いものを止めても直せない。
+ * ロックの意味が場所によってずれない（lib/ontology/filter.ts）。
+ *
+ * **条件が空＝全行**（JS の `matchesAll` も SQL の `conditionsToSql` も、
+ * 条件なしは真）。画面から掛けられるのはこの形だけ。
+ *
+ * 列と値が宣言されているときだけ行を絞る（会計の締めのために先に作った形）。
+ * そのときは判定列が空の行をロックしない ―― 判定材料が無いものを止めても直せない。
  */
 export function lockConditions(lock: EditLockDef): Condition[] {
+  if (!lock.column || !lock.until) return [];
   return [
     { attribute: lock.column, op: "notEmpty" },
     { attribute: lock.column, op: "lte", value: lock.until },
@@ -93,8 +99,10 @@ export function changedLockedRows(
 
 /** 画面に出す拒否理由。なぜ止めたのかと、どうすればよいかを併せて返す。 */
 export function lockMessage(lock: EditLockDef): string {
+  const where =
+    lock.column && lock.until ? `（${lock.column} が ${lock.until} 以前）` : "";
   return (
-    `${lock.label}（${lock.column} が ${lock.until} 以前）はデータロック中のため変更できません。` +
-    `訂正するときは、ロックしていない期間に反対の記録を立ててください。`
+    `${lock.label}${where}はデータロック中のため変更できません。` +
+    `変更するときは、データセットの画面でロックを外してください。`
   );
 }

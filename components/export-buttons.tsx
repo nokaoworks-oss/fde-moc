@@ -1,6 +1,7 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download, ChevronDown } from "lucide-react";
+import { Dropdown, DROPDOWN_ITEM } from "@/components/ui/pickers";
 
 /**
  * 書き出しの導線（共通部品）。
@@ -8,6 +9,9 @@ import { Download } from "lucide-react";
  * 対象（データセット / オントロジーの型 / 業務アプリ / 分析ボード）を渡すだけで、
  * CSV・Excel・Markdown になる。生成は `/api/export` が一手に引き受ける ――
  * 画面ごとに書き出しを書くと、形式が増えたときに直す場所が画面の数だけ増える。
+ *
+ * **形式を横に並べない。**「エクスポート」を押してから選ぶ ―― 形式が増えると
+ * 見出しの脇が札で埋まるし、押すまで何が選べるか読む必要もない。
  *
  * 住所で指せる対象はリンク、画面の中にしか無い対象（分析ボードの下書き）は
  * フォーム送信になる。押したときの見え方は同じなので、画面側は区別しない。
@@ -25,9 +29,6 @@ const FORMATS = [
   { key: "xlsx", label: "Excel" },
   { key: "md", label: "Markdown" },
 ] as const;
-
-const ITEM =
-  "rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground";
 
 function href(target: Target, format: string): string {
   const q = new URLSearchParams();
@@ -53,8 +54,17 @@ export function ExportButtons({
   const shown = FORMATS.filter((f) => formats.includes(f.key));
   const post = "analysis" in target ? target : null;
   return (
-    <div className={"inline-flex items-center gap-1 " + (className ?? "")}>
-      <Download className="size-3.5 text-muted-foreground" />
+    <Dropdown
+      className={"inline-block " + (className ?? "")}
+      panelClassName="right-0 w-36"
+      summary={
+        <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+          <Download className="size-3.5" />
+          エクスポート
+          <ChevronDown className="size-3.5" />
+        </span>
+      }
+    >
       {shown.map((f) =>
         post ? (
           // 画面が持っている分析をそのまま送る。保存済みの定義で出すと、
@@ -63,16 +73,16 @@ export function ExportButtons({
             <input type="hidden" name="analysis" value={JSON.stringify(post.analysis)} />
             <input type="hidden" name="pathId" value={post.pathId} />
             <input type="hidden" name="format" value={f.key} />
-            <button type="submit" className={ITEM} title={`${f.label} で書き出す`}>
+            <button type="submit" className={DROPDOWN_ITEM}>
               {f.label}
             </button>
           </form>
         ) : (
-          <a key={f.key} href={href(target, f.key)} className={ITEM} title={`${f.label} で書き出す`}>
+          <a key={f.key} href={href(target, f.key)} className={DROPDOWN_ITEM}>
             {f.label}
           </a>
         ),
       )}
-    </div>
+    </Dropdown>
   );
 }
