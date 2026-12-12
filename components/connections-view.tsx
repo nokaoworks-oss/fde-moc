@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SelectOne } from "@/components/ui/pickers";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -102,6 +103,8 @@ export function ConnectionsView({
   // 編集はフォームを作り直して始める（効果で state を入れ替えると、
   // 描画のあとにもう一度描画が走る）。key が変わるので初期値から組み直される
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
+  // いま開いている接続。既定は「何も開いていない」
+  const [open, setOpen] = useState("");
 
   async function run(id: string) {
     setBusy(id);
@@ -166,7 +169,24 @@ export function ConnectionsView({
         </p>
       ) : (
         <ul className="space-y-2">
-          {connections.map((c) => (
+          {/*
+            **接続を全部広げない。** 1 件あたり 4 行ほどあるので、連携が増えるほど
+            画面が流れる。選んだ 1 件だけを開き、総数は選ぶところに出す。
+          */}
+          <li>
+            <SelectOne
+              label="開く接続"
+              value={open}
+              options={connections.map((c) => ({
+                value: c.id,
+                label: `${c.label}（${DIR_LABELS[dirOf(c)]}）`,
+              }))}
+              onChange={setOpen}
+            />
+          </li>
+          {connections
+            .filter((c) => c.id === open)
+            .map((c) => (
             <li key={c.id}>
               <Card>
                 <CardContent className="py-4">

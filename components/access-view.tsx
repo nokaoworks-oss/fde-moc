@@ -16,6 +16,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MultiSelect, SelectOne } from "@/components/ui/pickers";
 import { IssueButton } from "@/components/issue-button";
 import { SCREENS, can, type Capability } from "@/lib/accounts/capabilities";
 import { ConditionEditor } from "@/components/condition-editor";
@@ -96,6 +97,10 @@ const sameSubject = (a: Subject, b: Subject) => a.kind === b.kind && a.id === b.
 export function AccessView({ role }: { role: Role }) {
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState("");
+  // いま開いている 1 件（業務・所属・人）。既定は「何も開いていない」
+  const [openScope, setOpenScope] = useState("");
+  const [openGroup, setOpenGroup] = useState("");
+  const [openMember, setOpenMember] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/access");
@@ -134,6 +139,13 @@ export function AccessView({ role }: { role: Role }) {
 
   const toggle = <T,>(xs: readonly T[], x: T): T[] =>
     xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
+
+  // **開いた時点では何も展開しない。** 業務・所属・人を全部広げると、
+  // 件数が増えるほど「直したい 1 件」に辿り着くまで縦に流れる。
+  // 選んだ 1 件だけを開き、総数は選ぶところに出す（たたむと見えなくなるので）。
+  const scope = d?.scopes.find((x) => x.id === openScope);
+  const group = d?.groups.find((x) => x.id === openGroup);
+  const member = d?.members.find((x) => x.userId === openMember);
 
   return (
     <div className="max-w-4xl space-y-5">
@@ -186,7 +198,13 @@ export function AccessView({ role }: { role: Role }) {
                   触れてよいデータのまとまり。リポジトリのフォルダとは別物で、フォルダを動かしても権限は変わりません
                 </span>
               </div>
-              {d.scopes.map((s) => (
+              <SelectOne
+                label="開く業務"
+                value={openScope}
+                options={d.scopes.map((x) => ({ value: x.id, label: x.label }))}
+                onChange={setOpenScope}
+              />
+              {[scope].filter((x) => x !== undefined).map((s) => (
                 <div key={s.id} className="space-y-2 rounded-md border p-3">
                   <div className="flex items-center gap-2">
                     <NameInput
@@ -282,7 +300,16 @@ export function AccessView({ role }: { role: Role }) {
                 <Users className="size-4 text-primary" />
                 <h2 className="text-sm font-semibold">所属と、その所属に配るもの</h2>
               </div>
-              {d.groups.map((g) => {
+              <SelectOne
+                label="開く所属"
+                value={openGroup}
+                options={d.groups.map((x) => ({
+                  value: x.id,
+                  label: `${x.label}（${Object.values(d.memberGroups).filter((v) => v.includes(x.id)).length} 人）`,
+                }))}
+                onChange={setOpenGroup}
+              />
+              {[group].filter((x) => x !== undefined).map((g) => {
                 const grant = grantFor({ kind: "group", id: g.id });
                 return (
                   <div key={g.id} className="space-y-2 rounded-md border p-3">
@@ -332,7 +359,16 @@ export function AccessView({ role }: { role: Role }) {
                   名簿がまだ空です（単体インストールでは名簿を使いません）。
                 </p>
               )}
-              {d.members.map((m) => (
+              <SelectOne
+                label="開く人"
+                value={openMember}
+                options={d.members.map((x) => ({
+                  value: x.userId,
+                  label: `${x.displayName || x.email || x.userId}${x.role === "admin" ? "（管理者）" : ""}`,
+                }))}
+                onChange={setOpenMember}
+              />
+              {[member].filter((x) => x !== undefined).map((m) => (
                 <div key={m.userId} className="space-y-2 rounded-md border p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm">{m.displayName || m.email || m.userId}</span>
@@ -791,6 +827,14 @@ function GrantEditor({
   );
 }
 
+/**
+ * 複数選ぶところ。**チップを全部並べない** ―― 型が 50 個ある作業空間では、
+ * 業務 1 つのカードが型 50 個ぶんの札で埋まる（業務の数だけ繰り返される）。
+ * 共通部品のチェック付きドロップダウンに寄せ、たたんだときは
+ * 「選んだものの名前」と「何件中いくつか」だけを出す。
+ *
+ * 呼び出し側は 1 つずつの切り替えで保存しているので、ここで差分に戻す。
+ */
 function Picker({
   label,
   options,
@@ -803,24 +847,19 @@ function Picker({
   onToggle: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-baseline gap-1.5">
-      <span className="w-40 shrink-0 text-xs text-muted-foreground">{label}</span>
-      {options.length === 0 && <span className="text-xs text-muted-foreground">（まだありません）</span>}
-      {options.map(([value, text]) => (
-        <button
-          key={value}
-          onClick={() => onToggle(value)}
-          className={
-            "rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
-            (selected.includes(value)
-              ? "border-primary bg-primary text-primary-foreground"
-              : "hover:bg-accent")
-          }
-        >
-          {text}
-        </button>
-      ))}
-    </div>
+    <MultiSelect
+      label={label}
+      options={options.map(([value, text]) => ({ value, label: text }))}
+      value={[...selected]}
+      onChange={(next) => {
+        // 1 回の操作で変わるのは 1 つ。増えた側・減った側のどちらかを拾う
+        const added = next.find((v) => !selected.includes(v));
+        const removed = selected.find((v) => !next.includes(v));
+        const changed = added ?? removed;
+        if (changed !== undefined) onToggle(changed);
+      }}
+      emptyLabel={options.length === 0 ? "（まだありません）" : "（配っていません）"}
+    />
   );
 }
 

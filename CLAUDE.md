@@ -92,11 +92,25 @@
   （実際に「違う機能では？」と指摘された）。保存済みの定義に古い呼び名があるときは、
   **読むときに新しい呼び名へ寄せる**（schema の `transaction`）―― 読めなくすると既存の定義が
   壊れ、書き戻せば古い名前は自然に消える。
+- **画面を開いた時点で全部を並べない**: 機能の画面は「一覧から選ぶ → 選んだ 1 つの中身を出す」。
+  項目（型・業務・所属・接続・人…）を開いた瞬間に全部展開すると、
+  **利用が広がるほど画面が「何ができるか」ではなく「何があるか」で埋まる**。
+  アクセス管理は 7 業務・8 所属・18 人で既に縦 24,756px あり、選ぶ形にして 2,941px になった。
+  **既定は「何も開いていない」** ―― 先頭を勝手に開くと、開いただけでその 1 件ぶんが
+  描かれる（`/ontology` は先頭の型の行を 50 件描いて HTML 238KB だった）。
+  部品は `components/ui/pickers.tsx` に 3 つだけ置く ―― `SelectOne`（1 つ選ぶ）・
+  `MultiSelect`（チェック付きドロップダウン。チップを全部並べない）・
+  `AutoSubmitSelect`（server component の画面用。URL を変えるので戻る・共有が効き、JS 無しでも動く）。
+  **たたむときは必ず総数を出す**（「全 N 件」）―― 見えなくなると、配り忘れに気づけない
+  （一覧で「全 N 件のうち M 件」を出すのと同じ理由）。
+  1 行で収まる記録の一覧（issue・バックアップ・ブランチ）はこの限りではない
+  ―― あちらは一覧そのものが中身なので、畳まず件数で切る。
 - **画面横断の共通コードは共通部品にする**: 複数の画面・機能で同じ振る舞いをするコードは共通モジュールに抽出し、各画面は import して使う。画面固有の差分だけを個別に記述する。「同じロジックを2箇所以上にコピーしない」を徹底する。主な共通部品:
   - `components/graph-parts.tsx` — グラフ系画面の共通（位置永続化 `loadPos`/`savePos`・自動レイアウト `layoutNodes`・ノード色 `KIND_COLORS`/`nodeStyle`・右クリックメニュー `useGraphContextMenu`・凡例 `GraphLegend`）
   - `lib/api/with-validation.ts` — APIルートの入力検証＋エラーハンドリングラッパー `withValidation(schema, handler)`
   - `lib/utils.ts` の `generateId(prefix, length?)` — ID生成
   - `components/ui/styled-select.tsx` — 統一セレクトボックス `StyledSelect`
+  - `components/ui/pickers.tsx` — 選んでから中身を出すための `SelectOne`／`MultiSelect`／`AutoSubmitSelect`
   - `components/attr-value-inputs.tsx` — 属性選択・値入力 `AttrSelect`/`ValueInput`
   - `components/chart-parts.tsx` — グラフ描画・VizPicker 等
 

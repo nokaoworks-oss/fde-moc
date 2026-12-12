@@ -476,21 +476,33 @@ export function WorkshopView() {
           </div>
           <div>
             <div className="text-xs font-medium text-muted-foreground mb-1.5">データソース（オントロジー）</div>
+            {/*
+              **型を全部ボタンで並べない。** 型が増えるほど、この脇の列だけが
+              縦に伸びる（50 個あれば 50 個ぶん）。選んだら足す形にする。
+            */}
             <div className="space-y-1">
-              {objects.map((o) => (
-                <button
-                  key={o.type}
-                  onClick={() => addTableFor(o.type)}
-                  title="この型のテーブルを追加"
-                  className="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-accent"
+              <div className="flex items-center gap-1.5">
+                <Database className="size-4 shrink-0 text-muted-foreground" />
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) addTableFor(e.target.value);
+                  }}
+                  className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
                 >
-                  <Database className="size-4 text-muted-foreground" />
-                  <span className="truncate">{o.label}</span>
-                </button>
-              ))}
-              {objects.length === 0 && (
-                <p className="text-xs text-muted-foreground">型がありません。オントロジーで作成してください。</p>
-              )}
+                  <option value="">型を選んで表を足す…</option>
+                  {objects.map((o) => (
+                    <option key={o.type} value={o.type}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {objects.length === 0
+                  ? "型がありません。オントロジーで作成してください。"
+                  : `全 ${objects.length} 件`}
+              </p>
             </div>
           </div>
         </div>

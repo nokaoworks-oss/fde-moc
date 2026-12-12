@@ -3,7 +3,6 @@ import { loadRegistry } from "@/lib/defs/loader";
 import { currentAccess, visibleRowsPage } from "@/lib/accounts/context";
 import { canReadObject } from "@/lib/accounts/scope";
 import { NotPermitted } from "@/components/not-permitted";
-import { cn } from "@/lib/utils";
 import { OntologyGraphPanel } from "@/components/ontology-graph-panel";
 import { SchemaTable } from "@/components/schema-table";
 import { AddAttribute } from "@/components/add-attribute";
@@ -12,6 +11,7 @@ import { AddAction } from "@/components/add-action";
 import { AddTrigger } from "@/components/add-trigger";
 import { TriggerList } from "@/components/trigger-list";
 import { AddObject } from "@/components/add-object";
+import { AutoSubmitSelect } from "@/components/ui/pickers";
 import { sourceLabel } from "@/lib/format";
 import { IssueButton } from "@/components/issue-button";
 import { ExportButtons } from "@/components/export-buttons";
@@ -38,8 +38,10 @@ export default async function OntologyPage({
   // **名指しした型が無いとき、別の型で代用しない。** 代用すると、消された型への
   // リンクを開いた人が、自分が頼んだ型だと思ったまま別の業務のデータを読む
   // （`computeDashboard` で同じ欠陥を踏んだ）。
-  // 「指定していない」と「指定したが無い」は別物なので、無指定だけ先頭を出す。
-  const selected = type ? objects.find((o) => o.type === type) : objects[0];
+  // **何も指定していないなら、何も開かない。** 以前は先頭の型を勝手に開いていたが、
+  // それだと画面を開いただけで 1 つめの型の行が 50 件描かれる（HTML が 238KB あった）。
+  // 見たい型を選んでから中身を出す ―― 型が増えるほど、開くだけで重くなるのを避ける。
+  const selected = type ? objects.find((o) => o.type === type) : undefined;
   // 「配られていない」と「存在しない」は分けて伝える ―― 一緒にすると、
   // 利用者も管理者も直し方を取り違える。
   const notGranted = Boolean(type) && !selected && reg.objects.some((o) => o.type === type);
@@ -80,23 +82,24 @@ export default async function OntologyPage({
         }))}
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {objects.map((o) => (
-          <Link
-            key={o.type}
-            href={`/ontology?type=${o.type}`}
-            className={cn(
-              "rounded-full border px-3 py-1 text-sm transition-colors",
-              o.type === selected?.type
-                ? "bg-primary text-primary-foreground border-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {o.label}
-          </Link>
-        ))}
+      {/*
+        **型を全部並べない。** 50 個ある作業空間では、札の列だけで画面が埋まる。
+        選ぶところはたたみ、総数だけ見せる（たたむと何件あるか分からなくなるので）。
+        `<form method="get">` なので JS が無くても動き、戻るも共有も効く
+        ―― 一覧の「さらに見る」を `?rows=` にしてあるのと同じ構え。
+      */}
+      <form method="get" action="/ontology" className="flex flex-wrap items-center gap-2">
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">開く型</span>
+          <AutoSubmitSelect
+            name="type"
+            value={selected?.type ?? ""}
+            options={objects.map((o) => ({ value: o.type, label: o.label }))}
+          />
+        </label>
+        <span className="text-xs text-muted-foreground">全 {objects.length} 件</span>
         <AddObject />
-      </div>
+      </form>
 
       {missing && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
@@ -108,6 +111,12 @@ export default async function OntologyPage({
       {objects.length === 0 && (
         <p className="text-sm text-muted-foreground">
           まだオブジェクト型がありません。「オブジェクト型を追加」から最初の型を作成してください。
+        </p>
+      )}
+
+      {objects.length > 0 && !selected && !missing && (
+        <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+          上から型を選ぶと、その型の属性・関係・アクションと、登録されている行を表示します。
         </p>
       )}
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StyledSelect } from "@/components/ui/styled-select";
+import { SelectOne } from "@/components/ui/pickers";
 import { IssueButton } from "@/components/issue-button";
 import type { Member, Role } from "@/lib/accounts/roles";
 
@@ -47,6 +48,8 @@ export function AccountsView({
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
+  // いま開いている 1 人。既定は「何も開いていない」
+  const [openUser, setOpenUser] = useState("");
   const [newRole, setNewRole] = useState<Role>("member");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -139,7 +142,22 @@ export function AccountsView({
               <p className="text-sm text-muted-foreground">まだ誰も登録されていません。</p>
             ) : (
               <ul className="space-y-1.5">
-                {members.map((m) => (
+                {/*
+                  **名簿を全部広げない。** 1 人あたり 3 行あるので、席が増えるほど
+                  この画面は名簿を読む画面になる。選んだ 1 人だけを開く。
+                */}
+                <li>
+                  <SelectOne
+                    label="開く人"
+                    value={openUser}
+                    options={members.map((m) => ({
+                      value: m.userId,
+                      label: `${m.displayName || m.email || m.userId}${m.role === "admin" ? "（管理者）" : ""}`,
+                    }))}
+                    onChange={setOpenUser}
+                  />
+                </li>
+                {members.filter((m) => m.userId === openUser).map((m) => (
                   <li
                     key={m.userId}
                     className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
