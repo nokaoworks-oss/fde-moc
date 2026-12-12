@@ -99,17 +99,78 @@ export function depthsOf(
   return depth;
 }
 
+/** ReactFlow の既定の曲線（bezier）の曲がり具合。制御点を水平に伸ばす割合。 */
+const CURVATURE = 0.25;
+
+/**
+ * 線が、ある列の横幅のところで通る高さの幅（＝通り道）。
+ *
+ * 線は端から端へ直接引かれる（途中の列には寄らない）。だから「間の列に
+ * 場所を空ける」だけでは足りない ―― **線が実際に通るところ**を求めて、
+ * そこへノードを置かないようにする。
+ * 既定の曲線は、両端から水平に伸びる制御点を持つ 3 次ベジエ。式を解かずに
+ * 刻んで調べる ―― 本数も刻み数も小さいので、これで足りる。
+ */
+function curveBand(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  xFrom: number,
+  xTo: number,
+  nodeW: number,
+  nodeH: number,
+): [number, number] | null {
+  const p0 = { x: from.x + nodeW, y: from.y + nodeH / 2 }; // 右端の中央から出る
+  const p3 = { x: to.x, y: to.y + nodeH / 2 }; // 左端の中央へ入る
+  const c = Math.abs(p3.x - p0.x) * CURVATURE;
+  const at = (t: number, a: number, b: number, cc: number, d: number) => {
+    const u = 1 - t;
+    return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * cc + t * t * t * d;
+  };
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i <= 2000; i++) {
+    const t = i / 2000;
+    const x = at(t, p0.x, p0.x + c, p3.x - c, p3.x);
+    if (x < xFrom || x > xTo) continue;
+    const y = at(t, p0.y, p0.y, p3.y, p3.y);
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return lo === Infinity ? null : [lo, hi];
+}
+
+/**
+ * 深さ（列）と、つながりの重心で並べる。**最初に描くときに重ならないこと**を
+ * 受け持つ ―― ノード同士が重ならないのはもちろん、列を飛び越える線が
+ * 途中の列のノードを突っ切らないようにする。
+ *
+ * 重なりは人には見えない ―― 線がノードを横切っていても、ただ線が引いて
+ * あるようにしか見えず、つながりを読み違えたことに気づけない。
+ *
+ * 人があとから重なる場所へ動かすのは構わない（本人が動かしたと分かる）ので、
+ * ここは最初の 1 回だけの話。
+ *
+ * 通り道は両端の位置が決まらないと求まらず、ノードを避けると両端も動く。
+ * そこで数回だけ繰り返し、動かなくなったら止める。
+ */
 export function layoutNodes(
   nodes: LayoutNode[],
   edges: LayoutEdge[],
-  opts?: { colGap?: number; rowGap?: number; originX?: number; originY?: number },
+  opts?: {
+    colGap?: number;
+    rowGap?: number;
+    originX?: number;
+    originY?: number;
+    nodeWidth?: number;
+    nodeHeight?: number;
+  },
 ): Record<string, { x: number; y: number }> {
   const colGap = opts?.colGap ?? 220;
   const rowGap = opts?.rowGap ?? 80;
   const originX = opts?.originX ?? 10;
   const originY = opts?.originY ?? 10;
-
-  const pos: Record<string, { x: number; y: number }> = {};
+  const nodeW = opts?.nodeWidth ?? 160;
+  const nodeH = opts?.nodeHeight ?? Math.min(rowGap / 2, 48);
 
   const incoming = new Map<string, string[]>();
   for (const e of edges) {
@@ -124,38 +185,110 @@ export function layoutNodes(
     list.push(n);
     cols.set(n.depth, list);
   }
-
   const depths = [...cols.keys()].sort((a, b) => a - b);
+  const depthOf = new Map(nodes.map((n) => [n.id, n.depth]));
 
-  for (const dep of depths) {
-    const col = cols.get(dep)!;
-    const scored = col.map((n) => {
-      const srcs = (incoming.get(n.id) ?? [])
-        .map((id) => pos[id])
-        .filter(Boolean);
-      const avgY =
-        srcs.length > 0
-          ? srcs.reduce((s, p) => s + p.y, 0) / srcs.length
-          : null;
-      return { node: n, avgY };
-    });
+  const xOf = (depth: number) => depth * colGap + originX;
 
-    const withY = scored
-      .filter((s) => s.avgY !== null)
-      .sort((a, b) => a.avgY! - b.avgY!);
-    const withoutY = scored.filter((s) => s.avgY === null);
-    const sorted = [...withY, ...withoutY];
+  /** 列を飛び越える線だけが通り道を作る（隣どうしは間に列が無い）。 */
+  const longEdges = edges.filter((e) => {
+    const a = depthOf.get(e.from);
+    const b = depthOf.get(e.to);
+    return a !== undefined && b !== undefined && b - a > 1;
+  });
 
-    let nextY = originY;
-    for (const { node: n, avgY } of sorted) {
-      const y = avgY !== null ? Math.max(avgY, nextY) : nextY;
-      pos[n.id] = { x: n.depth * colGap + originX, y };
-      nextY = y + rowGap;
+  /** 1 周ぶんの配置。`bands` はその列で避ける高さの範囲。 */
+  const placeAll = (
+    bands: Map<number, [number, number][]>,
+  ): Record<string, { x: number; y: number }> => {
+    const pos: Record<string, { x: number; y: number }> = {};
+    for (const dep of depths) {
+      const col = cols.get(dep)!;
+      const scored = col.map((n) => {
+        const srcs = (incoming.get(n.id) ?? []).map((id) => pos[id]).filter(Boolean);
+        const avgY =
+          srcs.length > 0 ? srcs.reduce((s, p) => s + p.y, 0) / srcs.length : null;
+        return { node: n, avgY };
+      });
+      const withY = scored.filter((s) => s.avgY !== null).sort((a, b) => a.avgY! - b.avgY!);
+      const sorted = [...withY, ...scored.filter((s) => s.avgY === null)];
+
+      const avoid = (bands.get(dep) ?? []).slice().sort((a, b) => a[0] - b[0]);
+      let nextY = originY;
+      for (const { node: n, avgY } of sorted) {
+        let y = avgY !== null ? Math.max(avgY, nextY) : nextY;
+        // 通り道にかかるなら、その下へ退ける（かかり続ける間くり返す）
+        for (let guard = 0; guard < avoid.length + 1; guard++) {
+          const hit = avoid.find(([lo, hi]) => y < hi && lo < y + nodeH);
+          if (!hit) break;
+          y = hit[1] + rowGap - nodeH;
+        }
+        pos[n.id] = { x: xOf(n.depth), y };
+        nextY = y + rowGap;
+      }
     }
-  }
+    return pos;
+  };
 
+  let pos = placeAll(new Map());
+  if (longEdges.length === 0) return pos;
+
+  /**
+   * 通り道を空ける。
+   *
+   * ここでは重心で並べ直さない ―― 並べ直すたびに重心が動くと、避けたぶんが
+   * また別の列を押して、いつまでも落ち着かない（実際に振れた）。
+   * **順番を保ったまま下へ退ける**だけにする。高さは増える一方なので必ず止まる。
+   */
+  const push = (bands: Map<number, [number, number][]>) => {
+    const moved: Record<string, { x: number; y: number }> = {};
+    for (const dep of depths) {
+      const col = cols.get(dep)!.slice().sort((a, b) => pos[a.id].y - pos[b.id].y);
+      const avoid = (bands.get(dep) ?? []).slice().sort((a, b) => a[0] - b[0]);
+      let nextY = originY;
+      for (const n of col) {
+        let y = Math.max(pos[n.id].y, nextY);
+        for (let guard = 0; guard <= avoid.length; guard++) {
+          const hit = avoid.find(([lo, hi]) => y < hi && lo < y + nodeH);
+          if (!hit) break;
+          y = hit[1] + (rowGap - nodeH); // 通り道の下へ、1 行ぶん空けて
+        }
+        moved[n.id] = { x: xOf(n.depth), y };
+        nextY = y + rowGap;
+      }
+    }
+    return moved;
+  };
+
+  /*
+   * 退けると線の端も動くので、通り道も動く。追いかけ続けると落ち着かないうえに
+   * 図がどんどん縦に伸びるので、**2 周で切り上げる**。
+   * 乱数で作った 60 本の DAG で測った（1 ノード 160×40、既定の間隔）:
+   *   0 周 線がノードを通る図 55/60・のべ 263 本・最大の高さ  490px
+   *   1 周                   29/60・    112 本・           664px
+   *   2 周                   22/60・     83 本・           713px  ← ここ
+   *   3 周                   20/60・     68 本・           850px
+   *  12 周                   11/60・     31 本・          1837px（縦に伸びすぎ）
+   * ノード同士の重なりはどの周でも 0 ―― あちらは常に守られる。
+   */
+  for (let round = 0; round < 2; round++) {
+    const bands = new Map<number, [number, number][]>();
+    for (const e of longEdges) {
+      const a = depthOf.get(e.from)!;
+      const b = depthOf.get(e.to)!;
+      for (let d = a + 1; d < b; d++) {
+        const band = curveBand(pos[e.from], pos[e.to], xOf(d), xOf(d) + nodeW, nodeW, nodeH);
+        if (band) bands.set(d, [...(bands.get(d) ?? []), band]);
+      }
+    }
+    const next = push(bands);
+    const same = Object.keys(next).every((id) => next[id].y === pos[id].y);
+    pos = next;
+    if (same) break;
+  }
   return pos;
 }
+
 
 /* ---------- 右クリックメニュー ---------- */
 
