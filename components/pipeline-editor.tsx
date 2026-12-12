@@ -8,10 +8,9 @@ import {
   Handle,
   Position,
   MarkerType,
-  applyNodeChanges,
+  useNodesState,
   type Connection,
   type Node,
-  type NodeChange,
   type Edge,
   type NodeProps,
 } from "@xyflow/react";
@@ -365,18 +364,24 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     setPreview(null);
   }
 
-  const onNodesChange = useCallback((changes: NodeChange<Node>[]) => {
-    // 位置の移動だけを定義へ書き戻す（選択や寸法は ReactFlow の内部状態）
-    setGnodes((prev) => {
-      let next = prev;
-      for (const c of changes) {
-        if (c.type !== "position" || !c.position) continue;
-        const pos = c.position;
-        next = next.map((n) => (n.id === c.id ? { ...n, x: Math.round(pos.x), y: Math.round(pos.y) } : n));
-      }
-      return next;
-    });
-    void applyNodeChanges; // 位置以外は保持しないので適用しない
+  /**
+   * ドラッグが **終わってから** 定義へ書き戻す。
+   *
+   * 以前は移動のたび（＝1 フレームごと）に書き戻していた。すると定義から
+   * ノードの配列を作り直すことになり、ReactFlow から見ると全ノードが
+   * 毎フレーム別物になる ―― 寸法を測り直すので画面がちかちかした。
+   * 動かしている間の位置は ReactFlow に持たせ、こちらは結果だけ受け取る
+   * （オントロジーの関係図・データ来歴と同じ構え）。
+   */
+  const onNodeDragStop = useCallback((_e: unknown, _node: Node, moved: Node[]) => {
+    const at = new Map(moved.map((n) => [n.id, n.position]));
+    setGnodes((prev) =>
+      prev.map((n) => {
+        const p = at.get(n.id);
+        return p ? { ...n, x: Math.round(p.x), y: Math.round(p.y) } : n;
+      }),
+    );
+    setSaved(null);
   }, []);
 
   /* ---- 保存・読み込み ---- */
@@ -473,12 +478,15 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
 
   /* ---- キャンバスの描画 ---- */
 
-  const rfNodes: Node[] = useMemo(
+  /**
+   * ノードの **内容**（種類・見出し・出力の印）。位置は入れない。
+   * 位置を入れると、ドラッグ中に中身まで作り直すことになる。
+   */
+  const nodeContent = useMemo(
     () =>
       gnodes.map((n) => ({
         id: n.id,
         type: n.op.op,
-        position: { x: n.x, y: n.y },
         data: {
           label: nodeLabel(n.op, dsById),
           sub:
@@ -494,6 +502,24 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       })),
     [gnodes, dsById, graph.outputNode],
   );
+
+  // 内容が変わったときだけ同期する目印。ドラッグの終わりに位置を書き戻すと
+  // `gnodes` は別物になるが、**この文字列は変わらない** ので描き直しは起きない。
+  const contentKey = JSON.stringify(nodeContent);
+
+  // ReactFlow にノードを持たせる（寸法・選択・ドラッグ中の位置は向こうの持ち物）。
+  const [rfNodes, setRfNodes, onNodesChange] = useNodesState<Node>([]);
+
+  // 同期のときだけ最新の値が要る。依存に入れると位置の書き戻しで再同期が走る
+  const latest = useRef({ nodeContent, gnodes });
+  latest.current = { nodeContent, gnodes };
+
+  useEffect(() => {
+    const { nodeContent: content, gnodes: g } = latest.current;
+    const at = new Map(g.map((n) => [n.id, { x: n.x, y: n.y }]));
+    setRfNodes(content.map((n) => ({ ...n, position: at.get(n.id) ?? { x: 0, y: 0 } })));
+    // contentKey が内容そのものなので、これだけで足りる（位置は依存に入れない）
+  }, [contentKey, setRfNodes]);
 
   const rfEdges: Edge[] = useMemo(
     () =>
@@ -610,6 +636,7 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
             edges={rfEdges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
+            onNodeDragStop={onNodeDragStop}
             onConnect={onConnect}
             onNodeClick={(_, n) => { setSelectedId(n.id); setPreview(null); setError(""); }}
             onPaneClick={() => setSelectedId("")}
