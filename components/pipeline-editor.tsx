@@ -208,6 +208,8 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
   const [inputCols, setInputCols] = useState<Column[]>([]);
   const [preview, setPreview] = useState<{ columns: Column[]; rows: Record<string, unknown>[] } | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  // 設定の開け閉め。既定は閉じる（出すのは表）。足したばかりのノードだけ開く
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const dsById = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
   const selected = gnodes.find((n) => n.id === selectedId);
@@ -300,6 +302,31 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, gedges, previewNode]);
 
+  /**
+   * 選んだノードの表を取りにいく。
+   *
+   * 以前は「表示」を押すまで何も出なかったので、選んでも結果が分からなかった。
+   * 上流の列はどのみち選ぶたびに取りにいっているので、ここで 1 本増える。
+   * 設定を編集したときは取り直さない（打つたびに投げることになる）――
+   * そのときは「表示」を押してもらう。
+   */
+  const graphRef = useRef(graph);
+  graphRef.current = graph;
+  useEffect(() => {
+    if (!selectedId) return;
+    let alive = true;
+    // 取りにいく合図。実際の更新は fetch のあとなので同期ではない（誤検知のため抑制）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPreviewing(true);
+    previewNode(selectedId, graphRef.current)
+      .then((r) => { if (alive) setPreview(r); })
+      .catch(() => { if (alive) setPreview(null); })
+      .finally(() => { if (alive) setPreviewing(false); });
+    return () => { alive = false; };
+    // gedges は使っていないが、わざと依存に入れている ―― つなぎ替えたら結果が
+    // 変わるので取り直す。中身の編集（graphRef 経由）では取り直さない
+  }, [selectedId, gedges, previewNode]);
+
   const columns = useMemo(() => inputCols.map((c) => c.name), [inputCols]);
 
   /* ---- ノードの追加・接続・削除 ---- */
@@ -320,6 +347,7 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     setPreview(null);
     setSaved(null);
     setError("");
+    setSettingsOpen(true); // 足したばかりなので、まず設定を決めてもらう
     return id;
   }
 
@@ -628,9 +656,13 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <div className="flex-1 min-h-52 flex gap-3 overflow-hidden">
-        {/* キャンバス */}
-        <div className="flex-1 rounded-lg border overflow-hidden">
+      {/*
+        **上がキャンバス、下が選んだノード。** 横に並べるとキャンバスが狭くなるし、
+        画面は左から右・上から下に読むので、選んだ結果は下に出す。
+      */}
+      <div className="flex-1 min-h-52 flex flex-col gap-3 overflow-hidden">
+        {/* 上: キャンバス */}
+        <div className="flex-1 min-h-40 rounded-lg border overflow-hidden">
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}
@@ -654,9 +686,9 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
           </ReactFlow>
         </div>
 
-        {/* 右: 選択ノードのフォーム（Foundry と同じ「グラフ＋フォーム」の構え） */}
+        {/* 下: 選んだノード（Foundry と同じ「グラフ＋フォーム」の構え） */}
         {selected && (
-          <div className="w-[26rem] shrink-0 rounded-lg border bg-card flex flex-col overflow-hidden">
+          <div className="h-[22rem] shrink-0 rounded-lg border bg-card flex flex-col overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2 border-b shrink-0">
               <span className="text-sm font-medium truncate">{nodeLabel(selected.op, dsById)}</span>
               <div className="ml-auto flex items-center gap-1">
@@ -687,6 +719,22 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
             </div>
 
             <div className="p-3 space-y-3 overflow-auto">
+              {/*
+                **出すのは表。設定はたたんでおく。**
+                加工の項目が多いと、それだけで下まで埋まって表が見えなくなる
+                （何をしている加工かは分かっても、結果が分からない）。
+                足したばかりのノードは設定を開いた状態で出す ―― まだ何も
+                決まっていないので、いきなり表を出しても意味がない。
+              */}
+              <details
+                open={settingsOpen}
+                onToggle={(e) => setSettingsOpen(e.currentTarget.open)}
+                className="rounded-md border bg-muted/30"
+              >
+                <summary className="cursor-pointer list-none px-2.5 py-1.5 text-xs font-medium marker:content-none">
+                  {settingsOpen ? "▾" : "▸"} このノードの設定
+                </summary>
+                <div className="space-y-3 border-t p-2.5">
               {selected.op.op === "source" && (
                 <p className="text-xs text-muted-foreground">
                   起点のデータセットです。右の差し口から加工ノードへつないでください。
@@ -730,8 +778,18 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
                   />
                 </>
               )}
+                </div>
+              </details>
 
-              {preview && <PreviewTable columns={preview.columns} rows={preview.rows} />}
+              {preview ? (
+                <PreviewTable columns={preview.columns} rows={preview.rows} />
+              ) : previewing ? (
+                <p className="text-xs text-muted-foreground">表を取り出しています…</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  設定を変えました。「表示」を押すと、この時点の結果を取り直します。
+                </p>
+              )}
             </div>
           </div>
         )}

@@ -10,7 +10,7 @@ export default function PipelinesPage() {
           <IssueButton target="パイプライン" />
         </div>
         <p className="text-sm text-muted-foreground mt-1">
-          起点のデータセットから加工ノードをつないで、出力にするノードを 1 つ選びます。ノードを選ぶと右側で中身を直せます（分岐・合流も書けます）。
+          起点のデータセットから加工ノードをつないで、出力にするノードを 1 つ選びます。ノードを選ぶと、下に結果の表が出ます（設定はそこを開いて直します）。
         </p>
       </div>
       <PipelinePanel />
