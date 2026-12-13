@@ -60,7 +60,7 @@ function navTarget(nodeId: string, kind: GraphNodeKind): { href: string; label: 
   if (kind === "dataset" || kind === "derived") return { href: "/datasets", label: "データセットを開く" };
   if (kind === "pipeline") return { href: "/pipelines", label: "パイプラインを開く" };
   if (kind === "object") return { href: `/ontology/${nodeId.replace(/^obj:/, "")}`, label: "オントロジーを開く" };
-  if (kind === "dashboard") return { href: "/dashboard", label: "ダッシュボードを開く" };
+  if (kind === "dashboard") return { href: "/dashboard", label: "業務アプリを開く" };
   return null;
 }
 
@@ -934,7 +934,7 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
           {colorBy === "kind" ? (
             <GraphLegend
               kinds={["dataset", "derived", "pipeline", "object", "dashboard"]}
-              labels={{ dashboard: "ダッシュボード / 業務アプリ部品" }}
+              labels={{ dashboard: "業務アプリ（部品を含む）" }}
               counts={legendCounts.byKind}
               className="static border-0 bg-transparent p-0 shadow-none"
             />

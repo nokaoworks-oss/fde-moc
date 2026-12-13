@@ -566,7 +566,7 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
   const joinSel = selected?.op.op === "join" ? selected.op : null;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] gap-3">
+    <div className="flex flex-col h-[calc(100vh-4.5rem)] gap-3">
       {/* 道具箱: 起点 → 加工 → 出力 の順（左から右へ読む画面） */}
       <div className="flex flex-wrap items-center gap-1 rounded-md border bg-muted/40 px-2 py-1">
         <div className="relative">

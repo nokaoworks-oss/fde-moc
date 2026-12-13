@@ -1,4 +1,4 @@
-import { getObjects } from "@/lib/ontology/store";
+import { getObjects, type StoredObject } from "@/lib/ontology/store";
 import { indexObjects, type CheckDef, type OntologyRegistry } from "@/lib/ontology/schema";
 import { kindLookup, matchesAll } from "@/lib/ontology/filter";
 import { acksFor, fingerprintOf } from "@/lib/checks/acks";
@@ -37,6 +37,17 @@ export type CheckHit = {
 
 const MAX_EXAMPLES = 5;
 
+/**
+ * 見せる範囲の絞り込み（利用者ごとの権限）。省くと全件（管理者・CI 向け）。
+ *
+ * 件数も代表例も **見えてよい行だけ** で数える。絞らずに数えて例だけ隠すと、
+ * 「3 件」と出ているのに 1 件も開けない画面になり、権限の外の行の数まで漏れる。
+ */
+export type CheckScope = {
+  readable: (type: string) => boolean;
+  rows: (type: string, objs: StoredObject[]) => Promise<StoredObject[]>;
+};
+
 /** インスタンスを一言で表す（先頭の非空属性。無ければ ID）。 */
 function titleOf(id: string, attrs: Record<string, unknown>, order: string[]): string {
   for (const a of order) {
@@ -53,10 +64,13 @@ function titleOf(id: string, attrs: Record<string, unknown>, order: string[]): s
 export async function runOne(
   def: CheckDef,
   reg: Pick<OntologyRegistry, "objects">,
+  scope?: CheckScope,
 ): Promise<CheckHit | null> {
   const objDef = indexObjects(reg.objects)[def.object];
   if (!objDef) return null;
-  const objs = await getObjects(def.object);
+  if (scope && !scope.readable(def.object)) return null;
+  const all = await getObjects(def.object);
+  const objs = scope ? await scope.rows(def.object, all) : all;
   const order = objDef.attributes.map((a) => a.name);
 
   // 比べ方は属性の型で決める（数値型なら 007 = 7、文字型なら別の値）。
@@ -90,10 +104,10 @@ export async function runOne(
 }
 
 /** 全ルールを走らせ、当てはまったものだけ返す（重い順）。 */
-export async function runChecks(reg: OntologyRegistry): Promise<CheckHit[]> {
+export async function runChecks(reg: OntologyRegistry, scope?: CheckScope): Promise<CheckHit[]> {
   const out: CheckHit[] = [];
   for (const def of reg.checks) {
-    const hit = await runOne(def, reg);
+    const hit = await runOne(def, reg, scope);
     if (hit) out.push(hit);
   }
   return out.sort((a, b) =>

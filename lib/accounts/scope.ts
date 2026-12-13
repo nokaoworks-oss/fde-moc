@@ -87,6 +87,7 @@ export type Grant = {
 export const GRANTABLE: Capability[] = [
   "ontology:read",
   "ontology:edit",
+  "data:enter",
   "analysis",
   "issues",
   "data:raw",

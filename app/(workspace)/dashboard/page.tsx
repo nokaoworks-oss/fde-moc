@@ -19,21 +19,23 @@ export default async function WorkshopPage({
 }) {
   const sp = await searchParams;
   const id = typeof sp.id === "string" ? sp.id : undefined;
+  // 「新しいアプリを作成」から来たとき（まだ id が無い、保存前の空のアプリ）
+  const creating = sp.new === "1";
 
   return (
     <div className="space-y-3">
       <div>
         <div className="flex items-start justify-between gap-2">
-          <h1 className="text-xl font-semibold tracking-tight">ダッシュボード</h1>
-          <IssueButton target="ダッシュボード" />
+          <h1 className="text-xl font-semibold tracking-tight">業務アプリ</h1>
+          <IssueButton target="業務アプリ" />
         </div>
         <p className="text-sm text-muted-foreground mt-1">
-          {id
-            ? "オントロジーのデータをウィジェットで組み合わせ、業務アプリ/ダッシュボードをノーコードで構築します。"
+          {id || creating
+            ? "オントロジーのデータをウィジェットで組み合わせ、業務アプリをノーコードで構築します。"
             : "開く業務アプリを選んでください。業務ごとにアプリを足していけます。"}
         </p>
       </div>
-      {id ? (
+      {id || creating ? (
         <>
           <Link
             href="/dashboard"

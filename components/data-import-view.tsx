@@ -250,12 +250,21 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
     setError("");
     try {
       if (mode === "update" && target) {
-        const fd = new FormData();
-        fd.append("file", table.raw);
-        fd.append("mode", updateMode);
-        if (acceptTypes) fd.append("typeCheck", "accept");
-        const res = await fetch(`/api/datasets/${target.id}`, { method: "PUT", body: fd });
-        const data = await res.json();
+        const put = (confirmReplace: boolean) => {
+          const fd = new FormData();
+          fd.append("file", table.raw);
+          fd.append("mode", updateMode);
+          if (acceptTypes) fd.append("typeCheck", "accept");
+          if (confirmReplace) fd.append("confirmReplace", "1");
+          return fetch(`/api/datasets/${target.id}`, { method: "PUT", body: fd });
+        };
+        let res = await put(false);
+        let data = await res.json();
+        // 登録アプリの入力先への全置換は、止めて確認する。確認されたら続ける
+        if (res.status === 409 && data.needsConfirm && window.confirm(data.error)) {
+          res = await put(true);
+          data = await res.json();
+        }
         if (!res.ok) {
           setError(data.error ?? "更新に失敗しました");
           // 確定したスキーマに合わない値があった。直しには行かず、人に決めさせる

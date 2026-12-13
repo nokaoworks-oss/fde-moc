@@ -187,6 +187,9 @@ export async function setDashboard(input: {
   title?: string;
   group?: string;
   description?: string;
+  /** 用途と入力先。省略時は保存済みの値を引き継ぐ（画面の保存で用途が変わらないように）。 */
+  purpose?: "view" | "entry";
+  entry?: unknown;
   params?: unknown[];
   tiles: unknown[];
 }): Promise<void> {
@@ -198,6 +201,8 @@ export async function setDashboard(input: {
     // 既定で上書きすると、編集して保存しただけで束ね（一覧の分類）が消える
     group: input.group ?? cur.group,
     description: input.description ?? cur.description,
+    purpose: input.purpose ?? cur.purpose,
+    entry: input.entry ?? cur.entry,
     params: input.params ?? cur.params,
     tiles: input.tiles,
   });

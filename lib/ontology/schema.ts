@@ -487,7 +487,7 @@ export type ChartViz = z.infer<typeof chartViz>;
  * 画面が出せる種別とここがずれていると、追加はできるのに保存だけが
  * 「invalid input」で落ちる。CHART_KINDS を共有して、ずれないようにする。
  */
-export const tileViz = z.enum(["stat", "table", "form", ...CHART_KINDS]);
+export const tileViz = z.enum(["stat", "table", "form", "field", ...CHART_KINDS]);
 export type TileViz = z.infer<typeof tileViz>;
 
 /**
@@ -579,6 +579,51 @@ export const tileForm = z.object({
 });
 export type TileForm = z.infer<typeof tileForm>;
 
+/**
+ * 入力項目の種類（業務アプリの部品パレットの名前そのまま）。
+ *
+ * - 入力: 値を持つ項目。登録アプリの入力先データセットの 1 つの列に結びつき、画面から値を書く
+ * - 部品: 画面の見た目だけ（ラベル・スペース・罫線・グループ）。値を持たない
+ * - 記録: レコード自体の情報（番号・作成/更新の者と日時）。読むだけ
+ *
+ * 種類ごとの性質（保存する型・選択肢の有無など）は `lib/dashboard/fields.ts` に 1 か所で持つ。
+ */
+export const FIELD_KINDS = [
+  "label", "text", "textarea", "number", "calc", "radio", "checkbox", "multiselect",
+  "dropdown", "date", "time", "datetime", "file", "link", "space", "rule", "group",
+  "recordNo", "creator", "createdAt", "updater", "updatedAt",
+] as const;
+export const fieldKind = z.enum(FIELD_KINDS);
+export type FieldKind = z.infer<typeof fieldKind>;
+
+/** 計算項目の式。左右は「属性名」か「数値」。2 項の四則だけ（複雑な式は計算列／パイプライン）。 */
+export const fieldCalc = z.object({
+  left: z.string().min(1),
+  op: calcOp,
+  right: z.string().min(1),
+});
+export type FieldCalc = z.infer<typeof fieldCalc>;
+
+/** 入力項目 1 つの設定（`viz: "field"` のウィジェット）。ラベルの文言はウィジェットの題名。 */
+export const tileField = z.object({
+  kind: fieldKind,
+  /**
+   * 結びつける入力先データセットの列（入力の種類で必須）。
+   * 計算・部品は持たない。記録の情報は、主キーの列だけを指せる（レコード番号）。
+   */
+  column: z.string().optional(),
+  /** 選択肢（ラジオ・チェックボックス・複数選択・ドロップダウン） */
+  options: z.array(z.string()).default([]),
+  required: z.boolean().default(false),
+  calc: fieldCalc.optional(),
+  /**
+   * まだ入力先に無い項目を、保存のときに列として足す指定（タイトルがそのまま列名になる）。
+   * 足したあとは `column` に名前が入り、この指定は消える。
+   */
+  create: z.boolean().default(false),
+});
+export type TileField = z.infer<typeof tileField>;
+
 export const dashboardTile = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -603,6 +648,7 @@ export const dashboardTile = z.object({
     .default([]),
   limit: z.number().int().positive().max(500).optional(), // 表示件数（table。既定50）
   form: tileForm.optional(), // viz=form のときの入力設定
+  field: tileField.optional(), // viz=field のときの入力項目の設定
 });
 export type DashboardTile = z.infer<typeof dashboardTile>;
 
@@ -621,9 +667,37 @@ export const dashboardParam = z.object({
 });
 export type DashboardParam = z.infer<typeof dashboardParam>;
 
+/**
+ * 登録アプリの入力先。
+ *
+ * 書き込み先は**データセット**（取込・変換・手入力すべての経路と同じ。履歴・締め・
+ * 重複検査・後勝ち防止がそこに揃っている）。オントロジーへは、パイプライン（オブジェクト化）が
+ * 反映する。書き込み口は書き込み先をここから決め、リクエストでは受けない。
+ *
+ * 主キー列はデータセット自体が持つ（`keyColumn`）。ここで決めるのは値の作り方だけ:
+ * - auto: 接頭辞＋連番（重複させずに採番）。接頭辞は自由に決められる
+ * - column: 人が入力した値（業務キー）。重複したら保存を止める
+ */
+export const appEntry = z.object({
+  dataset: z.string().min(1),
+  key: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("auto"), prefix: z.string().max(20).default("") }),
+    z.object({ mode: z.literal("column") }),
+  ]),
+});
+export type AppEntry = z.infer<typeof appEntry>;
+
+/** 業務アプリの用途。作成時に選び、以後変えない（見せる画面と置ける部品が変わるため）。 */
+export const appPurpose = z.enum(["view", "entry"]);
+export type AppPurpose = z.infer<typeof appPurpose>;
+
 export const dashboardDef = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
+  /** 参照（グラフ・表を見る）か登録（データを書く）か。既存のアプリは参照。 */
+  purpose: appPurpose.default("view"),
+  /** 登録アプリの入力先。purpose が entry のときだけ持つ。 */
+  entry: appEntry.optional(),
   /**
    * 束ね（どのダッシュボードのものか）。空なら「その他」。
    *

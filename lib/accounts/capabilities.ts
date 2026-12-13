@@ -23,6 +23,12 @@ export type Capability =
   | "data:raw"
   /** オントロジーの定義を変える */
   | "ontology:edit"
+  /**
+   * 業務アプリ（登録アプリ）からデータを登録・訂正する。
+   * 書き込める先は、開いてよいと配られた登録アプリの入力先だけ（`/api/dashboard/records`）。
+   * 型や属性の定義を変える力（ontology:edit）とは別に配る。
+   */
+  | "data:enter"
   /** 完成したデータを読む（オントロジー・ダッシュボード） */
   | "ontology:read"
   /** 分析ボード */
@@ -39,6 +45,7 @@ const MEMBER: Capability[] = ["ontology:read", "analysis", "issues"];
 const ALL: Capability[] = [
   "data:raw",
   "ontology:edit",
+  "data:enter",
   "ontology:read",
   "analysis",
   "ops",
@@ -56,13 +63,15 @@ export function can(role: Role, cap: Capability): boolean {
 
 /** 画面と、それを開くのに要る権限。ナビの出し分けと説明の両方がこれを見る。 */
 export const SCREENS: { href: string; label: string; cap: Capability }[] = [
+  // 検索結果は API と同じ関門（読める型・読める行）を通る。API の権限（api-gate）と揃える
+  { href: "/search", label: "検索", cap: "ontology:read" },
   { href: "/sources", label: "データ取り込み", cap: "data:raw" },
   { href: "/connections", label: "外部データ接続", cap: "data:raw" },
   { href: "/datasets", label: "データセット", cap: "data:raw" },
   { href: "/pipelines", label: "パイプライン", cap: "data:raw" },
   { href: "/ontology", label: "オントロジー", cap: "ontology:read" },
   { href: "/analysis", label: "分析ボード", cap: "analysis" },
-  { href: "/dashboard", label: "ダッシュボード", cap: "ontology:read" },
+  { href: "/dashboard", label: "業務アプリ", cap: "ontology:read" },
   // 全体図は raw だが、切り出した来歴ファイルは業務ごとに配れる（画面の中で分かれる）
   { href: "/lineage", label: "データ来歴", cap: "ontology:read" },
   { href: "/branching", label: "ブランチ管理", cap: "ops" },

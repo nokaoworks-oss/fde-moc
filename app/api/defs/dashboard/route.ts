@@ -4,6 +4,11 @@ import { dashboardTile, dashboardParam, indexObjects } from "@/lib/ontology/sche
 import { loadRegistry, setDashboard, deleteDashboard } from "@/lib/defs/loader";
 import { getDatasetMeta } from "@/lib/datasets/store";
 import { withValidation, withRoute } from "@/lib/api/with-validation";
+import { writePipelineDef } from "@/lib/defs/loader";
+import { addDatasetColumns } from "@/lib/datasets/store";
+import { runObjectify } from "@/lib/pipeline/objectify";
+import { columnForNewField, fieldTileProblem } from "@/lib/dashboard/fields";
+import type { PipelineDef } from "@/lib/ontology/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +40,35 @@ export const PUT = withValidation(putBody, async (data) => {
   }
   const existing = data.params ?? (await loadRegistry()).dashboards.find((d) => d.id === data.id)?.params ?? [];
   const paramNames = new Set(existing.map((p) => p.name));
+  // 用途と入力先は作成時に決まり、ここでは変えない（保存済みの定義が正）
+  const stored = reg.dashboards.find((d) => d.id === data.id);
+  const entry = stored?.purpose === "entry" ? stored.entry : undefined;
+  const entryDataset = entry ? await getDatasetMeta(entry.dataset) : null;
+  const newColumns = new Set<string>();
   for (const t of data.tiles) {
+    // 入力項目は、入力先データセットの列（または部品・記録の情報）に結びつく
+    if (t.viz === "field") {
+      if (!entry || !entryDataset)
+        return NextResponse.json(
+          { error: `${t.title}: 入力項目は登録アプリにだけ置けます（このアプリは参照アプリです）` },
+          { status: 400 },
+        );
+      if (!t.field)
+        return NextResponse.json({ error: `${t.title}: 入力項目の設定がありません` }, { status: 400 });
+      const keyColumn = entryDataset.keyColumn ?? entryDataset.columns[0]?.name ?? "";
+      const problem = fieldTileProblem(t.title, t.field, entryDataset.columns, {
+        column: keyColumn,
+        mode: entry.key.mode,
+      });
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      if (t.field.create) {
+        const name = t.title.trim();
+        if (newColumns.has(name))
+          return NextResponse.json({ error: `${t.title}: 同じ名前の新しい項目が重複しています` }, { status: 400 });
+        newColumns.add(name);
+      }
+      continue;
+    }
     const objDef = idx[t.object];
     if (!objDef)
       return NextResponse.json({ error: `未知の型 ${t.object}` }, { status: 400 });
@@ -85,8 +118,45 @@ export const PUT = withValidation(putBody, async (data) => {
         return NextResponse.json({ error: `${t.title}: 並び替え属性 ${srt.attribute} が ${t.object} に無い` }, { status: 400 });
   }
 
-  await setDashboard(data);
-  return NextResponse.json({ ok: true });
+  // 「新しい項目として作る」指定の入力項目は、ここで入力先に列を足してから保存する。
+  // 足したあとは列名に置き換わり、指定は消える（保存し直しても二重に作らない）。
+  // 検証はすべて済ませたあとにやる＝弾かれる保存で列だけ増えることがない
+  const pipe =
+    entry &&
+    reg.pipelines.find(
+      (p): p is Extract<PipelineDef, { kind: "objectify" }> =>
+        p.kind === "objectify" && p.source === entry.dataset,
+    );
+  const additions = data.tiles
+    .filter((t) => t.viz === "field" && t.field?.create)
+    .map((t) => columnForNewField(t.title, t.field!));
+  if (entry && additions.length > 0) {
+    await addDatasetColumns(entry.dataset, additions);
+    // オントロジーにも出す（属性が足され、値は以後の登録から入る）
+    if (pipe) {
+      const next = {
+        ...pipe,
+        map: [...pipe.map, ...additions.map((c) => ({ attribute: c.name, column: c.name }))],
+      };
+      await writePipelineDef(next);
+      await runObjectify(next);
+    }
+  }
+  const tiles = data.tiles.map((t) =>
+    t.viz !== "field" || !t.field
+      ? t
+      : {
+          ...t,
+          // 入力項目の型は、入力先をオントロジーへ反映する型（権限の関門はこの型で見る）
+          object: pipe ? pipe.target : t.object,
+          field: t.field.create
+            ? { ...t.field, create: false, column: t.title.trim() }
+            : t.field,
+        },
+  );
+
+  await setDashboard({ ...data, tiles });
+  return NextResponse.json({ ok: true, added: additions.length });
 });
 
 /** 業務アプリ削除（?id=<id>） */

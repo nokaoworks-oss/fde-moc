@@ -19,6 +19,7 @@ import {
 import { tableDoubts } from "@/lib/ingest/doubts";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { createIssueOnce } from "@/lib/issues/store";
+import { replaceWarningFor } from "@/lib/apps/entry-guard";
 import { withValidation, errorResponse } from "@/lib/api/with-validation";
 
 export const runtime = "nodejs";
@@ -30,6 +31,8 @@ const body = z.object({
   // ここだけ 2 つにすると、同じ外部データを画面から入れたか API から入れたかで
   // 結果が変わる。
   mode: z.enum(["replace", "append", "merge"]).default("replace"),
+  /** 登録アプリの入力先への全置換を、人が確認済みとして続ける（既定では止めて確認を求める）。 */
+  confirmReplace: z.boolean().optional(),
   columns: z
     .array(z.object({ name: z.string().min(1), type: attributeType }))
     .optional(), // 新規作成時のみ有効。省略時は rows から推定
@@ -59,6 +62,10 @@ export const POST = withValidation(body, async (data) => {
   const { name, mode, rows } = data;
   const existing = (await listDatasets()).find((d) => d.name === name);
   try {
+    if (existing && mode === "replace" && !data.confirmReplace) {
+      const warning = await replaceWarningFor(existing.id);
+      if (warning) return NextResponse.json({ error: warning, needsConfirm: true }, { status: 409 });
+    }
     if (existing) {
       if (existing.pipelineId !== undefined)
         return NextResponse.json(

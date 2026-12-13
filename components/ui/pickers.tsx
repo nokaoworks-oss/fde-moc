@@ -213,9 +213,16 @@ export function AutoSubmitSelect({
 }) {
   return (
     <>
+      {/* `defaultValue` は最初の 1 回しか効かない。URL が別の経路（図のノードを押す等）で
+          変わったときに選択欄だけ古いままになるので、値が変わったら作り直す。
+          `autoComplete="off"` は、戻るでブラウザが「離れる直前に選んでいた値」を
+          復元して、URL が示す値を上書きするのを止める。
+          制御にしないのは、JS 無しでも form が動くようにするため。 */}
       <select
+        key={value}
         name={name}
         defaultValue={value}
+        autoComplete="off"
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
         className="h-9 min-w-56 max-w-full rounded-md border bg-background px-2 text-sm"
       >

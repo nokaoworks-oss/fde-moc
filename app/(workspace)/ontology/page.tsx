@@ -1,16 +1,13 @@
 import Link from "next/link";
 import { loadRegistry } from "@/lib/defs/loader";
-import { currentAccess, visibleRowsPage } from "@/lib/accounts/context";
+import { currentAccess, visibleList, visibleStats } from "@/lib/accounts/context";
+import { parseListQuery, listHref } from "@/lib/ontology/list-query";
+import { ActiveListState, ColumnStatsPanel } from "@/components/list-state";
 import { canReadObject } from "@/lib/accounts/scope";
 import { NotPermitted } from "@/components/not-permitted";
 import { OntologyGraphPanel } from "@/components/ontology-graph-panel";
 import { SchemaTable } from "@/components/schema-table";
-import { AddAttribute } from "@/components/add-attribute";
-import { AddLink } from "@/components/add-link";
-import { AddAction } from "@/components/add-action";
-import { AddTrigger } from "@/components/add-trigger";
 import { TriggerList } from "@/components/trigger-list";
-import { AddObject } from "@/components/add-object";
 import { AutoSubmitSelect } from "@/components/ui/pickers";
 import { sourceLabel } from "@/lib/format";
 import { IssueButton } from "@/components/issue-button";
@@ -22,12 +19,30 @@ export const dynamic = "force-dynamic";
 /** 一覧の 1 ページ分。増やすときは「さらに見る」で ?rows= を伸ばす。 */
 const ROWS_STEP = 50;
 
+/**
+ * 一覧の件数の文言。絞り込んでいるときは **全体の件数も併せて出す**
+ * （「5 件」だけだと、全部で 5 件なのか、絞った結果が 5 件なのか分からない）。
+ */
+function countText(filtered: boolean, total: number, matched: number, shown: number): string {
+  const n = (v: number) => v.toLocaleString("ja-JP");
+  const head = filtered ? `絞り込み後 ${n(matched)} 件（全体 ${n(total)} 件）` : `全 ${n(total)} 件`;
+  return matched > shown ? `${head}のうち ${n(shown)} 件を表示` : head;
+}
+
 export default async function OntologyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; rows?: string }>;
+  searchParams: Promise<{
+    type?: string;
+    rows?: string;
+    sort?: string;
+    dir?: string;
+    f?: string | string[];
+    stat?: string;
+  }>;
 }) {
-  const { type, rows: rowsParam } = await searchParams;
+  const sp = await searchParams;
+  const { type, rows: rowsParam } = sp;
   const reg = await loadRegistry();
   const access = await currentAccess();
 
@@ -53,9 +68,15 @@ export default async function OntologyPage({
   // 行の範囲（業務ごとの絞り込み）もここで効かせる ―― この画面だけ素通しだと、
   // 絞って配った意味が無くなる。
   const limit = Math.min(Math.max(Number(rowsParam) || ROWS_STEP, ROWS_STEP), 5000);
-  const { rows, total } = selected
-    ? await visibleRowsPage(selected.type, limit, access)
-    : { rows: [], total: 0 };
+  // 並び替え・絞り込み・統計値は URL から。読めなかったものは黙って捨てず、画面に挙げる。
+  const { query, problems } = selected
+    ? parseListQuery(sp, selected)
+    : { query: { filters: [] }, problems: [] as string[] };
+  const { rows, total, matched } = selected
+    ? await visibleList(selected.type, query, limit, access)
+    : { rows: [], total: 0, matched: 0 };
+  const stats =
+    selected && query.stat ? await visibleStats(selected.type, query.stat, query, access) : null;
 
   // 権限で止めたことは例外で投げない（本番では文言が伏せられ「壊れた」と
   // 区別できなくなる）。描いて伝える。
@@ -69,6 +90,24 @@ export default async function OntologyPage({
           <IssueButton target="オントロジー" />
         </div>
 
+      {/*
+        **型を全部並べない。** 50 個ある作業空間では、札の列だけで画面が埋まる。
+        選ぶところはたたみ、総数だけ見せる（たたむと何件あるか分からなくなるので）。
+        `<form method="get">` なので JS が無くても動き、戻るも共有も効く
+        ―― 一覧の「さらに見る」を `?rows=` にしてあるのと同じ構え。
+      */}
+      <form method="get" action="/ontology" className="flex flex-wrap items-center gap-2">
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">開くテーブル</span>
+          <AutoSubmitSelect
+            name="type"
+            value={selected?.type ?? ""}
+            options={objects.map((o) => ({ value: o.type, label: o.label }))}
+          />
+        </label>
+        <span className="text-xs text-muted-foreground">全 {objects.length} 件</span>
+      </form>
+
       <OntologyGraphPanel
         objects={objects.map((o) => ({
           type: o.type,
@@ -80,26 +119,8 @@ export default async function OntologyPage({
             cardinality: l.cardinality,
           })),
         }))}
+        selectedType={selected?.type ?? ""}
       />
-
-      {/*
-        **型を全部並べない。** 50 個ある作業空間では、札の列だけで画面が埋まる。
-        選ぶところはたたみ、総数だけ見せる（たたむと何件あるか分からなくなるので）。
-        `<form method="get">` なので JS が無くても動き、戻るも共有も効く
-        ―― 一覧の「さらに見る」を `?rows=` にしてあるのと同じ構え。
-      */}
-      <form method="get" action="/ontology" className="flex flex-wrap items-center gap-2">
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">開く型</span>
-          <AutoSubmitSelect
-            name="type"
-            value={selected?.type ?? ""}
-            options={objects.map((o) => ({ value: o.type, label: o.label }))}
-          />
-        </label>
-        <span className="text-xs text-muted-foreground">全 {objects.length} 件</span>
-        <AddObject />
-      </form>
 
       {missing && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
@@ -110,13 +131,13 @@ export default async function OntologyPage({
 
       {objects.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          まだオブジェクト型がありません。「オブジェクト型を追加」から最初の型を作成してください。
+          まだテーブルがありません。データセットをオブジェクト化すると、ここに並びます。
         </p>
       )}
 
       {objects.length > 0 && !selected && !missing && (
         <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-          上から型を選ぶと、その型の属性・関係・アクションと、登録されている行を表示します。
+          上からテーブルを選ぶと、そのテーブルの属性・関係・アクションと、登録されている行を表示します。
         </p>
       )}
 
@@ -124,9 +145,15 @@ export default async function OntologyPage({
         <div className="space-y-3">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-muted-foreground">
-                {selected.label} の一覧
-              </h2>
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <h2 className="text-sm font-medium text-muted-foreground">
+                  {selected.label} の一覧
+                </h2>
+                {/* 件数は表の上に出す。下に置くと、表を見終わるまで総数が分からない。 */}
+                <span className="text-xs text-muted-foreground">
+                  {countText(query.filters.length > 0, total, matched, rows.length)}
+                </span>
+              </div>
               <ExportButtons target={{ type: selected.type }} />
             </div>
             {/* どの話から生まれた型か。定義に記録してあるのに、どの画面も読んでいなかった */}
@@ -139,39 +166,14 @@ export default async function OntologyPage({
               </p>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <AddAttribute objectType={selected.type} />
-            <AddLink
-              objectType={selected.type}
-              objects={objects.map((o) => ({ type: o.type, label: o.label }))}
-            />
-            <AddAction
-              objectType={selected.type}
-              attributes={selected.attributes.map((a) => ({
-                name: a.name,
-                label: a.label,
-                type: a.type,
-                options: a.options,
-              }))}
-            />
-            <AddTrigger
-              objectType={selected.type}
-              attributes={selected.attributes.map((a) => ({
-                name: a.name,
-                label: a.label,
-                type: a.type,
-                options: a.options,
-              }))}
-              effects={[
-                ...reg.actions
-                  .filter((a) => a.object === selected.type)
-                  .map((a) => ({ value: `action:${a.id}`, label: `アクション: ${a.label}` })),
-                ...reg.flows
-                  .filter((f) => f.object === selected.type)
-                  .map((f) => ({ value: `flow:${f.id}`, label: `フロー: ${f.label}` })),
-              ]}
-            />
-          </div>
+          {problems.length > 0 && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+              {problems.map((m) => (
+                <p key={m}>{m}。この条件は使わずに表示しています。</p>
+              ))}
+            </div>
+          )}
+          <ActiveListState def={selected} query={query} />
           <TriggerList
             triggers={reg.triggers
               .filter((t) => t.on.object === selected.type)
@@ -184,20 +186,20 @@ export default async function OntologyPage({
                 return { id: t.id, label: t.label, event: t.on.on, effectLabel };
               })}
           />
-          <SchemaTable objDef={selected} rows={rows} />
-          {total > rows.length && (
+          <SchemaTable objDef={selected} rows={rows} query={query} />
+          {matched > rows.length && (
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span>
-                全 {total.toLocaleString("ja-JP")} 件のうち {rows.length.toLocaleString("ja-JP")}{" "}
-                件を表示しています
-              </span>
               <Link
-                href={`/ontology?type=${selected.type}&rows=${Math.min(limit + ROWS_STEP, 5000)}`}
+                href={`${listHref(selected.type, query)}&rows=${Math.min(limit + ROWS_STEP, 5000)}`}
                 className="rounded-full border px-2.5 py-0.5 transition-colors hover:bg-accent"
               >
-                さらに {Math.min(ROWS_STEP, total - rows.length).toLocaleString("ja-JP")} 件
+                さらに {Math.min(ROWS_STEP, matched - rows.length).toLocaleString("ja-JP")} 件
               </Link>
             </div>
+          )}
+          {/* 統計値は一覧の下。上に出すと、押したのに表の位置がずれて、表が画面の下へ押し出される */}
+          {stats && query.stat && (
+            <ColumnStatsPanel def={selected} attribute={query.stat} stats={stats} query={query} />
           )}
         </div>
       )}

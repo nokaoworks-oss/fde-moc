@@ -69,7 +69,7 @@ const CAT_LABEL: Record<Category, string> = {
   pipeline: "パイプライン",
   ontology: "オントロジー",
   contour: "分析ボード",
-  workshop: "ダッシュボード",
+  workshop: "業務アプリ",
   lineage: "リネージ",
 };
 

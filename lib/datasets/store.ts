@@ -367,6 +367,11 @@ export async function registerDataset(input: {
     const c = await ensure();
     await writeTable(c, id, input.columns, input.rows);
     await insertMeta(c, meta);
+    // 取り込んだ人と時刻を残す（行ごとの履歴は肥大するので、全置換と同じ要約 1 件）。
+    // 業務アプリが「作成者・作成日時」を出すとき、取込の行はこれを使う
+    await recordChanges(id, meta.name, [
+      { key: "(全行)", op: "insert", after: { rowCount: input.rows.length } },
+    ]);
     return meta;
   });
 }
@@ -797,6 +802,17 @@ async function readRowsByKey(
   p.bindVarchar(1, value);
   const r = await p.run();
   return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+}
+
+/** 主キー（など）の値が一致する行を 1 件読む。行番号つき（訂正の相手）。無ければ null。 */
+export async function findRowByKey(
+  id: string,
+  column: string,
+  value: string,
+): Promise<Record<string, unknown> | null> {
+  const meta = await getMeta(id);
+  if (!meta || !meta.columns.some((c) => c.name === column)) return null;
+  return (await readRowsByKey(id, column, value.trim()))[0] ?? null;
 }
 
 /** 指定列の既存値の集合を返す（主キー重複チェック用）。 */

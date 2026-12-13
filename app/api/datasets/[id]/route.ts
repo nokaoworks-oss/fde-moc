@@ -13,6 +13,7 @@ import {
 import { errorResponse, withRoute } from "@/lib/api/with-validation";
 import { parseTable, SUPPORTED_EXT, unsupportedMessage } from "@/lib/ingest/table";
 import { isWriteMode } from "@/lib/datasets/write-modes";
+import { replaceWarningFor } from "@/lib/apps/entry-guard";
 import {
   matchColumns,
   applyOverrides,
@@ -69,6 +70,12 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
   // 黙って全置換になり、追記するつもりの行で既存が消える。
   if (!isWriteMode(mode))
     return NextResponse.json({ error: `不明な書き込み方: ${mode}` }, { status: 400 });
+
+  // 登録アプリの入力先に全置換で取り込むと、画面から登録した行が消える。止めずに確認させる
+  if (mode === "replace" && form?.get("confirmReplace") !== "1") {
+    const warning = await replaceWarningFor(id);
+    if (warning) return NextResponse.json({ error: warning, needsConfirm: true }, { status: 409 });
+  }
 
   // 人が決めた列の対応（データセット列 → ファイル列）。画面の対応表から送られてくる。
   let overrides: Record<string, string> = {};

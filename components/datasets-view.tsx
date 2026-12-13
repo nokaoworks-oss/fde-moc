@@ -359,14 +359,21 @@ export function DatasetsView() {
     setActing("差し替え・再計算中…");
     setNotice("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (mapping) fd.append("mapping", JSON.stringify(mapping));
-      const res = await fetch(`/api/datasets/${id}`, { method: "PUT", body: fd });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        mismatch?: ColumnMismatch;
+      const put = (confirmReplace: boolean) => {
+        const fd = new FormData();
+        fd.append("file", file);
+        if (mapping) fd.append("mapping", JSON.stringify(mapping));
+        if (confirmReplace) fd.append("confirmReplace", "1");
+        return fetch(`/api/datasets/${id}`, { method: "PUT", body: fd });
       };
+      type PutResult = { error?: string; mismatch?: ColumnMismatch; needsConfirm?: boolean };
+      let res = await put(false);
+      let data = (await res.json().catch(() => ({}))) as PutResult;
+      // 登録アプリの入力先への全置換は、止めて確認する。確認されたら続ける
+      if (res.status === 409 && data.needsConfirm && window.confirm(data.error ?? "")) {
+        res = await put(true);
+        data = (await res.json().catch(() => ({}))) as PutResult;
+      }
       if (!res.ok) {
         if (data.mismatch) {
           setMismatch({ id, file, info: data.mismatch });

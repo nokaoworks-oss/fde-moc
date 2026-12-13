@@ -21,7 +21,7 @@ import type { TileViz } from "@/lib/ontology/schema";
  */
 
 /** 行をそのまま出す種別。公開しない。 */
-const ROW_VIZ: TileViz[] = ["table", "form"];
+const ROW_VIZ: TileViz[] = ["table", "form", "field"];
 
 export function isPublishable(viz: TileViz): boolean {
   return !ROW_VIZ.includes(viz);
@@ -29,7 +29,7 @@ export function isPublishable(viz: TileViz): boolean {
 
 export function whyNotPublishable(viz: TileViz): string | null {
   if (viz === "table") return "表は行をそのまま出すので公開しません";
-  if (viz === "form") return "入力欄は公開しません";
+  if (viz === "form" || viz === "field") return "入力欄は公開しません";
   return null;
 }
 

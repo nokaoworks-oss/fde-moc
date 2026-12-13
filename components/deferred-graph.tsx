@@ -19,6 +19,12 @@ import { StyledSelect } from "@/components/ui/styled-select";
 /** 枠の高さ。3 画面で揃える（選択前後で高さが変わらないように 1 か所で持つ）。 */
 export const GRAPH_HEIGHT = "h-[360px]";
 
+/**
+ * 一覧の上に添える図の高さ（オントロジーの関係図）。主役は下の表なので、
+ * 図は半分にして、表が画面に入るようにする。
+ */
+export const COMPACT_GRAPH_HEIGHT = "h-[180px]";
+
 export function GraphCanvas({
   children,
   className,
@@ -107,9 +113,9 @@ export function DeferredGraph({
 }
 
 /** `next/dynamic` の `loading:` に渡す枠。読み込み中も高さが変わらない。 */
-export function GraphCanvasLoading() {
+export function GraphCanvasLoading({ className }: { className?: string }) {
   return (
-    <GraphCanvas>
+    <GraphCanvas className={className}>
       <GraphCanvasMessage title="図を読み込んでいます…" />
     </GraphCanvas>
   );

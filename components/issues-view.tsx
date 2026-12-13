@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { CheckHitsPanel } from "@/components/check-hits";
 
 type Issue = {
   id: string;
@@ -79,6 +80,9 @@ export function IssuesView() {
           データ・定義の保守作業をチケットで追跡します（対象例: dataset:ds_xxx / object:sale / pipeline:pl_xxx）。
         </p>
       </div>
+
+      {/* データの妥当性検証の結果。課題の置き場をここ 1 つにするため、ダッシュボードには詳細を出さない */}
+      <CheckHitsPanel />
 
       {/* 作成フォーム */}
       <Card>

@@ -86,6 +86,7 @@ type Preview = {
 const CAP_LABEL: Record<string, string> = {
   "ontology:read": "オントロジー・業務アプリを見る",
   "ontology:edit": "型・属性・関係を変える",
+  "data:enter": "登録アプリからデータを入力する",
   analysis: "分析ボード",
   issues: "issue管理",
   "data:raw": "取り込み・加工（raw）",

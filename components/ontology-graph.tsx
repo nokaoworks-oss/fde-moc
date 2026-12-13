@@ -23,6 +23,7 @@ import {
   useGraphContextMenu,
   ContextMenuLink,
 } from "@/components/graph-parts";
+import { COMPACT_GRAPH_HEIGHT } from "@/components/deferred-graph";
 import { relationGraph, type RelObject } from "@/lib/ontology/relations";
 
 /**
@@ -87,7 +88,7 @@ export function OntologyGraph({
   }, [graph, posKey, setNodes, setEdges]);
 
   return (
-    <div className="relative h-[360px] rounded-lg border overflow-hidden">
+    <div className={`relative ${COMPACT_GRAPH_HEIGHT} rounded-lg border overflow-hidden`}>
       <ReactFlow
         nodes={nodes}
         edges={edges}

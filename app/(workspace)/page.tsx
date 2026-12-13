@@ -8,7 +8,6 @@ import {
   Compass,
   BarChart3,
   Share2,
-  Cloud,
   Route,
   UserCog,
   KeyRound,
@@ -80,10 +79,10 @@ const STAGES: Stage[] = [
   {
     title: "使う",
     en: "USE",
-    lead: "分析・ダッシュボード",
+    lead: "分析・業務アプリ",
     cards: [
       { icon: Compass, label: "分析ボード", note: "探索・深掘り", href: "/analysis" },
-      { icon: BarChart3, label: "ダッシュボード", note: "業務アプリ・帳票", href: "/dashboard" },
+      { icon: BarChart3, label: "業務アプリ", note: "画面・帳票", href: "/dashboard" },
     ],
   },
   {
@@ -94,7 +93,7 @@ const STAGES: Stage[] = [
       // 書き出しは、出すものを見ている画面の中にある（オントロジー・分析ボード・ダッシュボード）。
       // 出す口を 1 枚の画面に集めると、対象をもう一度選び直させることになる
       { icon: Share2, label: "ファイル書き出し", note: "CSV・Excel・Markdown", href: "/ontology" },
-      { icon: Cloud, label: "API・外部提供", note: "接続で送る（API・フォルダ）", href: "/connections" },
+      { icon: Plug, label: "外部データ接続", note: "外部API・ファイル連携", href: "/connections" },
     ],
   },
 ];

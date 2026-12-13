@@ -1,8 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import dynamic from "next/dynamic";
-import { DeferredGraph, GraphCanvasLoading } from "@/components/deferred-graph";
+import {
+  COMPACT_GRAPH_HEIGHT,
+  GraphCanvas,
+  GraphCanvasLoading,
+  GraphCanvasMessage,
+} from "@/components/deferred-graph";
 import type { RelObject } from "@/lib/ontology/relations";
 
 /**
@@ -13,23 +17,28 @@ import type { RelObject } from "@/lib/ontology/relations";
  */
 const OntologyGraph = dynamic(
   () => import("@/components/ontology-graph").then((m) => m.OntologyGraph),
-  { ssr: false, loading: () => <GraphCanvasLoading /> },
+  { ssr: false, loading: () => <GraphCanvasLoading className={COMPACT_GRAPH_HEIGHT} /> },
 );
 
-export function OntologyGraphPanel({ objects }: { objects: RelObject[] }) {
-  const [type, setType] = useState("");
-
-  return (
-    <DeferredGraph
-      label="関係図に出す型"
-      placeholder="選んでください"
-      options={objects.map((o): [string, string] => [o.type, o.label])}
-      value={type}
-      onChange={setType}
-      prompt="関係図に出す型を選んでください"
-      promptHint="選んだ型と、その隣にある型のつながりを描きます。"
-    >
-      <OntologyGraph objects={objects} selectedType={type} />
-    </DeferredGraph>
-  );
+/**
+ * 選ぶのは画面の上の「開くテーブル」1 か所だけ。ここで別に選ばせると、
+ * 同じものを 2 回選ぶことになる。選ばれるまでは枠だけ出す（高さを変えない）。
+ */
+export function OntologyGraphPanel({
+  objects,
+  selectedType,
+}: {
+  objects: RelObject[];
+  selectedType: string;
+}) {
+  if (!selectedType)
+    return (
+      <GraphCanvas className={COMPACT_GRAPH_HEIGHT}>
+        <GraphCanvasMessage
+          title="開くテーブルを選んでください"
+          hint="選んだテーブルと、その隣にあるテーブルのつながりを描きます。"
+        />
+      </GraphCanvas>
+    );
+  return <OntologyGraph objects={objects} selectedType={selectedType} />;
 }

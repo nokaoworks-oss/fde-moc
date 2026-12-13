@@ -116,6 +116,19 @@ describe("役割ごとに、実際に通る経路", () => {
     expect(allows("member", "/api/issues", "POST")).toBe(true);
   });
 
+  it("検証の結果と確認済みの付け外しは issue 管理の人にも開く。ルールの定義と確認済みの一覧は raw のまま", () => {
+    // issue 管理に出す口（結果は口の中で、読める型・見える行に絞る）
+    expect(allows("member", "/api/checks/hits", "GET")).toBe(true);
+    expect(allows("member", "/api/checks/ack", "POST")).toBe(true);
+    expect(allows("member", "/api/checks/ack", "DELETE")).toBe(true);
+    // ルールの定義・下見・確認済みの一覧（メモが載る）は開かない
+    expect(allows("member", "/api/checks", "GET")).toBe(false);
+    expect(allows("member", "/api/checks", "POST")).toBe(false);
+    expect(allows("member", "/api/checks/preview", "POST")).toBe(false);
+    expect(allows("member", "/api/checks/ack", "GET")).toBe(false);
+    expect(allows("admin", "/api/checks/ack", "GET")).toBe(true);
+  });
+
   it("自分の役割を知る経路は誰でも通る（通らないと案内が出せない）", () => {
     expect(allows("member", "/api/accounts", "GET")).toBe(true);
   });

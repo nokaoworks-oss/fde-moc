@@ -41,7 +41,7 @@ export const KIND_COLORS: Record<
   derived: { bg: "#dfe9f8", border: "#aec7e4", label: "パイプライン生成データセット" },
   pipeline: { bg: "#d4cdee", border: "#b7b1e2", label: "パイプライン" },
   object: { bg: "#f9d4e3", border: "#f7bed3", label: "オントロジー" },
-  dashboard: { bg: "#ecd7ee", border: "#cfa9d6", label: "ダッシュボード" },
+  dashboard: { bg: "#ecd7ee", border: "#cfa9d6", label: "業務アプリ" },
   app: { bg: "#ecd7ee", border: "#cfa9d6", label: "業務アプリ部品" },
 };
 

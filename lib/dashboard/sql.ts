@@ -83,7 +83,7 @@ export function orderExpr(attribute: string, numeric: boolean): string {
  * ウィジェット側の条件に混ぜてはいけない ―― そちらは「どれかに当てはまる（any）」
  * にできるので、混ぜると権限の条件まで or の片側になり、見えてはいけない行が出る。
  */
-function whereOf(
+export function whereOf(
   filters: readonly Condition[],
   match: MatchMode = "all",
   kindOf?: KindOf,

@@ -9,7 +9,7 @@ import type {
 import { indexObjects } from "@/lib/ontology/schema";
 import { loadRegistry } from "@/lib/defs/loader";
 import { queryObjects } from "@/lib/ontology/store";
-import { distinctOptions, maxNumberSuffix } from "@/lib/datasets/store";
+import { distinctOptions, getDatasetMeta, maxNumberSuffix } from "@/lib/datasets/store";
 import { attrExpr, groupSql, measureSql, tableSql, textExpr } from "@/lib/dashboard/sql";
 import { currentAccess } from "@/lib/accounts/context";
 import { canOpenDashboard, rowGroupsFor, type Access } from "@/lib/accounts/scope";
@@ -142,6 +142,9 @@ export async function computeTile(
   // 絞り込みの比べ方は属性の型で決める（検証ルールと同じ規則＝件数が一致する）
   const kindOf = kindLookup(objDef?.attributes ?? []);
 
+  // 入力項目は集計しない。値は記録の読み書き（/api/objects/record）で扱う
+  if (tile.viz === "field") return { ...tile, objectLabel };
+
   if (tile.viz === "form") {
     return { ...tile, objectLabel, ...(await computeForm(tile.form)) };
   }
@@ -268,6 +271,21 @@ export type AppSummary = {
   group: string;
   description: string;
   tiles: number;
+  /** 参照（グラフ・表を見る）か登録（データを書く）か */
+  purpose: "view" | "entry";
+};
+
+/** 登録アプリの入力先（画面が項目を置くために要る情報）。 */
+export type EntryInfo = {
+  dataset: string;
+  datasetName: string;
+  key: NonNullable<OntologyRegistry["dashboards"][number]["entry"]>["key"];
+  keyColumn: string;
+  columns: { name: string; type: string }[];
+  /** 入力先をオントロジーへ反映する型。無ければ null（オブジェクト化が未設定） */
+  target: string | null;
+  /** 列 → オントロジーの属性名（一覧の表の列を、型の属性から引くために使う） */
+  attributeOf: Record<string, string>;
 };
 
 /**
@@ -284,6 +302,7 @@ export function listApps(reg: OntologyRegistry): AppSummary[] {
       group: d.group,
       description: d.description,
       tiles: d.tiles.length,
+      purpose: d.purpose,
     }))
     .sort((a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title));
 }
@@ -308,6 +327,8 @@ export async function computeDashboard(
   def: DashboardTile[];
   apps: AppSummary[];
   params: ResolvedParam[];
+  purpose: "view" | "entry";
+  entry: EntryInfo | null;
 }> {
   const reg = await loadRegistry();
   const idx = indexObjects(reg.objects);
@@ -333,7 +354,8 @@ export async function computeDashboard(
   // （実際にそうなっていた）。無いなら無いと言って、呼ぶ側に 404 を返させる。
   const dash = id ? visible.find((d) => d.id === id) : visible[0];
   if (id && !dash) return null;
-  if (!dash) return { id: "", title: "ダッシュボード", tiles: [], def: [], apps, params: [] };
+  if (!dash)
+    return { id: "", title: "業務アプリ", tiles: [], def: [], apps, params: [], purpose: "view", entry: null };
   const requiredOf = (type: string) => rowGroupsFor(access, type);
   const params = await resolveParams(dash.params ?? [], chosen, requiredOf, idx);
   const tiles = await Promise.all(
@@ -341,5 +363,25 @@ export async function computeDashboard(
       computeTile(applyParams(t, params), idx, requiredOf(t.object) ?? undefined),
     ),
   );
-  return { id: dash.id, title: dash.title, tiles, def: dash.tiles, apps, params };
+  let entry: EntryInfo | null = null;
+  if (dash.purpose === "entry" && dash.entry) {
+    const ds = await getDatasetMeta(dash.entry.dataset);
+    const pipe = reg.pipelines.find(
+      (p) => p.kind === "objectify" && p.source === dash.entry!.dataset,
+    );
+    if (ds)
+      entry = {
+        dataset: ds.id,
+        datasetName: ds.name,
+        key: dash.entry.key,
+        keyColumn: ds.keyColumn ?? ds.columns[0]?.name ?? "",
+        columns: ds.columns,
+        target: pipe && pipe.kind === "objectify" ? pipe.target : null,
+        attributeOf:
+          pipe && pipe.kind === "objectify"
+            ? Object.fromEntries(pipe.map.map((m) => [m.column, m.attribute]))
+            : {},
+      };
+  }
+  return { id: dash.id, title: dash.title, tiles, def: dash.tiles, apps, params, purpose: dash.purpose, entry };
 }

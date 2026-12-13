@@ -47,7 +47,11 @@ const TABLE: Entry[] = [
   e("/api/registry", "ontology:read"),
   e("/api/objects", "ontology:read", "ontology:edit"),
   e("/api/object", "ontology:read", "ontology:edit"),
+  e("/api/files", "ontology:read", "data:enter"),
   e("/api/dashboard", "ontology:read", "ontology:edit"),
+  // 登録アプリの記録。読むのは見えている人、書くのは「入力してよい」と配られた人。
+  // 書き込み先は口の中でアプリの定義から決める（リクエストでは受けない）
+  e("/api/dashboard/records", "ontology:read", "data:enter"),
   e("/api/export", "ontology:read"),
   e("/api/search", "ontology:read"),
   e("/api/actions/run", "ontology:read"),
@@ -70,6 +74,11 @@ const TABLE: Entry[] = [
   e("/api/lineage/view", "ontology:read"),
   e("/api/ai", "data:raw"),
   e("/api/checks", "data:raw"),
+  // 検証の結果（issue 管理に出す）と「確認済み」。結果は口の中で権限（型・行）で絞る。
+  // ルールの定義・下見（/api/checks, /api/checks/preview）は raw のまま
+  e("/api/checks/hits", "issues"),
+  // 確認済みの一覧（メモを含む）は raw のまま。付ける・外すだけを業務の担当者にも開く
+  e("/api/checks/ack", "data:raw", "issues"),
   e("/api/materializations", "data:raw"),
   e("/api/history", "data:raw"),
 

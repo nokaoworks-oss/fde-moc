@@ -213,7 +213,7 @@ export function AiStructuring() {
                 <p className="text-sm">
                   一覧・詳細・
                   <Link href="/dashboard" className="text-primary">
-                    ダッシュボード
+                    業務アプリ
                   </Link>
                   ・
                   <Link href="/lineage" className="text-primary">

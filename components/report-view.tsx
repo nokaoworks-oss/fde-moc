@@ -56,7 +56,7 @@ export function ReportView({
   params?: Record<string, string>;
 }) {
   const stats = tiles.filter((t) => t.viz === "stat");
-  const rest = tiles.filter((t) => t.viz !== "stat" && t.viz !== "form");
+  const rest = tiles.filter((t) => t.viz !== "stat" && t.viz !== "form" && t.viz !== "field");
 
   return (
     <div className="space-y-4">

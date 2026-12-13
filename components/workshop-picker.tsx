@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2, Search, LayoutGrid, LayoutDashboard } from "lucide-react";
+import { Loader2, Search, LayoutGrid, LayoutDashboard, Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
@@ -57,6 +57,14 @@ function toWorkshops(apps: AppSummary[]): Workshop[] {
   return out;
 }
 
+/**
+ * 新しい業務アプリを作る入口。作る場所は、アプリを開く画面（編集モード・未保存の空のアプリ）。
+ * 保存するまで定義は増えない（`/dashboard?new=1` は開くたびに新しい空のアプリを用意する）。
+ */
+const NEW_APP_HREF = "/dashboard?new=1";
+const NEW_APP_CLASS =
+  "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-sm text-primary hover:bg-accent";
+
 export function WorkshopPicker() {
   const [apps, setApps] = useState<AppSummary[] | null>(null);
   const [q, setQ] = useState("");
@@ -94,6 +102,11 @@ export function WorkshopPicker() {
         <CardContent className="py-12 text-center text-sm text-muted-foreground">
           <LayoutGrid className="size-8 mx-auto mb-3 opacity-40" />
           業務アプリがまだありません。
+          <div className="mt-4">
+            <Link href={NEW_APP_HREF} className={NEW_APP_CLASS}>
+              <Plus className="size-3.5" /> 新しいアプリを作成
+            </Link>
+          </div>
         </CardContent>
       </Card>
     );
@@ -115,6 +128,9 @@ export function WorkshopPicker() {
         <span className="text-xs text-muted-foreground">
           {q.trim() ? `${workshops.length} / ${total} 件` : `${total} 件`}
         </span>
+        <Link href={NEW_APP_HREF} className={NEW_APP_CLASS}>
+          <Plus className="size-3.5" /> 新しいアプリを作成
+        </Link>
       </div>
 
       {workshops.length === 0 && (

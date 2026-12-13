@@ -590,13 +590,16 @@ export async function countByType(): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((x) => [x.type, Number(x.n)]));
 }
 
+/** 横断検索で DB から取る最大件数。権限で落とす前の数。 */
+export const SEARCH_LIMIT = 50;
+
 /** 横断検索: 属性 JSON にクエリ語を含むオブジェクトを返す */
 export async function search(
   q: string,
 ): Promise<{ type: string; id: string; attrs: Record<string, unknown> }[]> {
   const c = await db();
   const p = await c.prepare(
-    "select type, id, attrs from objects where attrs ilike $1 limit 50",
+    `select type, id, attrs from objects where attrs ilike $1 limit ${SEARCH_LIMIT}`,
   );
   p.bindVarchar(1, `%${q}%`);
   const r = await p.run();
