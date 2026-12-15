@@ -5,13 +5,6 @@ import { getFile } from "@/lib/ontology/records";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * GET /api/files/{id} → ファイルの中身（ダウンロード）。
- *
- * **画面に埋め込ませない。** 利用者が上げたファイルは中身を信用できないので、
- * 必ず attachment＋octet-stream で返し、ブラウザが HTML や SVG として解釈して
- * このサイトの権限でスクリプトを動かすことを防ぐ。
- */
 async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const f = await getFile(id);

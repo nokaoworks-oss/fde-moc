@@ -12,10 +12,6 @@ type Column = { name: string; type: AttributeType };
 type ObjType = { type: string; label: string; links: { name: string; label: string; to: string }[] };
 type MapRow = { column: string; attribute: string; include: boolean };
 
-/**
- * オブジェクト化パネル: データセットをオントロジー（オブジェクト型＋インスタンス）に載せる。
- * 定義は defs/pipelines に保存され、元データ更新時に連鎖再実行される（宣言パイプライン最終段）。
- */
 export function ObjectifyPanel({
   datasetId,
   datasetName,
@@ -28,7 +24,7 @@ export function ObjectifyPanel({
   onClose: () => void;
 }) {
   const [types, setTypes] = useState<ObjType[]>([]);
-  const [target, setTarget] = useState(""); // 既存type or ""（新規）
+  const [target, setTarget] = useState("");
   const [newType, setNewType] = useState("");
   const [newLabel, setNewLabel] = useState(datasetName);
   const [idColumn, setIdColumn] = useState(columns[0]?.name ?? "");

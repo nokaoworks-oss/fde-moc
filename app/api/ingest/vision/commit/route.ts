@@ -22,20 +22,12 @@ const body = z.object({
   ),
 });
 
-/**
- * 非構造化取込の確定（データセット経由）。確認済みの抽出値を「1ファイル=1行」として
- * 取込データセットに蓄積し、既存のオブジェクト化パイプライン（objectify）でオントロジー化する。
- * 構造化取込と同じ一本道（取込→データセット→パイプライン→オントロジー）に揃え、
- * 来歴が常に dataset ノードを通る。業務固有の分岐はコードに持たない。
- */
 export const POST = withValidation(body, async ({ object, id, fields }) => {
   const reg = await loadRegistry();
   const def = indexObjects(reg.objects)[object];
   if (!def)
     return NextResponse.json({ error: "unknown object" }, { status: 400 });
 
-  // 列は「行ID列 _id ＋ 型のスキーマ属性」で固定（蓄積時に列がずれないようにする）。
-  // 値は VARCHAR で保持し、型変換は objectify（属性型）に委ねる。
   const valueOf = new Map(fields.map((f) => [f.attribute, f.value]));
   const row: Record<string, unknown> = { _id: id };
   for (const a of def.attributes) {
@@ -49,13 +41,11 @@ export const POST = withValidation(body, async ({ object, id, fields }) => {
   );
 
   if (existing) {
-    // 既存の取込データセットへ蓄積 → 連鎖再計算（objectify 再実行でオントロジーへ反映）
     await appendRows(existing.id, [row]);
     await recomputeDataset(existing.id);
     return NextResponse.json({ ok: true, object, id, dataset: existing.id, datasetName, appended: true });
   }
 
-  // 新規: データセット化 → objectify パイプラインを作成・実行（以後は連鎖再計算）
   const columns = [
     { name: "_id", type: "string" as const },
     ...def.attributes.map((a) => ({ name: a.name, type: a.type })),
@@ -73,7 +63,7 @@ export const POST = withValidation(body, async ({ object, id, fields }) => {
     linkMap: [],
         replace: false,
   };
-  await runObjectify(objDef); // 先に実行（失敗した定義を defs に残さない）
+  await runObjectify(objDef);
   await writePipelineDef(objDef);
   return NextResponse.json({ ok: true, object, id, dataset: meta.id, datasetName, created: true });
 });

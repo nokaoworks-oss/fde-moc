@@ -5,7 +5,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** ビルド詳細（Build情報・ステージ・データセット別結果・ログ） */
 async function getRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const build = await getBuild(id);

@@ -3,12 +3,6 @@ import { generateId } from "@/lib/utils";
 import { recomputeDataset } from "@/lib/datasets/transform";
 import { saveBuild, type Build, type BuildStage, type BuildDataset } from "@/lib/builds/store";
 
-/**
- * ビルドを実行する（＝対象データセットのパイプライン再計算）。
- * ステージ（開始/定義読込/実行/完了）とデータセット別の所要・結果・ログを記録する。
- * 同期実行なので完了状態で保存される（Foundry の Spark 長時間ジョブは非同期だが、
- * ここでは DuckDB 上の再計算を計測して記録する）。
- */
 export async function runBuild(input: {
   target: string;
   executor: string;

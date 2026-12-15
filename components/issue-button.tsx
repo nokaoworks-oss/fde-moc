@@ -6,23 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CircleDot, Loader2, Check } from "lucide-react";
 
-/**
- * どの画面からでも issue を起票する共通部品。
- *
- * 画面ごとに起票フォームを置くと、**どこから挙がった話か**が本文の書き方任せになり、
- * あとで「このデータセットの issue」を探せなくなる。
- * 呼び出し側は `target`（どの機能の、何について）だけ渡し、形は 1 か所で決める。
- *
- * **その場で直さない。** 挙げるだけで、対応は人が決める ――
- * 検証・健全性チェックと同じ構え。
- */
 export function IssueButton({
   target,
   defaultTitle = "",
   label = "issue",
   className = "",
 }: {
-  /** どこから挙がったか（例: `データセット: 売上_統合`）。一覧で辿る鍵になる。 */
   target: string;
   defaultTitle?: string;
   label?: string;
@@ -36,7 +25,6 @@ export function IssueButton({
   const [error, setError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
 
-  // 画面の外を触ったら閉じる。書きかけは消さずに残す（閉じただけで消えると書き直しになる）
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {

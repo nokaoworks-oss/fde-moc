@@ -4,10 +4,6 @@ import { redactRegistry } from "@/lib/connections/redact";
 import type { OntologyRegistry } from "@/lib/ontology/schema";
 import { headersOf } from "./test-helpers";
 
-/**
- * 外向きの関門。宛先が内部なら繋がないこと、転送先も確かめ直すことを押さえる。
- * IP をそのまま書くので名前解決は走らない（テストがネットワークに依存しない）。
- */
 describe("fetchExternal", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

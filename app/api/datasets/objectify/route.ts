@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const body = z.object({
-  label: z.string().min(1), // パイプライン名
+  label: z.string().min(1),
   source: z.string().min(1),
   target: z.string().regex(/^[a-z][a-z0-9_]*$/),
   targetLabel: z.string().optional(),
@@ -19,24 +19,20 @@ const body = z.object({
       z.object({
         attribute: z.string().min(1),
         column: z.string().min(1),
-        label: z.string().min(1).optional(), // 属性の表示名（省略時は列名）
+        label: z.string().min(1).optional(),
       }),
     )
     .min(1),
-  replace: z.boolean().optional(), // 元データから消えた行のインスタンスも削除する
+  replace: z.boolean().optional(),
   linkMap: z
     .array(z.object({ link: z.string().min(1), column: z.string().min(1) }))
     .default([]),
 });
 
-/**
- * オブジェクト化パイプラインの作成＋初回実行。
- * 定義は defs/pipelines に保存され（Gitの真実）、以後は元データ更新時に連鎖再実行される。
- */
 export const POST = withValidation(body, async (data) => {
   const id = generateId("pl_");
   const def: ObjectifyDef = { kind: "objectify", id, replace: false, ...data };
-  const result = await runObjectify(def); // 先に実行（失敗した定義を defs に残さない）
+  const result = await runObjectify(def);
   await writePipelineDef(def);
   return NextResponse.json({ ok: true, pipelineId: id, ...result });
 });

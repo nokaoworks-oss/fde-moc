@@ -1,13 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildFolderTree, countItems, flattenDatasets } from "./folder-tree";
 
-/**
- * フォルダツリーの組み立て。
- *
- * ここが描画と違う順を返すと、Shift クリックで選ばれる範囲が見た目とずれる
- * ―― 利用者には「関係ないものまで選ばれた」としか見えない。
- */
-
 type D = { id: string; folder?: string };
 const list: D[] = [
   { id: "root1" },
@@ -51,10 +44,10 @@ describe("flattenDatasets", () => {
       x.id.localeCompare(y.id),
     );
     expect(flattenDatasets(tree).map((d) => d.id)).toEqual([
-      "ab1", // a/b
-      "a1", // a
-      "c1", // c
-      "root1", // 最上位
+      "ab1",
+      "a1",
+      "c1",
+      "root1",
       "root2",
     ]);
   });

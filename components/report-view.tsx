@@ -7,14 +7,6 @@ import { PrintSettings } from "@/components/print-settings";
 import { ExportButtons } from "@/components/export-buttons";
 import type { TileViz } from "@/lib/ontology/schema";
 
-/**
- * 業務アプリを「帳票」として出力する汎用ビュー（配布・提出する紙に共通）。
- * 画面のダッシュボードと違い、印刷・PDF 保存を前提にした版面で組む:
- *   - 罫線つきの表、数値は右寄せ桁区切り、集計指定があれば合計行を出す
- *   - グラフは印刷に向かないので内訳表に置き換える（紙で読める形にする）
- * 業務固有の語は持たないので、どの業務アプリでもそのまま帳票にできる。
- */
-
 type Tile = {
   id: string;
   title: string;
@@ -48,10 +40,8 @@ export function ReportView({
   subtitle?: string;
   tiles: Tile[];
   printedAt: string;
-  /** 発行元（組織名）。帳票は「どの組織のものか」が分からないと成立しない。 */
   organization?: string;
   note?: string;
-  /** 書き出し導線に使う（同じ内容を CSV/Excel/Markdown でも出せるように）。 */
   dashboardId?: string;
   params?: Record<string, string>;
 }) {
@@ -73,7 +63,7 @@ export function ReportView({
         </span>
       </div>
 
-      {/* 古い数字のまま配ってしまうのが最悪なので、印刷面にも残す（print:hidden にしない） */}
+      {}
       <div className="mb-3 empty:mb-0">
         <DataWarnings />
       </div>
@@ -147,7 +137,6 @@ export function ReportView({
                 </tbody>
               </table>
             ) : (
-              // グラフは印刷に向かないので内訳表にする
               <table className="w-full text-[11px] border-collapse max-w-md">
                 <thead>
                   <tr className="bg-gray-100">

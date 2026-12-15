@@ -6,12 +6,6 @@ import type {
 } from "@/lib/ai/types";
 import { visionExtraction } from "@/lib/ai/types";
 
-/**
- * 本物の Vision エンジン（Anthropic SDK）。アップロードされた画像/PDF を読み、
- * 対象オブジェクトの属性（defs 由来）を JSON で抽出する。
- * 「何を探すか」は引数の attributes から組み立て、業務固有の文言はコードに持たない。
- * ANTHROPIC_API_KEY があるときだけ index.ts から使われる。
- */
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-opus-4-8";
 
 export class AnthropicVisionExtractor implements VisionExtractor {
@@ -58,7 +52,6 @@ export class AnthropicVisionExtractor implements VisionExtractor {
       messages: [
         {
           role: "user",
-          // ドキュメント/画像はテキストの前に置く
           content: [docBlock, { type: "text", text: prompt }],
         },
       ],

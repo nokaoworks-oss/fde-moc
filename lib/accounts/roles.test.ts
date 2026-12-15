@@ -27,8 +27,6 @@ describe("decideRole", () => {
   });
 
   it("単体インストールでは名簿を書かない", () => {
-    // 認証が無いのに名簿へ書くと、あとで認証を入れた瞬間に
-    // 出所の分からない行が管理者として残る
     expect(decideRole({ authConfigured: false, userId: null, members: [] }).enroll).toBe(false);
   });
 
@@ -58,9 +56,6 @@ describe("decideRole", () => {
   });
 
   it("名簿があって載っていない人は、一般ユーザーとして載せる", () => {
-    // 役割を管理者に倒すと、作業空間に入れる人全員が管理者になる。
-    // 載せること自体は安全（付与がゼロなので何も開けない）で、
-    // 載せないと SSO では管理者が利用者 id を知る手段が無い
     const members = [m("a", "admin")];
     expect(decideRole({ authConfigured: true, userId: "z", members })).toEqual({
       role: "member",
@@ -74,7 +69,6 @@ describe("decideRole", () => {
   });
 
   it("運営者が指名した人は、名簿が空でなくても管理者になる", () => {
-    // SSO では最初に入ってくるのが管理者とは限らない
     const members = [m("a", "member")];
     expect(
       decideRole({
@@ -88,7 +82,6 @@ describe("decideRole", () => {
   });
 
   it("指名された人は名簿に載せない（環境変数から外せば、その場で管理者でなくなる）", () => {
-    // 載せると、運営者のアクセスを切ったつもりが管理者の行として残る
     expect(
       decideRole({
         authConfigured: true,
@@ -101,7 +94,6 @@ describe("decideRole", () => {
   });
 
   it("名簿に一般ユーザーとして載っていても、指名があれば管理者", () => {
-    // 名簿が勝つと、作業空間の中の人が運営者の指名を外せてしまう
     const members = [m("z", "member", { email: "boss@example.com" })];
     expect(
       decideRole({
@@ -115,8 +107,6 @@ describe("decideRole", () => {
   });
 
   it("指名があるとき、名簿が空でも指名外の人は一般ユーザー", () => {
-    // ここを従来どおり「空なら先着が管理者」にすると、
-    // 指名した人より先に職員が 1 人入っただけで指名が無意味になる
     expect(
       decideRole({
         authConfigured: true,

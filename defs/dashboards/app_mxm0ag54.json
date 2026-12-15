@@ -1,0 +1,430 @@
+{
+  "id": "app_mxm0ag54",
+  "title": "データ登録_被災者台帳",
+  "purpose": "entry",
+  "entry": {
+    "dataset": "ds_bdj1qo",
+    "key": {
+      "mode": "auto",
+      "prefix": ""
+    }
+  },
+  "group": "",
+  "description": "",
+  "params": [],
+  "tiles": [
+    {
+      "id": "wmxm0bdlm0",
+      "title": "被災者ID",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "recordNo",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm1",
+      "title": "氏名",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "氏名",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm2",
+      "title": "フリガナ",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "フリガナ",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm3",
+      "title": "生年月日",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "生年月日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm4",
+      "title": "年齢",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "column": "年齢",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm5",
+      "title": "性別",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "性別",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm6",
+      "title": "世帯番号",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "世帯番号",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm7",
+      "title": "世帯主氏名",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "世帯主氏名",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm8",
+      "title": "続柄",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "続柄",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm9",
+      "title": "世帯区分",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "世帯区分",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm10",
+      "title": "住所（被災時）",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "住所（被災時）",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm11",
+      "title": "居所（現在）",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "居所（現在）",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm12",
+      "title": "住居の種類",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "住居の種類",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm13",
+      "title": "電話番号",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "電話番号",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm14",
+      "title": "携帯電話番号",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "携帯電話番号",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm15",
+      "title": "住家の被害認定結果",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "住家の被害認定結果",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm16",
+      "title": "被害認定日",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "被害認定日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm17",
+      "title": "人的被害の状況",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "人的被害の状況",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm18",
+      "title": "死亡日",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "死亡日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm19",
+      "title": "要配慮者区分",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "要配慮者区分",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm20",
+      "title": "罹災証明書の交付状況",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "罹災証明書の交付状況",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm21",
+      "title": "台帳情報提供の同意",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "台帳情報提供の同意",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxm0bdlm22",
+      "title": "台帳登録日",
+      "viz": "field",
+      "object": "dv_victim",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "台帳登録日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    }
+  ]
+}

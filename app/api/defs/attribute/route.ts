@@ -12,10 +12,6 @@ const body = z.object({
   attribute: attributeDef,
 });
 
-/**
- * ノーコードの属性追加: 人がフォームで入力した属性定義を defs に追記する。
- * AI確定と同じ applyOntologyDiff を通るため、UI・集計が同様に自動追従する。
- */
 export const POST = withValidation(body, async ({ objectType, attribute }) => {
   const applied = await applyOntologyDiff({
     addAttributes: [{ objectType, attribute: { ...attribute, origin: "manual" } }],

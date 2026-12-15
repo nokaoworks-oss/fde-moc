@@ -20,10 +20,6 @@ type DsMeta = {
   folder?: string;
 };
 
-/**
- * データセット選択用のフォルダツリー。
- * 取込元データセットのみ表示し、クリックで選択する。
- */
 export function DatasetPicker({
   selectedId,
   onSelect,

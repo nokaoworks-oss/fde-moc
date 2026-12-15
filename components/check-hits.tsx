@@ -4,19 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, ChevronRight, CircleAlert } from "lucide-react";
 
-/**
- * データの妥当性検証（`defs/checks`）に引っかかっているもの。**issue 管理に出す。**
- *
- * 課題の置き場を issue 管理に 1 つにするため、ダッシュボードや帳票には詳細を出さない
- * （そちらは `DataWarnings` が件数だけ出してここへ案内する）。
- *
- * - 検証ルールが **そのつど** 実データから出す。保存した issue ではないので、
- *   データを直せば消え、直されないかぎり出続ける（古い issue が残らない）
- * - **自動では直さない。** 人が見て、直すか、直さないと決めて「確認済み」にする。
- *   確認は、そのときの値に結びつく（値が変われば、また出る）
- * - 開いた時点では **1 項目 1 行に畳む**（項目が増えても「何があるか」で画面が埋まらない）
- */
-
 export type Hit = {
   id: string;
   label: string;
@@ -30,7 +17,6 @@ export type Hit = {
   examples: { id: string; title: string }[];
 };
 
-/** 当てはまりのあるものだけ（0 件は出さない）。 */
 export async function fetchCheckHits(): Promise<Hit[]> {
   const r = await fetch("/api/checks/hits");
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -48,18 +34,15 @@ export function CheckHitsPanel() {
       setHits(await fetchCheckHits());
       setError(null);
     } catch (e) {
-      // 失敗を「問題なし」に見せない（空にして黙ると、権限や障害の穴に気づけない）
       setError((e as Error).message);
     }
   }, []);
 
   useEffect(() => {
-    // 初回の読み込み（状態は取得後に入る）
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
-  /** 見たうえで直さないと判断したものを確認済みにする。理由は任意で残す。 */
   async function acknowledge(checkId: string, objectId: string) {
     const note = prompt("確認した内容を残せます（任意）。例: 内容を確認、訂正不要") ?? "";
     setAcking(objectId);
@@ -117,7 +100,7 @@ export function CheckHitsPanel() {
                   <CircleAlert className="size-4 shrink-0 text-amber-600" aria-label="警告" />
                 )}
                 <span className="min-w-0 flex-1 font-medium">{h.label}</span>
-                {/* 狭いときは、対象の型は開いた中に出す（題名を切らないため） */}
+                {}
                 <span className="hidden shrink-0 text-xs text-muted-foreground @2xl:block">{h.objectLabel}</span>
                 <span className="w-14 shrink-0 text-right text-sm tabular-nums">{h.count} 件</span>
               </summary>

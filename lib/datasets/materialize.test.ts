@@ -1,12 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { compareRows, same } from "./materialize";
 
-/**
- * 確定（書き戻し）の突き合わせ。
- * ここが壊れると「繰越したあとに前期を直しても誰も気づかない」状態に戻るので、
- * 実際に踏んだ不具合をそのままテストにしてある。
- */
-
 const KEY = "line_id";
 const COLS = ["account_code", "debit", "credit"];
 
@@ -42,7 +36,6 @@ describe("compareRows", () => {
   });
 
   it("確定後に上流が変わった行は stale として、期待値と実データを両方返す", () => {
-    // 実際に踏んだ不具合: 繰越後に前期へ 50,000 円足すと普通預金だけがズレる
     const actual = [
       { line_id: "N001-110", account_code: "110", debit: "1443500", credit: "0" },
       { line_id: "N001-120", account_code: "120", debit: "3700000", credit: "0" },

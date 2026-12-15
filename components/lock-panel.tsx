@@ -4,19 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Lock, LockOpen, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-/**
- * データロック（編集ロック）の設定。
- *
- * **ロックするか否かだけ**。掛けると、そのデータセットは追加も訂正も削除も
- * できなくなる。確定した範囲を守るためのもので、業務固有の語はここに出てこない。
- *
- * **「締め」とは呼ばない** ―― 会計の用語で、他の業務の利用者には通じない
- * （実際に「意味が分からない」と指摘された）。
- *
- * 行を絞る形（「この列がこの値以下だけ」）は定義としては読めるが、画面からは
- * 作れない（`lib/ontology/schema.ts` の `editLockDef`）。
- */
-
 type Lock = { id: string; dataset: string; label: string; column: string; until: string };
 
 export function LockPanel({
@@ -57,7 +44,6 @@ export function LockPanel({
     }
   }
 
-  // 範囲つきのロックは画面からは作れないが、定義にあれば中身を正しく伝える
   const ranged = Boolean(lock?.column && lock?.until);
 
   return (

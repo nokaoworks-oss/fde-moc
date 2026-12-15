@@ -26,38 +26,21 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const body = z.object({
-  name: z.string().min(1), // データセット名（同名があればそれを更新）
-  // 書き込み方は画面と同じ 3 つ（呼び名と説明は `lib/datasets/write-modes.ts`）。
-  // ここだけ 2 つにすると、同じ外部データを画面から入れたか API から入れたかで
-  // 結果が変わる。
+  name: z.string().min(1),
   mode: z.enum(["replace", "append", "merge"]).default("replace"),
-  /** 登録アプリの入力先への全置換を、人が確認済みとして続ける（既定では止めて確認を求める）。 */
   confirmReplace: z.boolean().optional(),
   columns: z
     .array(z.object({ name: z.string().min(1), type: attributeType }))
-    .optional(), // 新規作成時のみ有効。省略時は rows から推定
+    .optional(),
   rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))).min(1),
 });
 
-/** 行のキーの和集合（先に現れた順）。 */
 function columnNames(rows: readonly Record<string, unknown>[]): string[] {
   const names: string[] = [];
   for (const r of rows) for (const k of Object.keys(r)) if (!names.includes(k)) names.push(k);
   return names;
 }
 
-/**
- * API連携取込: 外部システムからの JSON 行を受信してデータセット化する。
- * 同名の取込元データセットがあれば差し替え/追記して依存を連鎖再計算、無ければ新規作成。
- * （認証はデモでは省略。プロダクションではAPIキー等をこの入口に付ける）
- *
- * **ここには人がいない。** 画面の取り込みは型に疑義があれば人に決めさせるが、
- * この経路は聞く相手がいないので、代わりに次の形にする:
- *   初回 —— 受け取った内容から型を決める。根拠が弱い列があれば issue で知らせる
- *   以降 —— 確定した型に収まらない値は受け取らない（409）。やはり issue で知らせる
- * 相手は 409 を読み捨てるかもしれないので、**人の側にも必ず残す**。
- * 同じ件が何度来ても issue は 1 本（createIssueOnce）。
- */
 export const POST = withValidation(body, async (data) => {
   const { name, mode, rows } = data;
   const existing = (await listDatasets()).find((d) => d.name === name);
@@ -72,8 +55,6 @@ export const POST = withValidation(body, async (data) => {
           { error: "同名の派生データセットがあります（取込先にできません）" },
           { status: 400 },
         );
-      // 送られてきた項目名が既存の列を満たしているか。満たさないなら受け取らない
-      // ―― 足りない列を空欄で埋めて成功を返すと、欠けたことが誰にも分からなくなる。
       const match = matchColumns(existing.columns.map((c) => c.name), columnNames(rows));
       if (match.missing.length)
         return NextResponse.json(
@@ -82,8 +63,6 @@ export const POST = withValidation(body, async (data) => {
         );
       const mapped = applyMapping(rows, match.pairs);
 
-      // 確定したスキーマに収まるか。物理は VARCHAR なので、収まらない値でも
-      // エラーを出さずに入る ―― 型だけが「数値」と言い続け、中身は文字列になる。
       const violations = typeViolations(existing.columns, mapped);
       if (violations.length) {
         const detail = describeViolations(violations);
@@ -108,7 +87,6 @@ export const POST = withValidation(body, async (data) => {
       return NextResponse.json({ ok: true, dataset: existing.id, mode, recomputed });
     }
 
-    // 新規: 列は指定 or 行から推定（キーの和集合、値から型推定）
     const inferred = columnNames(rows).map((n) => ({
       name: n,
       type: inferColumnType(rows.map((r) => r[n])),
@@ -117,8 +95,6 @@ export const POST = withValidation(body, async (data) => {
     const columns = data.columns ?? inferred.map((c) => ({ name: c.name, type: c.type }));
     const meta = await registerDataset({ name, columns, rows });
 
-    // 推定した型のうち根拠が弱いもの。ここで聞く相手はいないので、決めたうえで知らせる。
-    // 送信元が型を宣言してきたときは言わない（人が画面で選んだのと同じ扱い）。
     const doubts = data.columns ? [] : tableDoubts({ rows }, inferred);
     if (doubts.length)
       await createIssueOnce({
@@ -136,7 +112,6 @@ export const POST = withValidation(body, async (data) => {
       doubts: doubts.map((d) => ({ column: d.column, reason: d.reason, message: d.message })),
     });
   } catch (e) {
-    // 主キー重複・締めた期への書き込みは取込を拒否（409）
     return errorResponse(e);
   }
 });

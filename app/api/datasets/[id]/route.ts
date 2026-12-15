@@ -28,7 +28,6 @@ import { deletePipelineDef, loadRegistry } from "@/lib/defs/loader";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** データセットのメタ＋行を返す（?limit= で件数指定。既定200・上限10万）。 */
 async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const raw = Number(new URL(req.url).searchParams.get("limit"));
@@ -38,16 +37,6 @@ async function getRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
   return NextResponse.json(ds);
 }
 
-/**
- * 取込元データセットのデータを更新する。書き込み方は 3 つ
- * （呼び名と説明は `lib/datasets/write-modes.ts`。外部データ接続と同じ 3 つ）:
- * replace=全置換（既定）/ append=追記 / merge=差分マージ（主キーで照合）。
- * その後、依存する派生データセットを連鎖再計算する。
- *
- * 列の型は最初の取り込みで人が確定させている。ここでは **型を推定し直さず**、
- * 入ってくる値が確定した型に収まるかだけを見る（スキーマチェック）。
- * 収まらなければ 409。承知のうえで取り込むときは typeCheck=accept を送る。
- */
 async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const meta = await getDatasetMeta(id);
@@ -66,18 +55,14 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
     return NextResponse.json({ error: unsupportedMessage(file.name) }, { status: 400 });
 
   const mode = String(form?.get("mode") ?? "replace");
-  // **知らない値を既定に落とさない。** 落とすと、綴りを間違えた呼び出しが
-  // 黙って全置換になり、追記するつもりの行で既存が消える。
   if (!isWriteMode(mode))
     return NextResponse.json({ error: `不明な書き込み方: ${mode}` }, { status: 400 });
 
-  // 登録アプリの入力先に全置換で取り込むと、画面から登録した行が消える。止めずに確認させる
   if (mode === "replace" && form?.get("confirmReplace") !== "1") {
     const warning = await replaceWarningFor(id);
     if (warning) return NextResponse.json({ error: warning, needsConfirm: true }, { status: 409 });
   }
 
-  // 人が決めた列の対応（データセット列 → ファイル列）。画面の対応表から送られてくる。
   let overrides: Record<string, string> = {};
   const rawMapping = form?.get("mapping");
   if (typeof rawMapping === "string" && rawMapping.trim()) {
@@ -96,8 +81,6 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
   try {
     const table = parseTable(file.name, Buffer.from(await file.arrayBuffer()));
     const fileColumns = table.columns;
-    // 列は名前で対応づける。順番で割り当てると、列が増減しただけで
-    // 金額が摘要欄に入るような取り違えが黙って起きる。
     const target = meta.columns.map((c) => c.name);
     const match = applyOverrides(matchColumns(target, fileColumns), fileColumns, overrides);
     if (match.missing.length)
@@ -119,9 +102,6 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
     return NextResponse.json({ error: "ファイルを解析できませんでした" }, { status: 422 });
   }
 
-  // 確定したスキーマに収まるか。物理は VARCHAR なので、収まらない値でも
-  // **エラーを出さずに入る** ―― 型だけが「数値」と言い続け、中身は文字列になる。
-  // 直しには行かない。見せて、人に決めさせる（取り込むか、ファイルを直すか）。
   if (String(form?.get("typeCheck") ?? "") !== "accept") {
     const violations = typeViolations(meta.columns, rows);
     if (violations.length)
@@ -148,12 +128,10 @@ async function putRoute(req: Request, ctx: { params: Promise<{ id: string }> }) 
     const recomputed = await recomputeDataset(id);
     return NextResponse.json({ ok: true, rowCount: rows.length, recomputed });
   } catch (e) {
-    // 締めた期を含む差し替え・マージはここで 409 になる
     return errorResponse(e);
   }
 }
 
-/** データセットのメタ情報を部分更新する（name / folder）。 */
 async function patchRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => ({}))) as { folder?: string; name?: string };
@@ -170,7 +148,6 @@ async function patchRoute(req: Request, ctx: { params: Promise<{ id: string }> }
   return NextResponse.json({ ok: true });
 }
 
-/** データセットを削除（派生ならパイプライン定義も削除） */
 async function deleteRoute(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
@@ -180,14 +157,12 @@ async function deleteRoute(
 
   let ok: boolean;
   try {
-    ok = await deleteDataset(id); // 締めた期を含むデータセットは消せない
+    ok = await deleteDataset(id);
   } catch (e) {
     return errorResponse(e);
   }
   if (ok && meta?.pipelineId) await deletePipelineDef(meta.pipelineId);
   if (ok) {
-    // このデータセットを源泉とするオブジェクト化定義は孤児になるため連動削除する
-    // （変換パイプラインの連鎖は他のデータセットに影響するため CI 検出に委ねる）
     const reg = await loadRegistry();
     for (const p of reg.pipelines)
       if (p.kind === "objectify" && p.source === id) await deletePipelineDef(p.id);

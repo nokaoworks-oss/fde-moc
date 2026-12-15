@@ -6,7 +6,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** POST /api/connections/<id>/send → バインド先データセットの全行を外部システムへ送信する。 */
 async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const reg = await loadRegistry();

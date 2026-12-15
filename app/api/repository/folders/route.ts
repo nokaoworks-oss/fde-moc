@@ -35,10 +35,6 @@ async function patchRoute(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
-/**
- * PUT { source, name } → 名前の変更／{ source, targetParent } → 別の親へ移動。
- * データセット側（app/api/datasets/folders）と同じ約束にしてある。
- */
 async function putRoute(req: Request) {
   const { source, name, targetParent } = (await req.json().catch(() => ({}))) as {
     source?: string;

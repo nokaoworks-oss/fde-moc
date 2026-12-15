@@ -2,17 +2,8 @@ import * as XLSX from "xlsx";
 import type { ExportDoc } from "@/lib/export/types";
 import { cell } from "@/lib/export/types";
 
-/**
- * Excel 生成（server専用）。
- *
- * 1 表 = 1 シート。業務アプリ丸ごとを 1 ブックで書き出せるので、
- * 「会計データ一式」をファイル 1 つで税理士に渡せる。
- * SheetJS は既に取込で使っているので追加依存はない。
- */
-
 const BAD_IN_SHEET_NAME = new Set(["[", "]", ":", "*", "?", "/", "\\"]);
 
-/** Excel のシート名の制約: 31文字以内・[]:*?/\ が使えない・空は不可・同名不可。 */
 function sheetName(raw: string, used: Set<string>): string {
   const base = ([...raw].map((ch) => (BAD_IN_SHEET_NAME.has(ch) ? " " : ch)).join("").trim() || "シート").slice(0, 28);
   let name = base;
@@ -32,7 +23,6 @@ export function docToXlsx(doc: ExportDoc): Buffer {
   const used = new Set<string>();
 
   for (const t of doc.tables) {
-    // 数値列は文字列でなく数値として入れる（Excel 側で合計・並べ替えができる）
     const head = t.columns.map((c) => c.label);
     const body = t.rows.map((r) =>
       t.columns.map((c) => (c.type === "number" ? (num(r[c.name]) ?? cell(r[c.name])) : cell(r[c.name]))),
@@ -45,7 +35,6 @@ export function docToXlsx(doc: ExportDoc): Buffer {
       aoa.push(row);
     }
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    // 列幅: 見出しと中身の長さから当たりを付ける（既定のままだと日本語が潰れる）
     ws["!cols"] = t.columns.map((c, i) => {
       const len = Math.max(
         c.label.length * 2,

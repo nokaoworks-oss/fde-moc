@@ -12,9 +12,7 @@ const body = z.object({
   link: linkDef,
 });
 
-/** ノーコードの関係追加: オブジェクト定義に新しいリンク型を足す。 */
 export const POST = withValidation(body, async ({ objectType, link }) => {
-  // 自身・相手オブジェクトが実在するか検証（壊れた関係を作らない）
   const reg = await loadRegistry();
   const types = new Set(reg.objects.map((o) => o.type));
   if (!types.has(objectType) || !types.has(link.to)) {

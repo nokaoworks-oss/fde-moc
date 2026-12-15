@@ -2,15 +2,6 @@ import { describe, it, expect } from "vitest";
 import { toEditorTiles, toDefTiles } from "./editor";
 import { dashboardTile } from "@/lib/ontology/schema";
 
-/**
- * 画面で編集した業務アプリを保存し直しても、定義が欠けないこと。
- *
- * ここが緩むと「開いて保存しただけで設定が消える」に戻る。実際、
- *  - 表示件数(limit) は画面が項目を持っていなかったので保存のたびに落ちていた
- *  - パラメータ参照 "$year" は、計算結果を保存し直していたため
- *    そのとき選ばれていた値に焼き付いて、会計年度の切替が効かなくなっていた
- */
-
 const def = dashboardTile.parse({
   id: "t1",
   title: "仕訳帳",

@@ -4,19 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
-/**
- * 「この画面の数字は疑わしいかもしれない」を、作業する場所に出す。
- *
- * 出すのは **確定（書き戻し）済みの内容が、計算結果と食い違っているとき** だけ。
- * 古い数字のまま集計・帳票を出すと、確定済みの部分だけ食い違うため。
- * 帳票にも出す（print:hidden にしない）―― 疑わしい数字のまま配るのが一番まずい。
- *
- * **データの妥当性検証（defs/checks）の結果は、ここには出さない。**
- * 課題の置き場は issue 管理に 1 つ（`check-hits.tsx`）。
- *
- * 自動では直さない。何が疑わしいかを示すだけで、判断は人がする。
- */
-
 type Stale = { pipelineId: string; sourceId: string; sourceName: string; stale: number };
 
 export function DataWarnings() {

@@ -1,44 +1,16 @@
 import { asNum, asStr, compareSql } from "@/lib/ontology/filter";
 import type { AttributeType, FormulaDef } from "@/lib/ontology/schema";
 
-/**
- * 計算列の式（宣言）を SQL に翻訳する（純関数・server/client 共用）。
- *
- * ここが「生の SQL を書かせない」ための土台。定義に入るのは木であって文字列ではないので、
- * 保存された定義から任意の SQL が実行されることはない（列名は実在確認、値はリテラル化）。
- *
- * もう 1 つの役割は **数値の読み替えを引き受けること**。データセットの列はすべて VARCHAR
- * 保持なので、素直に足すと文字列連結になる。これまでは定義の側に
- * `cast(coalesce(try_cast(debit as bigint),0) as bigint)` のような呪文が並んでいた。
- * 読み替えはここ 1 か所の責務にする。
- *
- * 比較（場合分けの条件）は lib/ontology/filter.ts の compareSql をそのまま使う。
- * 絞り込み・検証・計算列で「≧」の意味が違う、という事態を起こさないため。
- */
-
-/** 式の結果として宣言する型。日付は文字列として持つ（列は VARCHAR 保持）。 */
 export type FormulaType = Extract<AttributeType, "string" | "number">;
 
 export type Compiled = { sql: string; type: FormulaType };
 
-/** SQL の文字列リテラル。値は必ずこれを通す＝式に値を素で埋め込まない。 */
 const lit = (s: string) => `'${String(s).replace(/'/g, "''")}'`;
 const qid = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
-/**
- * 数値として読む（読めなければ 0）。列は VARCHAR 保持なので計算前に必ず通す。
- * すでに数値になっている式（month(...) や計算結果）はそのまま使う ――
- * 文字列前提の読み替えを重ねると DuckDB が型で弾く。
- */
 const num = (c: Compiled) => (c.type === "number" ? c.sql : `coalesce(${asNum(c.sql)}, 0)`);
-/** 文字列として読む。 */
 const str = (c: Compiled) => asStr(`cast(${c.sql} as varchar)`);
-/**
- * 比較に渡す形。比較の意味は lib/ontology/filter.ts に任せたいので、
- * 向こうが前提にしている「文字列として来る」に合わせる（数値かどうかは向こうが見る）。
- */
 const cmpArg = (c: Compiled) => (c.type === "number" ? `cast(${c.sql} as varchar)` : c.sql);
-/** 日付として読む（読めなければ NULL）。 */
 const date = (e: string) => `try_cast(${e} as date)`;
 
 export class FormulaError extends Error {
@@ -48,13 +20,8 @@ export class FormulaError extends Error {
   }
 }
 
-/** 数値だけを返す関数（引数の型によらず結果は数値）。 */
 const NUMERIC_FNS = new Set(["year", "month", "day", "dateDiffDays", "round", "abs", "length"]);
 
-/**
- * 式を SQL にする。`columns` は入力に実在する列名 ―― ここに無い列を参照したら
- * その場で失敗させる。保存できてしまうと、ずっとあとの再計算で初めて落ちる。
- */
 export function compileFormula(f: FormulaDef, columns: readonly string[]): Compiled {
   switch (f.kind) {
     case "column": {
@@ -70,7 +37,6 @@ export function compileFormula(f: FormulaDef, columns: readonly string[]): Compi
       const l = compileFormula(f.left, columns);
       const r = compileFormula(f.right, columns);
       if (f.op === "//")
-        // 整数の割り算。0 で割ると SQL が落ちるので、その場合は空（NULL）にする
         return {
           sql: `(cast(${num(l)} as bigint) // nullif(cast(${num(r)} as bigint), 0))`,
           type: "number",
@@ -100,8 +66,6 @@ export function compileFormula(f: FormulaDef, columns: readonly string[]): Compi
         then: compileFormula(b.then, columns),
       }));
       const otherwise = compileFormula(f.else, columns);
-      // 枝の型が揃っていれば数値のまま、混ざっていれば文字列に寄せる
-      // （DuckDB に型合わせを任せると、片方が数値で片方が文字だと落ちる）
       const allNumber =
         branches.every((b) => b.then.type === "number") && otherwise.type === "number";
       const out = (c: Compiled) => (allNumber ? num(c) : `cast(${c.sql} as varchar)`);
@@ -140,7 +104,6 @@ function compileFn(
       return { sql: `date_diff('day', ${date(args[0].sql)}, ${date(args[1].sql)})`, type };
     case "round":
       need(1);
-      // 2 つめは小数点以下の桁数（省略時は 0）
       return {
         sql: `round(${num(args[0])}, ${args[1] ? `cast(${num(args[1])} as integer)` : 0})`,
         type,
@@ -154,7 +117,6 @@ function compileFn(
     case "min":
     case "max": {
       need(2);
-      // 全部が数値なら数値として、そうでなければ文字列として比べる
       const allNumber = args.every((a) => a.type === "number");
       const fn = f.fn === "min" ? "least" : "greatest";
       const list = args.map((a) => (allNumber ? num(a) : str(a)));
@@ -163,7 +125,6 @@ function compileFn(
   }
 }
 
-/** 式が参照している列名（依存の可視化・検証用）。 */
 export function formulaColumns(f: FormulaDef): string[] {
   const out = new Set<string>();
   const walk = (n: FormulaDef): void => {
@@ -198,7 +159,6 @@ export function formulaColumns(f: FormulaDef): string[] {
   return [...out];
 }
 
-/** 式を人が読める 1 行にする（一覧・グラフのラベル用）。 */
 export function describeFormula(f: FormulaDef): string {
   switch (f.kind) {
     case "column":

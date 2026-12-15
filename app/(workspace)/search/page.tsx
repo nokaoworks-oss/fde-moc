@@ -6,11 +6,6 @@ import { SEARCH_LIMIT } from "@/lib/ontology/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * オブジェクト横断検索。`<form method="get">` なので JS が無くても動き、
- * 戻る・共有（URL に検索語が入る）も効く。結果は権限の関門を通ったものだけ
- * （`searchReadable`）。
- */
 export default async function SearchPage({
   searchParams,
 }: {

@@ -6,7 +6,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** issue 一覧（open 先頭・新しい順） */
 async function getRoute() {
   return NextResponse.json({ issues: await listIssues() });
 }
@@ -17,7 +16,6 @@ const postBody = z.object({
   target: z.string().optional(),
 });
 
-/** issue 作成 */
 async function postRoute(req: Request) {
   const parsed = postBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
@@ -30,7 +28,6 @@ const patchBody = z.object({
   status: z.enum(["open", "closed"]),
 });
 
-/** issue の open/closed 切替 */
 async function patchRoute(req: Request) {
   const parsed = patchBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)

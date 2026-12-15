@@ -3,14 +3,6 @@ import { compareSql, kindOfType, type CompareOp, type MatchMode } from "@/lib/on
 import { compileFormula } from "@/lib/datasets/formula";
 import type { AttributeType, FormulaDef, TransformStep, UnaryStep } from "@/lib/ontology/schema";
 
-/**
- * SQL 合成の共通基盤（server専用・純関数）。
- * 各加工オペを「解決済み入力(Resolved) → 解決済み出力(Resolved)」の変換として実装する。
- * Resolved.sql は入力を生成する SELECT。オペはこれをサブクエリとして包み、次段へ渡す。
- * これにより「データセットID指定の単発変換(transform.ts)」も「ノードグラフ合成(pipeline-graph.ts)」も
- * 同一ロジックを共有できる。識別子は qid、リテラルは lit でエスケープ（インジェクション防止）。
- */
-
 export type Resolved = { sql: string; columns: DatasetColumn[] };
 
 export const qid = (s: string) => `"${s.replace(/"/g, '""')}"`;
@@ -21,7 +13,6 @@ const hasCol = (r: Resolved, n: string) => r.columns.some((c) => c.name === n);
 const typeOfR = (r: Resolved, n: string): AttributeType =>
   r.columns.find((c) => c.name === n)?.type ?? "string";
 
-/** 出力列名を一意化（重複はサフィックス）。 */
 export function uniqueNames(names: string[]): string[] {
   const seen = new Map<string, number>();
   return names.map((n) => {
@@ -31,7 +22,6 @@ export function uniqueNames(names: string[]): string[] {
   });
 }
 
-/** データセットID → 解決済み入力（物理テーブルを読む SELECT）。 */
 export async function resolveDataset(id: string): Promise<Resolved> {
   const m = await getDatasetMeta(id);
   if (!m) throw new Error(`データセット(${id})が見つかりません`);
@@ -42,16 +32,13 @@ export type WhereCfg = {
   column: string;
   op?: CompareOp;
   value?: string;
-  /** value の代わりに別の列と比べる。 */
   valueColumn?: string;
 };
 export type SelectCfg = {
   columns: { source: string; name: string }[];
   where: WhereCfg[];
-  /** 条件のつなぎ方（すべて／いずれか）。既定は all。 */
   match?: MatchMode;
 };
-/** 加工: 列の抽出・改名・行フィルタ。 */
 export function applySelect(input: Resolved, cfg: SelectCfg): Resolved {
   for (const c of cfg.columns)
     if (!hasCol(input, c.source)) throw new Error(`列「${c.source}」が入力に無い`);
@@ -64,8 +51,6 @@ export function applySelect(input: Resolved, cfg: SelectCfg): Resolved {
   const selectList = cfg.columns
     .map((c, i) => `${qid(c.source)} as ${qid(outNames[i])}`)
     .join(", ");
-  // 比較の意味は lib/ontology/filter.ts の 1 か所だけ（画面の絞り込み・検証と同じ規則）。
-  // ここで独自に組み立てると「含む」が大文字小文字を無視する／しないのような食い違いが出る。
   const where = cfg.where.map(
     (w) =>
       `(${compareSql(
@@ -87,7 +72,6 @@ export function applySelect(input: Resolved, cfg: SelectCfg): Resolved {
 }
 
 export type JoinCfg = { kind: "inner" | "left"; on: { left: string; right: string }[] };
-/** 結合(JOIN): 右の列名が左と衝突したらサフィックスで一意化。 */
 export function applyJoin(left: Resolved, right: Resolved, cfg: JoinCfg): Resolved {
   for (const o of cfg.on) {
     if (!hasCol(left, o.left)) throw new Error(`結合キー「${o.left}」が左入力に無い`);
@@ -115,7 +99,6 @@ export function applyJoin(left: Resolved, right: Resolved, cfg: JoinCfg): Resolv
   return { sql, columns };
 }
 
-/** ユニオン: 列名で整列して縦積み（欠けは NULL）。 */
 export function applyUnion(inputs: Resolved[]): Resolved {
   const names: string[] = [];
   const typeByName = new Map<string, AttributeType>();
@@ -140,13 +123,6 @@ export type AggCfg = {
   groupBy: string[];
   aggregations: { fn: "count" | "sum" | "avg" | "min" | "max"; column?: string; name: string }[];
 };
-/** 集計(GROUP BY): count は整数、sum/avg/min/max は数値（try_cast）。 */
-/**
- * min/max は数でない列にも使える（最終実施日・最後の状態）。
- * 数として扱うと `try_cast(日付 as double)` が NULL になり、結果が全行 NULL・型 number になる
- * ―― 件数だけ合っていて中身が空なので、気づかないまま使われる。
- * 数でないと意味がない sum/avg は、これまでどおり数として扱う。
- */
 const keepsInputType = (fn: AggCfg["aggregations"][number]["fn"], t: AttributeType): boolean =>
   (fn === "min" || fn === "max") && t !== "number";
 
@@ -185,7 +161,6 @@ export function applyAggregate(input: Resolved, cfg: AggCfg): Resolved {
   return { sql, columns };
 }
 
-/* ── 列選択・並替 ── */
 export function applyColumnSelect(input: Resolved, columns: string[]): Resolved {
   for (const c of columns)
     if (!hasCol(input, c)) throw new Error(`列「${c}」が入力に無い`);
@@ -194,7 +169,6 @@ export function applyColumnSelect(input: Resolved, columns: string[]): Resolved 
   return { sql, columns: columns.map((c) => ({ name: c, type: typeOfR(input, c) })) };
 }
 
-/* ── 列名変更 ── */
 export function applyRename(input: Resolved, renames: { from: string; to: string }[]): Resolved {
   const renameMap = new Map(renames.map((r) => [r.from, r.to]));
   for (const r of renames)
@@ -213,7 +187,6 @@ export function applyRename(input: Resolved, renames: { from: string; to: string
   return { sql, columns };
 }
 
-/* ── ソート ── */
 export function applySort(input: Resolved, by: { column: string; order: "asc" | "desc" }[]): Resolved {
   for (const b of by)
     if (!hasCol(input, b.column)) throw new Error(`ソート列「${b.column}」が入力に無い`);
@@ -222,7 +195,6 @@ export function applySort(input: Resolved, by: { column: string; order: "asc" | 
   return { sql, columns: [...input.columns] };
 }
 
-/* ── 重複除去 ── */
 export function applyDeduplicate(input: Resolved, columns: string[]): Resolved {
   for (const c of columns)
     if (!hasCol(input, c)) throw new Error(`重複除去キー「${c}」が入力に無い`);
@@ -236,13 +208,11 @@ export function applyDeduplicate(input: Resolved, columns: string[]): Resolved {
   return { sql, columns: [...input.columns] };
 }
 
-/* ── 行数制限 ── */
 export function applyLimit(input: Resolved, count: number): Resolved {
   const sql = `select * from ${asSub(input, "t")} limit ${Math.max(1, Math.floor(count))}`;
   return { sql, columns: [...input.columns] };
 }
 
-/* ── NULL埋め ── */
 export function applyFillNull(input: Resolved, fills: { column: string; value: string }[]): Resolved {
   const fillMap = new Map(fills.map((f) => [f.column, f.value]));
   for (const f of fills)
@@ -259,12 +229,6 @@ export function applyFillNull(input: Resolved, fills: { column: string; value: s
   return { sql, columns: [...input.columns] };
 }
 
-/* ── 計算列追加 ── */
-/**
- * 計算列。式は宣言（木）で受け取り、コンパイラが SQL にする。
- * 生の SQL 文字列は受け取らない ―― 定義から任意の SQL が実行される穴を残さないため。
- * 結果の型もコンパイラが決めるので、これまでのように全部 string で登録されない。
- */
 export function applyCompute(input: Resolved, name: string, formula: FormulaDef): Resolved {
   const compiled = compileFormula(
     formula,
@@ -275,14 +239,6 @@ export function applyCompute(input: Resolved, name: string, formula: FormulaDef)
   return { sql, columns };
 }
 
-/* ── テキスト関数 ── */
-/**
- * 桁合わせ（0埋め）。既定の埋め文字は `0`。
- *
- * **桁数より長い値は埋めずにそのまま通す。** DuckDB の lpad / rpad は長い値を
- * 切り落とすが、切られたことは結果から分からない ―― コードの桁を揃えるための
- * 加工で元の値を失うと、突き合わせの鍵が静かに別物になる。
- */
 function padExpr(fn: "lpad" | "rpad", q: string, width: string, fill: string): string {
   const n = Math.max(1, Math.floor(Number(width) || 1));
   const c = (fill === "" ? "0" : fill).slice(0, 1);
@@ -323,7 +279,6 @@ export function applyText(input: Resolved, fn: TextFnName, column: string, outpu
   return { sql, columns };
 }
 
-/* ── 数値関数 ── */
 export type MathFnName = "round" | "abs" | "ceil" | "floor";
 export function applyMath(input: Resolved, fn: MathFnName, column: string, output: string, precision: number): Resolved {
   if (!hasCol(input, column)) throw new Error(`列「${column}」が入力に無い`);
@@ -349,7 +304,6 @@ export function applyMath(input: Resolved, fn: MathFnName, column: string, outpu
   return { sql, columns };
 }
 
-/* ── 日付部分抽出 ── */
 export type DatePartName = "year" | "month" | "day" | "dayofweek";
 export function applyDateExtract(input: Resolved, fn: DatePartName, column: string, output: string): Resolved {
   if (!hasCol(input, column)) throw new Error(`列「${column}」が入力に無い`);
@@ -368,14 +322,12 @@ export function applyDateExtract(input: Resolved, fn: DatePartName, column: stri
 }
 
 export type CastCfg = { casts: { column: string; type: AttributeType }[] };
-/** 型変換: 値を目標型で正規化して VARCHAR に戻す（物理は VARCHAR 維持・無効値は空）。型はメタに記録。 */
 export function applyCast(input: Resolved, cfg: CastCfg): Resolved {
   for (const cst of cfg.casts)
     if (!hasCol(input, cst.column)) throw new Error(`列「${cst.column}」が入力に無い`);
   const castType = new Map(cfg.casts.map((cst) => [cst.column, cst.type]));
   const exprOf = (col: string, t: AttributeType): string => {
     const q = qid(col);
-    // 整数は "2026.0" ではなく "2026" にする（年度・コード等の値がそのまま比較・表示に使われるため）
     if (t === "number")
       return (
         `coalesce(case when try_cast(${q} as double) = floor(try_cast(${q} as double))` +
@@ -384,7 +336,7 @@ export function applyCast(input: Resolved, cfg: CastCfg): Resolved {
       );
     if (t === "boolean") return `coalesce(cast(try_cast(${q} as boolean) as varchar), '')`;
     if (t === "date") return `coalesce(strftime(try_cast(${q} as date), '%Y-%m-%d'), '')`;
-    return q; // string / enum はそのまま
+    return q;
   };
   const selectList = input.columns
     .map((c) => {
@@ -400,20 +352,9 @@ export function applyCast(input: Resolved, cfg: CastCfg): Resolved {
   return { sql, columns };
 }
 
-/**
- * 1 入力のステップを 1 段適用する。**加工の種類を分岐する場所はここだけ。**
- *
- * かつてこの分岐は線形（transform.ts の composeSteps）とグラフ
- * （pipeline-graph.ts の composeGraph）に別々に書かれていて、グラフ側は
- * 6 種類しか知らなかった。ステップを足したのに片方の画面では使えない、という
- * ずれが静かに起きるので、分岐を 1 本にして両方がこれを呼ぶ形にしてある。
- *
- * ステップを足すときに触るのは「schema の unaryStepOptions」と「ここ」の 2 つだけ。
- */
 export function applyUnaryStep(input: Resolved, s: UnaryStep): Resolved {
   switch (s.op) {
     case "filter":
-      // 絞り込みは「全列そのまま＋条件」の射影として表す（列の増減をしない）
       return applySelect(input, {
         columns: input.columns.map((c) => ({ source: c.name, name: c.name })),
         where: s.where,
@@ -446,12 +387,6 @@ export function applyUnaryStep(input: Resolved, s: UnaryStep): Resolved {
   }
 }
 
-/**
- * 線形のステップ列の 1 段を適用する（パイプラインの直列・分析ボードの共通の口）。
- *
- * 2 入力の結合・ユニオンは、線形では相手を定義に書く（グラフでは接続が供給する）。
- * その違いだけをここで吸収し、1 入力の加工は applyUnaryStep に渡す。
- */
 export async function applyStep(input: Resolved, s: TransformStep): Promise<Resolved> {
   if (s.op === "join")
     return applyJoin(input, await resolveDataset(s.dataset), { kind: s.kind, on: s.on });

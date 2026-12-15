@@ -66,30 +66,21 @@ export function deleteFolder(name: string): Promise<void> {
   });
 }
 
-/** 別の親へ移す。 */
 export function moveFolder(sourcePath: string, targetParent: string): Promise<string | null> {
   return repathFolder(sourcePath, movedTo(sourcePath, targetParent));
 }
 
-/** 名前を変える（親はそのまま）。 */
 export function renameFolder(sourcePath: string, newName: string): Promise<string | null> {
   return repathFolder(sourcePath, renamedTo(sourcePath, newName));
 }
 
-/**
- * フォルダのパスを付け替える（名前の変更と移動の共通実装）。
- *
- * 配下のフォルダと、そこに割り当てた定義の所属も一緒に付け替える。
- * 断る理由は返して画面に出す ―― 黙って何もしないと、
- * 「ドラッグしたのに動かない」を利用者に考えさせることになる。
- */
 async function repathFolder(from: string, to: string): Promise<string | null> {
   const cfg = await readFoldersConfig();
   if (!cfg.folders.includes(from)) return "そのフォルダはありません。";
   const problem = repathProblem(from, to, cfg.folders);
   if (problem) return problem;
   const renames = repathMap(cfg.folders, from, to);
-  if (renames.size === 0) return null; // 変化なし
+  if (renames.size === 0) return null;
 
   await mutate((c) => {
     c.folders = c.folders

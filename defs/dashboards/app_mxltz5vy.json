@@ -1,0 +1,101 @@
+{
+  "id": "app_mxltz5vy",
+  "title": "データ登録",
+  "group": "",
+  "description": "",
+  "params": [],
+  "tiles": [
+    {
+      "id": "wmxluvxoz0",
+      "title": "文字列（1行）",
+      "viz": "field",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "attribute": "f_wmxluvxoz0",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxluwa9l1",
+      "title": "計算",
+      "viz": "field",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "calc",
+        "options": [],
+        "required": false,
+        "calc": {
+          "left": "0",
+          "op": "+",
+          "right": "1"
+        },
+        "create": false
+      }
+    },
+    {
+      "id": "wmxluwgxv2",
+      "title": "レコード番号",
+      "viz": "field",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "recordNo",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxluwivr3",
+      "title": "作成者",
+      "viz": "field",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "creator",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxluwl4l4",
+      "title": "数値",
+      "viz": "field",
+      "object": "dv_assessment",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "attribute": "f_wmxluwl4l4",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    }
+  ]
+}

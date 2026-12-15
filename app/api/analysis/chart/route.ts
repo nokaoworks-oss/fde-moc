@@ -13,7 +13,6 @@ const body = z.object({
   step: z.number().int().nonnegative(),
 });
 
-/** POST { analysis, pathId, step } → chart ボードの描画データ（軸ごとの集計値）を返す。 */
 export const POST = withValidation(body, async ({ analysis, pathId, step }) => {
   const data = await contourChart(analysis, pathId, step);
   return NextResponse.json({ ok: true, data });

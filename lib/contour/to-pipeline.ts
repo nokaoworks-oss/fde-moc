@@ -1,13 +1,6 @@
 import type { ContourPathDef, PipelineGraph, TransformStep } from "@/lib/ontology/schema";
 import { graphFromSteps } from "@/lib/datasets/pipeline-graph";
 
-/**
- * 分析のパスを「起点データセット＋加工の列」に均す（純関数・副作用なし）。
- *
- * 起点が別のパスなら、データセットに当たるまで遡って手順をつなげる。
- * 図のボードは表示専用なので落ちる ―― パイプラインは表を作るところまでで、
- * 何枚落ちたかは返して画面に出す（黙って消すと、移したつもりで図が消える）。
- */
 export function flattenContourPath(
   paths: ContourPathDef[],
   pathId: string,
@@ -44,7 +37,6 @@ export function flattenContourPath(
   return { source, steps, charts };
 }
 
-/** パスを 1 本道のパイプライングラフにする（純関数）。 */
 export function graphFromContourPath(
   paths: ContourPathDef[],
   pathId: string,

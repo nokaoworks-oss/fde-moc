@@ -1,39 +1,18 @@
-# Oracle Cloud の VM 上での構成。
-#
-# app はループバックにしか公開しない。外部への出口は cloudflared だけで、
-# それも VM から Cloudflare への「外向き接続」なので、VM の受信ポートは
-# SSH 以外ひとつも開けなくてよい（ポートスキャンに何も映らない）。
-#
-# 認証は 2 段になる。Cloudflare Access は「そもそも誰を通すか」の入口の柵で、
-# アプリ側（SUPABASE_*）は「どの作業空間の人か」を決める。
-# 単体インストールとして使うなら SUPABASE_* を設定しなければよく、
-# そのときアプリは認証を持たない（Access だけで守る）。
-
 services:
   app:
     build: .
     restart: unless-stopped
-    # 127.0.0.1 限定。デバッグは ssh -L でトンネルする
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - fdemoc-data:/data
     environment:
-      # AI構造化を本物にする場合のみ設定（未設定ならモックで動く）
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      # 要件マップ側と 1 アカウントで束ねる場合に設定する。
-      # 2 つとも設定すると認証が必ず有効になる（切るフラグは無い）。
-      # 詳細は docs/depsmind/index.md
       - SUPABASE_URL=${SUPABASE_URL:-}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
-      # 認証を有効にしたら必須。未設定だと誰も入れない（開けっ放しにしない）
       - FDEMOC_ALLOWED_PLANS=${FDEMOC_ALLOWED_PLANS:-}
-      # 要件マップの取込・仕様マップの作成に使う
       - DEPSMIND_SITE_URL=${DEPSMIND_SITE_URL:-}
-      # 別サービス（用途特化）からの連携の合言葉。未設定なら app/api/service/* は全拒否。
-      # ここに何のサービスが繋がるかは基盤の関心事ではない ―― 合言葉と作業空間だけ。
       - FDEMOC_SERVICE_TOKEN=${FDEMOC_SERVICE_TOKEN:-}
-      # 連携の口が触る作業空間。要求の本文からは決めない（単体なら未設定でよい）
       - FDEMOC_SERVICE_TENANT=${FDEMOC_SERVICE_TENANT:-}
 
   tunnel:
@@ -41,7 +20,6 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      # Cloudflare ダッシュボードで発行したトンネルトークン
       - TUNNEL_TOKEN=${TUNNEL_TOKEN}
     depends_on:
       - app

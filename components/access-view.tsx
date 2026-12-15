@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable } from "@/components/data-table";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -25,29 +26,11 @@ import type { Group, Grant, Scope, Subject } from "@/lib/accounts/scope";
 import type { Member, Role } from "@/lib/accounts/roles";
 import { generateId } from "@/lib/utils";
 
-/**
- * アクセス管理。
- *
- * 3 段になっている。
- *   1. 役割（管理者 / 一般）ごとに開ける画面 —— **コードにあり、画面からは変えられない**
- *   2. 業務 —— 触れてよいデータのまとまり（オブジェクト型・業務アプリ・データ来歴ファイル）
- *   3. 付与 —— 所属 or 個人に、画面と業務を結ぶ
- *
- * 1 を画面から変えられるようにしないのは、作業空間の人が自分の見える範囲を
- * 広げられてしまうため（規約: 入ってよいかを判定するものを、入る側が書き換えられてはいけない）。
- * 2・3 は **管理者だけ** が触れる（関門は `api-gate.ts`）。
- *
- * 画面は「配ったもの」しか映さない。配り忘れ・消えた型への参照・業務アプリ越しの
- * 漏れは見ているだけでは気づけないので、点検結果を上に出す。
- */
-
 type Warnings = {
   dangling: { scope: string; kind: "object" | "dashboard" | "lineage"; ref: string }[];
   unassigned: string[];
   leaks: { scope: string; dashboard: string; objects: string[] }[];
-  /** 公開したまま、指しているアプリが消えたもの。リンクは生きている。 */
   stalePublications: string[];
-  /** IdP から届いているが、どの所属にも対応していないグループ名。 */
   unmappedIdpGroups: string[];
 };
 
@@ -63,15 +46,12 @@ type Data = {
   grantable: Capability[];
   published: { key: string; dashboardId: string; note: string; createdAt: string; snapshotAt: string }[];
   publicDir: string;
-  /** この作業空間が公開を受け持つか（FDEMOC_PUBLIC_TENANT）。 */
   publicEnabled: boolean;
   warnings: Warnings;
 };
 
-/** 公開する前に人に見せるもの（実データで数えたもの）。 */
 type Preview = {
   title: string;
-  /** 絞り込みの選択肢は実在値の一覧 ―― 氏名に付いていれば、それ自体が名簿になる。 */
   params: { label: string; count: number; sample: string[] }[];
   tiles: {
     title: string;
@@ -98,7 +78,6 @@ const sameSubject = (a: Subject, b: Subject) => a.kind === b.kind && a.id === b.
 export function AccessView({ role }: { role: Role }) {
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState("");
-  // いま開いている 1 件（業務・所属・人）。既定は「何も開いていない」
   const [openScope, setOpenScope] = useState("");
   const [openGroup, setOpenGroup] = useState("");
   const [openMember, setOpenMember] = useState("");
@@ -141,9 +120,6 @@ export function AccessView({ role }: { role: Role }) {
   const toggle = <T,>(xs: readonly T[], x: T): T[] =>
     xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x];
 
-  // **開いた時点では何も展開しない。** 業務・所属・人を全部広げると、
-  // 件数が増えるほど「直したい 1 件」に辿り着くまで縦に流れる。
-  // 選んだ 1 件だけを開き、総数は選ぶところに出す（たたむと見えなくなるので）。
   const scope = d?.scopes.find((x) => x.id === openScope);
   const group = d?.groups.find((x) => x.id === openGroup);
   const member = d?.members.find((x) => x.userId === openMember);
@@ -190,7 +166,7 @@ export function AccessView({ role }: { role: Role }) {
 
             <PublishPanel d={d} send={send} />
 
-            {/* ── 業務 ───────────────────────────── */}
+            {}
             <section className="space-y-3 rounded-lg border bg-card p-4">
               <div className="flex items-center gap-2">
                 <Layers className="size-4 text-primary" />
@@ -295,7 +271,7 @@ export function AccessView({ role }: { role: Role }) {
               />
             </section>
 
-            {/* ── 所属 ───────────────────────────── */}
+            {}
             <section className="space-y-3 rounded-lg border bg-card p-4">
               <div className="flex items-center gap-2">
                 <Users className="size-4 text-primary" />
@@ -352,7 +328,7 @@ export function AccessView({ role }: { role: Role }) {
               />
             </section>
 
-            {/* ── 人 ─────────────────────────────── */}
+            {}
             <section className="space-y-3 rounded-lg border bg-card p-4">
               <h2 className="text-sm font-semibold">人ごとの所属と、例外の付与</h2>
               {d.members.length === 0 && (
@@ -414,49 +390,40 @@ export function AccessView({ role }: { role: Role }) {
         )
       )}
 
-      {/* ── 役割ごとの画面（コードにあり、変えられない） ── */}
+      {}
       <section className="space-y-3 rounded-lg border bg-card p-4">
         <h2 className="text-sm font-semibold">役割ごとに開ける画面（変更不可）</h2>
         <p className="text-xs text-muted-foreground">
           管理者はすべて、一般ユーザーは<strong>付与されたぶんだけ</strong>です。下の「一般ユーザー」の列は
           付与できる上限を示します。
         </p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-96 text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th className="py-1.5 pr-3 font-medium">画面</th>
-                <th className="w-28 py-1.5 font-medium">管理者</th>
-                <th className="w-40 py-1.5 font-medium">一般ユーザー</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SCREENS.map((s) => (
-                <tr key={s.href} className="border-b last:border-0">
-                  <td className="py-1.5 pr-3">
-                    <Link href={s.href} className="underline-offset-2 hover:underline">
-                      {s.label}
-                    </Link>
-                  </td>
-                  <td className="py-1.5">
-                    {can("admin", s.cap) ? (
-                      <Check className="size-4 text-primary" />
-                    ) : (
-                      <Minus className="size-4 text-muted-foreground/50" />
-                    )}
-                  </td>
-                  <td className="py-1.5 text-xs">
-                    {s.cap === "admin:members" ? (
-                      <span className="text-muted-foreground">付与できません（管理者のみ）</span>
-                    ) : (
-                      <span className="text-muted-foreground">付与すれば開ける</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={[
+            { key: "screen", header: "画面" },
+            { key: "admin", header: "管理者", headClassName: "w-28" },
+            { key: "member", header: "一般ユーザー", headClassName: "w-40", className: "text-xs" },
+          ]}
+          rows={SCREENS}
+          rowKey={(s) => s.href}
+          max="max-h-96"
+          cell={(s, col) =>
+            col.key === "screen" ? (
+              <Link href={s.href} className="underline-offset-2 hover:underline">
+                {s.label}
+              </Link>
+            ) : col.key === "admin" ? (
+              can("admin", s.cap) ? (
+                <Check className="size-4 text-primary" />
+              ) : (
+                <Minus className="size-4 text-muted-foreground/50" />
+              )
+            ) : s.cap === "admin:members" ? (
+              <span className="text-muted-foreground">付与できません（管理者のみ）</span>
+            ) : (
+              <span className="text-muted-foreground">付与すれば開ける</span>
+            )
+          }
+        />
         <p className="text-xs text-muted-foreground">
           あなたはいま
           <Badge variant={role === "admin" ? "default" : "secondary"} className="mx-1">
@@ -469,12 +436,6 @@ export function AccessView({ role }: { role: Role }) {
   );
 }
 
-/**
- * 一般公開。**アカウントを持たない人が開ける**ので、ほかの節とは別物として扱う。
- *
- * 公開する前に、実データで数えた「何が出るか」を必ず見せる。
- * 公開は止められるが、**見られたものは戻せない**。
- */
 function PublishPanel({
   d,
   send,
@@ -517,8 +478,7 @@ function PublishPanel({
         </p>
       )}
 
-      {/* 公開すると静的 HTML も書き出す。別サーバに配る人にだけ要る情報なので、
-          公開しているものが 1 つでもあるときだけ出す */}
+      {}
       {d.published.length > 0 && (
         <p className="text-xs text-muted-foreground">
           公開した内容は <code className="rounded bg-muted px-1">{d.publicDir}</code>{" "}
@@ -543,8 +503,7 @@ function PublishPanel({
               </Button>
             </div>
             {p.note && <p className="text-xs text-muted-foreground">{p.note}</p>}
-            {/* いつの写しを配っているか。公開ページは開くたびに計算し直さないので、
-                これを出さないと「古い数字が出ている」に誰も気づけない */}
+            {}
             <p className="text-xs text-muted-foreground">
               {p.snapshotAt
                 ? `${new Date(p.snapshotAt).toLocaleString("ja-JP")} 時点の内容を配っています。以降のデータの変化は反映されません。`
@@ -663,7 +622,6 @@ function PublishPanel({
   );
 }
 
-/** 配ったものだけを見ていると気づけないことを、上に出す。 */
 function WarningPanel({ d }: { d: Data }) {
   const { dangling, unassigned, leaks, stalePublications, unmappedIdpGroups } = d.warnings;
   if (
@@ -730,13 +688,7 @@ function WarningPanel({ d }: { d: Data }) {
   );
 }
 
-/**
- * 名前の書き換え。**打つたびに保存しない。**
- * 1 文字ごとに送ると、送った結果で一覧を読み直すので、打った文字が戻される。
- */
 function NameInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
-  // 入力の値は DOM に持たせる（key で保存後の値に合わせ直す）。
-  // React 側に持つと、保存のたびの読み直しと打鍵が追い越し合う
   return (
     <Input
       key={value}
@@ -754,12 +706,6 @@ function NameInput({ value, onSave }: { value: string; onSave: (v: string) => vo
   );
 }
 
-/**
- * 所属が IdP で何と呼ばれているか。**1 つでも書くと、その所属は IdP が決める。**
- *
- * 複数書けるのは、Entra ID がグループの id（GUID）を送り、Google Workspace が
- * 表示名を送る、というように出どころで形が違うため。
- */
 function IdpKeysInput({
   value,
   onSave,
@@ -828,14 +774,6 @@ function GrantEditor({
   );
 }
 
-/**
- * 複数選ぶところ。**チップを全部並べない** ―― 型が 50 個ある作業空間では、
- * 業務 1 つのカードが型 50 個ぶんの札で埋まる（業務の数だけ繰り返される）。
- * 共通部品のチェック付きドロップダウンに寄せ、たたんだときは
- * 「選んだものの名前」と「何件中いくつか」だけを出す。
- *
- * 呼び出し側は 1 つずつの切り替えで保存しているので、ここで差分に戻す。
- */
 function Picker({
   label,
   options,
@@ -853,7 +791,6 @@ function Picker({
       options={options.map(([value, text]) => ({ value, label: text }))}
       value={[...selected]}
       onChange={(next) => {
-        // 1 回の操作で変わるのは 1 つ。増えた側・減った側のどちらかを拾う
         const added = next.find((v) => !selected.includes(v));
         const removed = selected.find((v) => !next.includes(v));
         const changed = added ?? removed;

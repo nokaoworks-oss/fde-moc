@@ -5,18 +5,6 @@ import { Input } from "@/components/ui/input";
 import { StyledSelect } from "@/components/ui/styled-select";
 import type { ConditionDef } from "@/lib/ontology/schema";
 
-/**
- * 条件の編集（画面横断の共通部品）。
- *
- * 「この列がこの値のとき」を宣言する形は、絞り込み・選択肢の限定・データの妥当性検証で
- * まったく同じなので、UI も 1 つにする。書式は lib/ontology/schema.ts の condition、
- * 意味は lib/ontology/filter.ts の compare が唯一の定義（JS でも SQL でも同じ結果になる）。
- *
- * 使う場所:
- *  - 明細入力フォームの「選択肢に出す行の条件」（小計行・廃止コードを外す）
- *  - データの妥当性検証ルールの「疑わしいとみなす条件」
- */
-
 export type Field = { name: string; label: string };
 
 const OPS: [ConditionDef["op"], string][] = [
@@ -31,14 +19,12 @@ const OPS: [ConditionDef["op"], string][] = [
   ["empty", "空欄"],
 ];
 
-/** 値を取らない演算子（右辺の入力欄を出さない）。 */
 const NO_VALUE = new Set<ConditionDef["op"]>(["empty", "notEmpty"]);
 
 export function ConditionEditor({
   conditions,
   onChange,
   fields,
-  /** 値の代わりに別の項目と比べられるようにする（納期 < 受注日 のような整合性）。 */
   allowFieldCompare = false,
   addLabel = "＋ 条件を追加",
   emptyHint,
@@ -75,7 +61,6 @@ export function ConditionEditor({
               onChange={(v) =>
                 patch(i, {
                   op: v as ConditionDef["op"],
-                  // 値を取らない演算子へ切り替えたら、残っていた値を消す
                   ...(NO_VALUE.has(v as ConditionDef["op"])
                     ? { value: "", valueAttribute: undefined }
                     : {}),

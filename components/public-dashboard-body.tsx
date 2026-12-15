@@ -2,15 +2,6 @@ import { KvChartView, type KvData } from "@/components/charts";
 import type { PublicView } from "@/lib/publish/page";
 import type { ChartViz } from "@/lib/ontology/schema";
 
-/**
- * 公開ダッシュボードの中身。**Next のページと、静的 HTML の書き出しで同じものを使う。**
- *
- * 2 か所で別々に書くと、片方だけ直したときに「職員が確認した画面」と
- * 「住民が見るページ」が静かに食い違う。
- *
- * ここに `"use client"` の部品を足さないこと ―― 足した瞬間に公開ページが
- * React の土台（約 171KB）を送り始めるし、静的書き出しでは動かない。
- */
 export function PublicDashboardBody({ view }: { view: PublicView }) {
   return (
     <div className="space-y-5">

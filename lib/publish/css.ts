@@ -1,12 +1,3 @@
-/**
- * 静的に書き出す公開ページの見た目。**Tailwind を使わず、使うクラスだけを自分で書く。**
- *
- * 書き出した HTML は別サーバ（nginx / Cloudflare / 静的ホスティング）に置く前提なので、
- * アプリのビルド成果物に依存させない ―― 依存させると、配った先で見た目だけ壊れる。
- *
- * **ここに無いクラスを部品が使い始めたら、`css.test.ts` が落ちる。**
- * 静かに崩れた見た目は誰も直さないので、うるさく落とす。
- */
 export const PUBLIC_CSS = `
 :root{--fg:#1b1b1f;--muted:#6b6b76;--border:#e3e3e8;--card:#fff;--bg:#fafafa}
 @media(prefers-color-scheme:dark){:root{--fg:#ececf1;--muted:#a1a1ab;--border:#2e2e36;--card:#1b1b1f;--bg:#131316}}

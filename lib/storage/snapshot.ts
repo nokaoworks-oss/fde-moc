@@ -3,16 +3,6 @@ import path from "path";
 import { dbDir, snapshotRoot, isDbOrWalFile } from "@/lib/storage/paths";
 import { exportAllDatabases, closeAllConnections } from "@/lib/ontology/store";
 
-/**
- * データの世代バックアップ（server専用）。
- *
- * 対象は DuckDB ファイル一式（コントロール＋全ブランチのデータ）。定義(defs)は Git が
- * 版管理しているのでここでは扱わない ― バックアップの責務を二重に持たせない。
- *
- * 方式はファイルコピー。DuckDB は単一ファイルなので、チェックポイントさえ挟めば
- * コピーがそのまま復元可能なスナップショットになる（外部サービス・追加依存ゼロ）。
- */
-
 export type Snapshot = {
   id: string;
   label: string;
@@ -21,30 +11,18 @@ export type Snapshot = {
   files: number;
 };
 
-/** 保持世代数。超えた分は古いものから捨てる（無限に増やさない）。 */
 const KEEP = 30;
 
 const META = "snapshot.json";
 
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);
 
-/** スナップショットID＝作成時刻（ファイル名に使えるISO）。並べるとそのまま時系列になる。 */
 function newId(): string {
   return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
-/** newId() が作る形だけを id と認める（例 2026-12-06T08-30-29-950Z）。 */
 const ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 
-/**
- * 受け取った id から置き場を決める（復元・削除の共通の入口）。
- *
- * 作業空間の分離は **物理パスだけ** で行っている（lib/storage/paths.ts）ので、
- * 連結する id を検証しないと分離そのものが無くなる。実際
- * `DELETE /api/backups?id=../../<他の作業空間>` で他社のデータを丸ごと消せた。
- * 形を課すのと、解決後のパスが置き場の下にあることの二重で確かめる
- * ―― 形の正規表現はいつか緩められるが、下の確認は緩められない。
- */
 async function snapshotPath(id: string): Promise<string> {
   if (!ID.test(id)) throw new Error(`スナップショットがありません: ${id}`);
   const root = await snapshotRoot();
@@ -78,7 +56,6 @@ export async function listSnapshots(): Promise<Snapshot[]> {
   return out.sort((a, b) => b.id.localeCompare(a.id));
 }
 
-/** 古い世代を捨てる。 */
 async function prune(): Promise<void> {
   const list = await listSnapshots();
   for (const s of list.slice(KEEP))
@@ -88,7 +65,6 @@ async function prune(): Promise<void> {
 export async function createSnapshot(label: string): Promise<Snapshot> {
   const id = newId();
   const dst = path.join(await snapshotRoot(), id);
-  // 途中で失敗した中途半端な世代を残さない（不完全なバックアップが一番たちが悪い）
   const files = await exportAllDatabases(dst).catch(async (e) => {
     await fs.rm(dst, { recursive: true, force: true });
     throw e;
@@ -105,10 +81,6 @@ export async function createSnapshot(label: string): Promise<Snapshot> {
   return snap;
 }
 
-/**
- * サーバ起動時の自動バックアップ。短時間に何度も再起動しても増えないよう間隔を空ける。
- * 「取り忘れる」のが人間なので、最低限の自動化はここで担保する。
- */
 export async function snapshotOnStartup(minIntervalHours = 6): Promise<void> {
   const last = (await listSnapshots())[0];
   if (last) {
@@ -118,10 +90,6 @@ export async function snapshotOnStartup(minIntervalHours = 6): Promise<void> {
   await createSnapshot("起動時の自動バックアップ");
 }
 
-/**
- * スナップショットへ戻す。戻す前に現状を必ず退避する（復元自体で失うものを作らない）。
- * 接続を閉じてファイルを差し替えるので、以後のアクセスで自動的に開き直される。
- */
 export async function restoreSnapshot(id: string): Promise<void> {
   const src = await snapshotPath(id);
   if (!(await exists(path.join(src, META)))) throw new Error(`スナップショットがありません: ${id}`);

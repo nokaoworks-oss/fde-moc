@@ -6,14 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { StyledSelect } from "@/components/ui/styled-select";
 
-/**
- * 取込ファイルの列を、既存データセットの列に対応づける表。
- *
- * 取込は「合わせにいく」のではなく「食い違いを見せる」。名前で埋まらなかった列を
- * ここで人が決める ―― システムが順番で当てはめると、金額が摘要欄に入ったまま
- * 取り込みが成功してしまう。
- */
-
 export type ColumnMismatch = {
   columns: string[];
   fileColumns: string[];
@@ -43,8 +35,6 @@ export function ColumnMappingDialog({
 
   const taken = new Set(Object.values(map).filter((v) => v !== NONE));
   const unresolved = mismatch.columns.filter((c) => (map[c] ?? NONE) === NONE);
-  // 選び直すたびに数え直す。サーバが返した時点の値を出したままにすると、
-  // 対応を決めたのに「使われない」と言い続けることになる。
   const unused = mismatch.fileColumns.filter((f) => !taken.has(f));
 
   const options = (current: string): [string, string][] => [

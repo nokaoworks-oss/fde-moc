@@ -5,10 +5,6 @@ import { useRouter } from "next/navigation";
 import { Loader2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-/**
- * 実行可能なアクション部品をボタンで表示。状態に応じて defs から決まる（ハードコードなし）。
- * クリックで /api/actions/run を呼び、状態遷移＋ルール再計算を反映する。
- */
 export function ActionBar({
   type,
   id,

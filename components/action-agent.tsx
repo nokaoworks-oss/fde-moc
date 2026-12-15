@@ -6,10 +6,6 @@ import { Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/**
- * 自然文で指示すると、AIが実行可能なアクション部品から選んで実行する。
- * 例: 「承認して」→ AI が定義済みのアクション部品から該当するものを選んで実行。
- */
 export function ActionAgent({ type, id }: { type: string; id: string }) {
   const router = useRouter();
   const [text, setText] = useState("");

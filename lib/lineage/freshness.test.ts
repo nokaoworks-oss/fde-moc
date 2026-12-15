@@ -15,7 +15,6 @@ describe("outOfDate", () => {
   });
 
   it("直接の入力は追いついていて、もっと上流だけが新しければ「先祖に対して古い」", () => {
-    // raw(5) → mid(2) → leaf(3): leaf は mid より新しいが、raw が一番新しい
     const at = new Map([["raw", T(5)], ["mid", T(2)], ["leaf", T(3)]]);
     const deps = new Map([["mid", ["raw"]], ["leaf", ["mid"]]]);
     expect(outOfDate("leaf", at, deps)).toBe("ancestor");

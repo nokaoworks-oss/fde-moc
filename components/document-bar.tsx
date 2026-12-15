@@ -12,10 +12,6 @@ type RenderedDocument = {
   note?: string;
 };
 
-/**
- * 発行可能な帳票／通知を一覧表示し、クリックで印刷可能なプレビューを開く。
- * 中身はサーバ側で defs から描画済み（RenderedDocument）。ここでは表示と印刷のみ。
- */
 export function DocumentBar({ documents }: { documents: RenderedDocument[] }) {
   const [open, setOpen] = useState<RenderedDocument | null>(null);
 

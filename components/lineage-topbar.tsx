@@ -8,10 +8,6 @@ import { useCurrentBranch } from "@/lib/use-branch";
 
 type Status = { branch: string; ok: boolean; passed: number; failed: number };
 
-/**
- * データ来歴のトップパネル: パンくず（どのリネージを見ているか）・
- * Gitブランチ（defs＝Gitの真実の現在地）・ビルド/検証の合否（/ci への入口）。
- */
 export function LineageTopbar() {
   const [status, setStatus] = useState<Status | null>(null);
   const branch = useCurrentBranch();
@@ -25,7 +21,7 @@ export function LineageTopbar() {
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2">
-      {/* パンくず */}
+      {}
       <nav className="flex items-center gap-1 text-sm">
         <Link href="/datasets" className="text-muted-foreground hover:text-foreground">
           Datasource
@@ -35,13 +31,13 @@ export function LineageTopbar() {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
-        {/* 現在のブランチ（全アプリ横断の作業空間。右上の切替と連動） */}
+        {}
         <Badge variant="secondary" className="gap-1 font-normal">
           <GitBranch className="size-3" />
           {branch}
         </Badge>
 
-        {/* 検証（CI/CD）の合否: クリックで検証画面へ */}
+        {}
         <Link href="/ci">
           <Badge
             variant="secondary"

@@ -15,26 +15,9 @@ import { dashboardLeaks, danglingScopeRefs, unassignedObjects } from "@/lib/acco
 import { danglingPublications } from "@/lib/publish/view";
 import { listPublic } from "@/lib/publish/store";
 import type { CIIssue, CheckResult } from "@/lib/ci/types";
-// ここは **検証の合成点**。用途特化の機能の検証を足すならこの 1 箇所に足す
-// （基盤 → 用途特化 の向きの依存を許すのはここだけ）。
-// 合成を呼び出し側（/ci の route）に出すと、別の入口（デプロイ前の確認など）から
-// 呼んだときに機能の検証だけ黙って抜けるので、ここに置く。
-//
-// LINE 窓口は別のサービス（../line-gateway）に切り出したので、ここからは消えた。
-// 向こうは自分の defs と自分の検証を持ち、基盤からは API（app/api/service/）
-// 越しに借りるだけ ―― **こちらから向こうを参照しない**。
-
-/**
- * CI/CD の検証エンジン。defs（設定）を足したら「壊れていないか＝デプロイ可能か」を機械的に確認する。
- * - 参照整合性（リンク先・属性・アクション等の参照が全て実在）
- * - Vision台本の整合性（対象オブジェクト・抽出属性が実在）
- * - 検索性能（クエリ実行時間が閾値内）
- * 静的検査(validateRegistry)は store 不要 → CI(テスト)でも実行できる。
- */
 
 export type { CIIssue, CheckResult } from "@/lib/ci/types";
 
-/** 参照整合性の検証（純粋・store不要）。問題点の配列を返す（空なら健全）。 */
 export function validateRegistry(reg: OntologyRegistry): string[] {
   const issues: string[] = [];
   const types = new Set(reg.objects.map((o) => o.type));
@@ -42,12 +25,10 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
   const attrSet = (t: string) =>
     new Set(byType.get(t)?.attributes.map((a) => a.name) ?? []);
 
-  // リンク先の型が実在
   for (const o of reg.objects)
     for (const l of o.links)
       if (!types.has(l.to)) issues.push(`${o.type}.${l.name} → 未知の型 ${l.to}`);
 
-  // ルール: target / via チェーン / 源泉属性 / 設定属性
   for (const r of reg.rules) {
     if (!types.has(r.target)) {
       issues.push(`rule ${r.id}: 未知の target ${r.target}`);
@@ -62,7 +43,6 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
       }
       cur = link.to;
     }
-    // 源泉属性は「先頭の非空を採用」で欠落を許容する設計のため必須対象にしない
     const tas = attrSet(r.target);
     const setAttrs = new Set([
       ...Object.values(r.map).flatMap((m) => Object.keys(m)),
@@ -72,7 +52,6 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
       if (!tas.has(a)) issues.push(`rule ${r.id}: 設定属性 ${a} が ${r.target} に無い`);
   }
 
-  // アクション: object / 条件・効果属性
   for (const a of reg.actions) {
     if (!types.has(a.object)) {
       issues.push(`action ${a.id}: 未知の object ${a.object}`);
@@ -87,7 +66,6 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
         issues.push(`action ${a.id}: 効果属性 ${s.attribute} 無し`);
   }
 
-  // フロー: steps が実在アクションを参照し、対象が一致
   const actionById = new Map(reg.actions.map((a) => [a.id, a]));
   for (const f of reg.flows) {
     if (!types.has(f.object)) issues.push(`flow ${f.id}: 未知の object ${f.object}`);
@@ -99,7 +77,6 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
     }
   }
 
-  // トリガー: 監視対象 object / フィルタ属性 / 効果が実在アクション・フローを参照
   const flowById = new Map(reg.flows.map((f) => [f.id, f]));
   for (const t of reg.triggers) {
     if (!types.has(t.on.object)) {
@@ -123,19 +100,14 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
     }
   }
 
-  // 検証ルール: object / 条件属性・比較先の属性
-  // 間違っていても判定は 0 件＝緑に見えるので、ここで必ず挙げる。
   for (const c of reg.checks) issues.push(...validateCheck(c, reg.objects));
 
-  // ダッシュボード: object / groupBy 属性
   for (const d of reg.dashboards)
     for (const t of d.tiles) {
-      // groupBy は未存在でも実行時は「未設定」で安全に描画されるため必須対象にしない
       if (!types.has(t.object))
         issues.push(`dashboard ${d.id}: 未知の object ${t.object}`);
     }
 
-  // 帳票/通知: object / when 属性 / 各欄の via チェーン・到達属性
   for (const doc of reg.documents) {
     if (!types.has(doc.object)) {
       issues.push(`document ${doc.id}: 未知の object ${doc.object}`);
@@ -164,10 +136,6 @@ export function validateRegistry(reg: OntologyRegistry): string[] {
   return issues;
 }
 
-/**
- * パイプラインの整合性（defs/pipelines が実在のデータセット・列・型を参照しているか）。
- * 参照切れ＝再計算が壊れる状態を、実行前に検出する（デプロイゲート）。
- */
 export async function checkPipelines(reg: OntologyRegistry): Promise<CIIssue[]> {
   const issues: CIIssue[] = [];
   const datasets = await listDatasets();
@@ -195,7 +163,6 @@ export async function checkPipelines(reg: OntologyRegistry): Promise<CIIssue[]> 
         });
       continue;
     }
-    // objectify
     if (!dsIds.has(p.source)) {
       issues.push({
         message: `${p.id}: 入力データセット ${p.source} が存在しない`,
@@ -243,7 +210,6 @@ export async function checkPipelines(reg: OntologyRegistry): Promise<CIIssue[]> 
   return issues;
 }
 
-/** Vision 台本の整合性（対象オブジェクト実在・抽出属性が実在）。 */
 export async function checkVisionSamples(
   reg: OntologyRegistry,
 ): Promise<string[]> {
@@ -263,7 +229,6 @@ export async function checkVisionSamples(
   return issues;
 }
 
-/** 全チェック（in-app: 検索性能も測る）。 */
 export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean }> {
   const results: CheckResult[] = [];
 
@@ -276,8 +241,6 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
       detail: `objects ${reg.objects.length} / pipelines ${reg.pipelines.length} / rules ${reg.rules.length} / actions ${reg.actions.length} / flows ${reg.flows.length} / triggers ${reg.triggers.length} / connections ${reg.connections.length} / contours ${reg.contours.length} / documents ${reg.documents.length}`,
     });
   } catch (e) {
-    // 認可で止まったものは検証の失敗ではない。ここで NG として報告すると
-    // 「定義が壊れている」と読まれ、直す先を探して時間を失う
     if (isAccessError(e)) throw e;
     results.push({
       name: "定義の検証（スキーマ）",
@@ -303,9 +266,6 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
     issues: pIssues.length ? pIssues : undefined,
   });
 
-  // 確定（書き戻し）済みの行が、今の計算結果と食い違っていないか。
-  // 年次繰越のあとに前期を修正すると、繰越済みの行だけが古いまま残る ――
-  // これを黙って見逃すと帳簿が信用できなくなるので、デプロイゲートで検出する。
   const mats = await materializeStatuses(reg);
   const mIssues: CIIssue[] = mats
     .filter((m) => m.stale > 0)
@@ -326,10 +286,6 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
     issues: mIssues.length ? mIssues : undefined,
   });
 
-  // データの妥当性（defs/checks の宣言）。構造は正しくても中身が疑わしいことがある。
-  // 自動では直さないので、ここは失敗にせず「確認してほしい件数」として出す。
-  // 「見たうえで直さない」と判断済みのものは要確認から外れている（count が未確認数）。
-  // 確認済みの件数は detail に出す ―― 黙って減らすと、隠したのか直したのか分からない。
   const allHits = await runDataChecks(reg);
   const dataHits = allHits.filter((h) => h.count > 0);
   const acked = allHits.reduce((a, h) => a + h.acknowledged, 0);
@@ -352,16 +308,10 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
       : undefined,
   });
 
-  // アクセス権の取りこぼし。配った内容は画面に出るが、**配り忘れは出ない**
-  // ―― どの業務にも入っていない型は管理者以外の誰にも見えないので、ここで挙げる。
-  // 失敗にはしない（まだ配る途中のこともある）。自動では直さない。
   const scopes = await listScopes();
   const objIdx = indexObjects(reg.objects);
   const accessIssues: CIIssue[] = [];
 
-  // **業務が 1 つも無くても見る。** 一般公開は業務の設定と関係なく成立するので、
-  // `if (scopes.length)` の中に入れると、業務を配る前の作業空間では黙る
-  // （実際にそう書いてしまい、業務 0 件では一度も出なかった）
   for (const d of danglingPublications(await listPublic(), reg.dashboards.map((x) => x.id)))
     accessIssues.push({
       message: `一般公開しているアプリ「${d}」が、もう存在しない`,
@@ -406,8 +356,6 @@ export async function runChecks(): Promise<{ results: CheckResult[]; ok: boolean
   results.push({
     name: "アクセス権の取りこぼし",
     ok: true,
-    // 件数を先に見る。業務が未設定でも一般公開の取りこぼしは出るので、
-    // 「業務が未設定」を先に書くと、下に並んでいる指摘と食い違う
     detail:
       accessIssues.length > 0
         ? `${accessIssues.length}件が要確認`

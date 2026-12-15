@@ -9,16 +9,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const body = z.object({
-  type: z.string().regex(/^[a-z][a-z0-9_]*$/), // 機械キー（英小文字・スネーク）
+  type: z.string().regex(/^[a-z][a-z0-9_]*$/),
   label: z.string().min(1),
   icon: z.string().optional(),
   titleAttribute: z.string().optional(),
 });
 
-/**
- * ノーコードのオブジェクト型作成: 属性・リンクを持たない空の型を新規に defs/objects へ作る。
- * まっさらな基盤から最初の型を立ち上げる入口。属性・リンク・アクションは既存フローで後付けする。
- */
 export const POST = withValidation(body, async (data) => {
   try {
     const created = await createObjectDef({
@@ -35,11 +31,6 @@ export const POST = withValidation(body, async (data) => {
   }
 });
 
-/**
- * オブジェクト型を削除する（?type=）。
- * 参照が残っていれば消さずに 409 で一覧を返す ―― 参照を残したまま型を消すと、
- * パイプラインや業務アプリが存在しない型を指したまま壊れるため。
- */
 async function deleteRoute(req: Request) {
   const type = new URL(req.url).searchParams.get("type");
   if (!type) return NextResponse.json({ error: "type required" }, { status: 400 });

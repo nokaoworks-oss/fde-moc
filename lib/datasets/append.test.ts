@@ -3,14 +3,6 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-/**
- * 採番と「2 人に渡さない列」。
- *
- * **別サービス化の肝**。判定と書き込みが同じトランザクションに収まっていないと、
- * 同時に押した 2 人が両方「空いている」と見てから両方書き込む。
- * 模擬では確かめたことにならないので、本物の DuckDB に当てる。
- */
-
 const dir = path.join(os.tmpdir(), `fdemoc-append-${Date.now()}`);
 process.env.FDEMOC_DATA_DIR = dir;
 
@@ -61,6 +53,26 @@ describe("採番", () => {
   });
 });
 
+describe("採番（接頭辞なし）", () => {
+  it("取込済みの行（番号の形でない主キー）があっても、連番は 1 から続けて振れる", async () => {
+    const meta = await store.registerDataset({
+      name: "台帳",
+      columns: [
+        { name: "id", type: "string" },
+        { name: "name", type: "string" },
+      ],
+      rows: [{ id: "H001-1", name: "取込" }],
+    });
+    const keys: string[] = [];
+    for (const name of ["a", "b", "c"]) {
+      const r = await appendWithKey({ dataset: meta.id, row: { name }, key: { column: "id", prefix: "" } });
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      if (r.ok && r.key) keys.push(r.key);
+    }
+    expect(keys).toEqual(["0001", "0002", "0003"]);
+  });
+});
+
 describe("2 人に渡さない列", () => {
   it("先に取られていたら、どの列かを返す（全部やり直させない）", async () => {
     const r = await appendWithKey({
@@ -70,7 +82,6 @@ describe("2 人に渡さない列", () => {
       unique: ["slot"],
     });
     expect(r).toEqual({ ok: false, taken: "slot" });
-    // 断られた行は入っていない
     expect((await rows()).filter((x) => x.name === "佐藤")).toHaveLength(0);
   });
 

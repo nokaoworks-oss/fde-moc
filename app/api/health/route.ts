@@ -12,11 +12,6 @@ import { withValidation } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * 宣言された健全性チェックを、いまの状態で評価して返す。
- *
- * **直さない。** 結果を返すだけで、作り直しは起こさない。
- */
 export async function GET() {
   const defs = (await readDefs("health"))
     .map((d) => healthCheckDef.safeParse(d))
@@ -29,7 +24,6 @@ export async function GET() {
 
   const checks = defs.map((def) => {
     const ds = datasets.find((d) => d.id === def.target);
-    // 同じ対象のビルドのうち、いちばん新しいもの
     const last = builds.filter((b) => b.target === def.target)[0] ?? null;
     const findings = evaluateHealth({
       now,

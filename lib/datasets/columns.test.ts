@@ -3,16 +3,6 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-/**
- * 入れ物に列を足す。
- *
- * 2 回目以降のヒアリングで属性が増えるのは例外ではないので、ここが動かないと
- * 「属性はあるが値を入れる列が無い」が既定の結末になる。
- *
- * **本物の DuckDB に対して**確かめる ―― alter table と メタ(JSON) の整合は
- * 実装の細部に左右されるので、模擬では確認したことにならない。
- */
-
 const dir = path.join(os.tmpdir(), `fdemoc-cols-${Date.now()}`);
 process.env.FDEMOC_DATA_DIR = dir;
 
@@ -56,7 +46,6 @@ describe("addDatasetColumns", () => {
     const got = await store.getDataset(id, 10);
     expect(got?.rows[0].id).toBe("R-001");
     expect(got?.rows[0].received_on).toBe("2026-10-16");
-    // 増えた列は空のまま。何かで埋めるのは値の捏造になる
     expect(got?.rows[0].symptom ?? "").toBe("");
   });
 

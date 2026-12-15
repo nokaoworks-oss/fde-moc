@@ -6,22 +6,12 @@ import {
 import { createBranchDefs, removeBranchDefs } from "@/lib/branches/git";
 import { generateId } from "@/lib/utils";
 
-/**
- * ブランチ管理（Global Branching）のレジストリ（DuckDB, server専用）。
- * 「いつ・誰が・どんなブランチを切ったか」と、ブランチ→mainへの提案(proposal)を保持する。
- * ブランチ名は全アプリ横断の「同一空間」の識別子（同じ名前なら同じワークスペース文脈）。
- * ランタイムに増減する管理データなので defs ではなく DB に置く。
- *
- * レジストリ自身は全ブランチ共通なのでコントロールDBに置く。ブランチの実データ
- * （data-<branch>.duckdb）の生成・破棄はここのライフサイクルに追随させる。
- */
-
 export type Branch = {
   name: string;
   createdBy: string;
   createdAt: string;
   status: "active" | "inactive";
-  parent: string; // 分岐元ブランチ
+  parent: string;
 };
 
 export type Proposal = {
@@ -48,7 +38,6 @@ async function ensure() {
        status varchar, created_by varchar, created_at varchar
      )`,
   );
-  // main を必ず用意（全アプリの既定空間）
   const r = await c.run("select count(*)::int as n from branches where name = 'main'");
   const n = Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n);
   if (n === 0) {
@@ -69,7 +58,6 @@ function parseBranch(row: Record<string, unknown>): Branch {
   };
 }
 
-/** ブランチ一覧（main を先頭、以後は新しい順）。 */
 export async function listBranches(): Promise<Branch[]> {
   const c = await ensure();
   const r = await c.run(
@@ -86,7 +74,6 @@ export async function branchExists(name: string): Promise<boolean> {
   return Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n) > 0;
 }
 
-/** ブランチを作成（同名は拒否）。 */
 export async function createBranch(input: {
   name: string;
   createdBy: string;
@@ -101,7 +88,6 @@ export async function createBranch(input: {
     status: "active",
     parent: input.parent || "main",
   };
-  // 定義とデータを先に用意する（失敗したら中途半端なブランチを登録しない）
   await createBranchDefs(branch.name, branch.parent);
   await forkBranchData(branch.parent, branch.name);
   const p = await c.prepare(`insert into branches values ($1,$2,$3,$4,$5)`);
@@ -114,7 +100,6 @@ export async function createBranch(input: {
   return branch;
 }
 
-/** アクティブ/非アクティブの切替（main は常にアクティブ）。 */
 export async function setBranchStatus(
   name: string,
   status: "active" | "inactive",
@@ -128,7 +113,6 @@ export async function setBranchStatus(
   return true;
 }
 
-/** ブランチ削除（main は不可。提案とブランチの実データも連動削除）。 */
 export async function deleteBranch(name: string): Promise<boolean> {
   if (name === "main") return false;
   const c = await ensure();
@@ -155,7 +139,6 @@ function parseProposal(row: Record<string, unknown>): Proposal {
   };
 }
 
-/** 提案一覧（open 先頭・新しい順）。 */
 export async function listProposals(): Promise<Proposal[]> {
   const c = await ensure();
   const r = await c.run(
@@ -173,7 +156,6 @@ export async function getProposal(id: string): Promise<Proposal | null> {
   return rows[0] ? parseProposal(rows[0]) : null;
 }
 
-/** 提案を作成（branch→main のマージ提案）。 */
 export async function createProposal(input: {
   branch: string;
   title: string;

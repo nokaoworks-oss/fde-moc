@@ -4,14 +4,6 @@ import { IssueButton } from "@/components/issue-button";
 import { currentAccess } from "@/lib/accounts/context";
 import { canOpen } from "@/lib/accounts/scope";
 
-/**
- * データ来歴。**見えるものが人によって違う唯一のグラフ画面。**
- *
- * `data:raw` を持つ人（管理者・データ担当）は全体図。持たない業務担当者は、
- * 管理者が切り出して配った **来歴ファイルだけ**。業務ごとに要る来歴は違うので、
- * 全体図を配るのではなく、必要な範囲のファイルを作って業務に配る
- * （アクセス管理の「見られるデータ来歴ファイル」）。
- */
 export default async function LineagePage({
   searchParams,
 }: {

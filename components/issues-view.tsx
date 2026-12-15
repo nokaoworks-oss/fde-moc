@@ -17,10 +17,6 @@ type Issue = {
   createdAt: string;
 };
 
-/**
- * アプリ内 issue（チケット）管理。データ・定義の保守作業を追跡する。
- * 対象（target）にデータセット/オブジェクト型/パイプラインの参照を書ける。
- */
 export function IssuesView() {
   const [issues, setIssues] = useState<Issue[] | null>(null);
   const [title, setTitle] = useState("");
@@ -81,10 +77,10 @@ export function IssuesView() {
         </p>
       </div>
 
-      {/* データの妥当性検証の結果。課題の置き場をここ 1 つにするため、ダッシュボードには詳細を出さない */}
+      {}
       <CheckHitsPanel />
 
-      {/* 作成フォーム */}
+      {}
       <Card>
         <CardContent className="pt-6 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -113,7 +109,7 @@ export function IssuesView() {
         </CardContent>
       </Card>
 
-      {/* 一覧 */}
+      {}
       {issues.length === 0 ? (
         <p className="text-sm text-muted-foreground">issue はありません。</p>
       ) : (

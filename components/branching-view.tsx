@@ -16,14 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { switchBranch, useCurrentBranch } from "@/lib/use-branch";
 
 type Branch = {
@@ -48,10 +41,6 @@ const fmt = (iso: string) => {
   return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
 };
 
-/**
- * Global Branching: 全アプリ横断のブランチ（作業空間）を管理する。
- * いつ・誰が・どんなブランチを切ったかを一覧し、branch→main の提案(proposal)を作る。
- */
 export function BranchingView() {
   const [tab, setTab] = useState<"branches" | "proposals">("branches");
   const [branches, setBranches] = useState<Branch[] | null>(null);
@@ -112,7 +101,6 @@ export function BranchingView() {
   }
 
   async function remove(b: Branch) {
-    // 削除を先に済ませる（先に切り替えると再読込で DELETE が飛ばない）
     await fetch(`/api/branches?name=${encodeURIComponent(b.name)}`, { method: "DELETE" });
     if (current === b.name) return switchBranch("main");
     await load();
@@ -139,7 +127,7 @@ export function BranchingView() {
 
       {tab === "branches" ? (
         <>
-          {/* フィルタ行 */}
+          {}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium mr-2">ブランチ</span>
             <select
@@ -181,73 +169,62 @@ export function BranchingView() {
             />
           )}
 
-          <div className="rounded-lg border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-xs">BRANCH NAME</TableHead>
-                  <TableHead className="text-xs">ステータス</TableHead>
-                  <TableHead className="text-xs">CREATED BY</TableHead>
-                  <TableHead className="text-xs">作成日時</TableHead>
-                  <TableHead className="text-xs">PROPOSALS</TableHead>
-                  <TableHead className="text-xs w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((b) => (
-                  <TableRow key={b.name} className={current === b.name ? "bg-accent/40" : ""}>
-                    <TableCell className="text-sm">
-                      <button onClick={() => switchBranch(b.name)} className="inline-flex items-center gap-2 hover:text-primary">
-                        <GitBranch className="size-3.5 text-muted-foreground" />
-                        {b.name}
-                        {current === b.name && (
-                          <Badge variant="secondary" className="text-[10px]">現在</Badge>
-                        )}
-                      </button>
-                    </TableCell>
-                    <TableCell>
-                      <button onClick={() => toggleStatus(b)} disabled={b.name === "main"}>
-                        <Badge
-                          variant="secondary"
-                          className={"text-[10px] " + (b.status === "active" ? "text-primary" : "text-muted-foreground")}
-                        >
-                          {b.status === "active" ? "アクティブ" : "非アクティブ"}
-                        </Badge>
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{b.createdBy}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{fmt(b.createdAt)}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {(proposalCount.get(b.name) ?? 0) > 0 && (
-                          <Badge variant="secondary" className="text-[10px]">{proposalCount.get(b.name)}</Badge>
-                        )}
-                        {b.name !== "main" && (
-                          <Button size="sm" variant="outline" className="h-7" onClick={() => setProposalFor(b)}>
-                            <Plus className="size-3" /> Create proposal…
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {b.name !== "main" && (
-                        <button onClick={() => remove(b)} className="text-muted-foreground hover:text-destructive" aria-label="削除">
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {filtered.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-8">
-                      条件に合うブランチがありません。
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            columns={[
+              { key: "name", header: "BRANCH NAME", attr: { name: "name", label: "BRANCH NAME", type: "string" } },
+              { key: "status", header: "ステータス", attr: { name: "status", label: "ステータス", type: "string" } },
+              { key: "createdBy", header: "CREATED BY", attr: { name: "createdBy", label: "CREATED BY", type: "string" }, className: "text-muted-foreground" },
+              { key: "createdAt", header: "作成日時", attr: { name: "createdAt", label: "作成日時", type: "date" }, className: "text-muted-foreground" },
+              { key: "__proposals", header: "PROPOSALS" },
+              { key: "__remove", header: "", headClassName: "w-10" },
+            ]}
+            rows={filtered}
+            rowKey={(b) => b.name}
+            rowClassName={(b) => (current === b.name ? "bg-accent/40" : undefined)}
+            empty="条件に合うブランチがありません。"
+            local
+            cell={(b, col) =>
+              col.key === "name" ? (
+                <button onClick={() => switchBranch(b.name)} className="inline-flex items-center gap-2 hover:text-primary">
+                  <GitBranch className="size-3.5 text-muted-foreground" />
+                  {b.name}
+                  {current === b.name && (
+                    <Badge variant="secondary" className="text-[10px]">現在</Badge>
+                  )}
+                </button>
+              ) : col.key === "status" ? (
+                <button onClick={() => toggleStatus(b)} disabled={b.name === "main"}>
+                  <Badge
+                    variant="secondary"
+                    className={"text-[10px] " + (b.status === "active" ? "text-primary" : "text-muted-foreground")}
+                  >
+                    {b.status === "active" ? "アクティブ" : "非アクティブ"}
+                  </Badge>
+                </button>
+              ) : col.key === "createdAt" ? (
+                fmt(b.createdAt)
+              ) : col.key === "__proposals" ? (
+                <div className="flex items-center gap-2">
+                  {(proposalCount.get(b.name) ?? 0) > 0 && (
+                    <Badge variant="secondary" className="text-[10px]">{proposalCount.get(b.name)}</Badge>
+                  )}
+                  {b.name !== "main" && (
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => setProposalFor(b)}>
+                      <Plus className="size-3" /> Create proposal…
+                    </Button>
+                  )}
+                </div>
+              ) : col.key === "__remove" ? (
+                b.name !== "main" && (
+                  <button onClick={() => remove(b)} className="text-muted-foreground hover:text-destructive" aria-label="削除">
+                    <Trash2 className="size-3.5" />
+                  </button>
+                )
+              ) : (
+                b.createdBy
+              )
+            }
+          />
 
           <p className="text-xs text-muted-foreground">
             ブランチは全アプリ横断の作業空間です。名前をクリックすると、その空間へ切り替わります（右上の切替と連動）。
@@ -384,7 +361,6 @@ const CHANGE_STYLE: Record<DefChange["status"], string> = {
   deleted: "text-destructive",
 };
 
-/** unified diff の行を色分けする（+ 追加 / - 削除 / @@ 位置）。 */
 function diffLineClass(line: string): string {
   if (line.startsWith("+++") || line.startsWith("---")) return "text-muted-foreground";
   if (line.startsWith("@@")) return "text-primary";
@@ -394,10 +370,6 @@ function diffLineClass(line: string): string {
   return "text-muted-foreground";
 }
 
-/**
- * 提案のレビュー: 「何が変わるのか」を見せてからマージする。
- * マージするのは定義だけ。ブランチのデータ（検証用・誤りを含み得る）は持ち込まない。
- */
 function ReviewDialog({
   proposal,
   onMerged,

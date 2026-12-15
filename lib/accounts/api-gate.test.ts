@@ -5,19 +5,16 @@ import { capabilityFor } from "./api-gate";
 import { can } from "./capabilities";
 import type { Role } from "./roles";
 
-/** 実際の判定と同じ合成。経路に対して、その役割が通るか。 */
 function allows(role: Role, path: string, method: string): boolean {
   const cap = capabilityFor(path, method);
   return cap === "any" || (cap !== null && can(role, cap));
 }
 
-/** app/api 以下の route.ts を、URL のパスに直して集める。 */
 function routes(dir: string, base = "/api"): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) {
-      // 動的区間（[id]）は値を 1 つ入れて実際の形にする
       const seg = name.startsWith("[") ? "x" : name;
       out.push(...routes(full, `${base}/${seg}`));
     } else if (name === "route.ts") {
@@ -27,13 +24,6 @@ function routes(dir: string, base = "/api"): string[] {
   return out;
 }
 
-/**
- * この関門（`withValidation` / `withRoute`）を通らない口。**ここを増やすときは理由を書く。**
- *
- * - `/api/service` —— 合言葉で入る別サービス用（人のログインを持たない）
- * - `/api/public`  —— 一般公開のダッシュボード。アカウントを持たない人が開く。
- *   守りは口の中にある（鍵の照合・作業空間を設定で固定・行を出すウィジェットの除去）
- */
 const EXEMPT = ["/api/service", "/api/public"];
 
 describe("capabilityFor", () => {
@@ -48,7 +38,6 @@ describe("capabilityFor", () => {
   });
 
   it("前置きの途中一致では当てない", () => {
-    // `/api/objectify` のような別経路が `/api/object` に当たってはいけない
     expect(capabilityFor("/api/objectx", "GET")).toBeNull();
   });
 
@@ -57,7 +46,6 @@ describe("capabilityFor", () => {
   });
 
   it("実在する API がすべて表にある（足したら必ずここが落ちる）", () => {
-    // 付け忘れを「一般ユーザーが使えない」として気づけるようにするための網
     const missing = routes("app/api")
       .filter((p) => !EXEMPT.some((x) => p === x || p.startsWith(`${x}/`)))
       .filter((p) => capabilityFor(p, "GET") === null || capabilityFor(p, "POST") === null);
@@ -65,7 +53,6 @@ describe("capabilityFor", () => {
   });
 
   it("関門を通らない経路は、数えられるだけしかない", () => {
-    // 素通しの口が増えていないかを見る。**ここが増えるときは必ず理由を書くこと**
     const exempt = routes("app/api").filter((p) =>
       EXEMPT.some((x) => p === x || p.startsWith(`${x}/`)),
     );
@@ -105,7 +92,6 @@ describe("役割ごとに、実際に通る経路", () => {
     expect(allows("member", "/api/dashboard", "GET")).toBe(true);
     expect(allows("member", "/api/export", "GET")).toBe(true);
     expect(allows("member", "/api/registry", "GET")).toBe(true);
-    // 読めても書けない
     expect(allows("member", "/api/objects", "POST")).toBe(false);
     expect(allows("member", "/api/dashboard", "POST")).toBe(false);
     expect(allows("member", "/api/defs/object", "POST")).toBe(false);
@@ -117,11 +103,9 @@ describe("役割ごとに、実際に通る経路", () => {
   });
 
   it("検証の結果と確認済みの付け外しは issue 管理の人にも開く。ルールの定義と確認済みの一覧は raw のまま", () => {
-    // issue 管理に出す口（結果は口の中で、読める型・見える行に絞る）
     expect(allows("member", "/api/checks/hits", "GET")).toBe(true);
     expect(allows("member", "/api/checks/ack", "POST")).toBe(true);
     expect(allows("member", "/api/checks/ack", "DELETE")).toBe(true);
-    // ルールの定義・下見・確認済みの一覧（メモが載る）は開かない
     expect(allows("member", "/api/checks", "GET")).toBe(false);
     expect(allows("member", "/api/checks", "POST")).toBe(false);
     expect(allows("member", "/api/checks/preview", "POST")).toBe(false);

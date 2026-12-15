@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Paperclip, Plus, Save, X } from "lucide-react";
+import { Loader2, Paperclip, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DataTable } from "@/components/data-table";
 import { Input } from "@/components/ui/input";
 import type { TileField } from "@/lib/ontology/schema";
 import { MULTI_SEP } from "@/lib/ontology/filter";
@@ -19,16 +20,6 @@ import {
   stringifyFiles,
 } from "@/lib/dashboard/fields";
 
-/**
- * 登録アプリの入力項目（部品パレットの「データ更新」）。
- *
- * 項目は入力先データセットの 1 つの列に結びつき、アプリは **1 つの記録** を開いて入力する
- * （上の一覧から選ぶか、新しい記録）。保存すると入力先のデータセットに書かれ、
- * オントロジー・業務アプリへ連鎖して反映される。
- * 種類ごとの性質は lib/dashboard/fields.ts に 1 か所で持ち、ここは描くだけ。
- */
-
-/** 入力先の列（名前・型）。 */
 export type ColumnInfo = { name: string; type: string };
 
 export type EntryMeta = {
@@ -38,16 +29,12 @@ export type EntryMeta = {
   updatedAt: string;
 };
 
-/** パレットの既定の幅。長い入力欄・見出し・罫線は全幅。 */
 export const fieldDefaultWidth = (kind: TileField["kind"]): "half" | "full" =>
   ["textarea", "label", "rule", "group", "file", "checkbox", "radio"].includes(kind) ? "full" : "half";
 
-/* ---------- 記録の状態（アプリで 1 つ） ---------- */
-
 export type Session = {
-  key: string | null; // null = 新しい記録
+  key: string | null;
   values: Record<string, string>;
-  /** 読んだときの姿。訂正の保存に添えて、先を越されていたら止める */
   revision: string;
   meta: EntryMeta | null;
   dirty: string[];
@@ -55,7 +42,7 @@ export type Session = {
   message: string;
   failed: boolean;
   errors: Record<string, string>;
-  saved: number; // 保存した回数（記録の一覧を引き直す合図）
+  saved: number;
 };
 
 const EMPTY: Session = {
@@ -101,7 +88,6 @@ export function useEntrySession(appId: string, onSaved: () => void) {
   const save = useCallback(
     async (required: { column: string }[]) => {
       const cur = session;
-      // 新しい記録は、必須の入力欄が空なら送らない。訂正は、触った項目だけ見る
       const missing = required.filter((r) => (cur.values[r.column] ?? "").trim() === "" && (cur.key === null || cur.dirty.includes(r.column)));
       if (missing.length > 0) {
         patch({
@@ -115,8 +101,6 @@ export function useEntrySession(appId: string, onSaved: () => void) {
         patch({ failed: false, message: "変更がありません" });
         return;
       }
-      // 直した項目だけ送る（開いただけの項目を書き戻して、他の人の変更を巻き戻さない）。
-      // 新しい記録は、入力した項目と、必須の項目
       const columns = cur.key === null ? Array.from(new Set([...cur.dirty, ...required.map((r) => r.column)])) : cur.dirty;
       const values = Object.fromEntries(columns.map((k) => [k, cur.values[k] ?? ""]));
       patch({ saving: true, message: "", failed: false });
@@ -135,8 +119,10 @@ export function useEntrySession(appId: string, onSaved: () => void) {
           });
           return;
         }
-        await select(data.key as string, data.created ? `新しい記録を登録しました（${data.key}）` : "更新しました");
+        const note = data.created ? `登録しました（${data.key}）` : "更新しました";
+        await select(data.created ? null : (data.key as string), note);
         patch((c) => ({ saving: false, saved: c.saved + 1 }));
+        if (data.warning) patch((c) => ({ failed: true, message: `${c.message}。ただし${data.warning}` }));
         onSaved();
       } catch (e) {
         patch({ saving: false, failed: true, message: e instanceof Error ? e.message : "保存に失敗しました" });
@@ -148,8 +134,6 @@ export function useEntrySession(appId: string, onSaved: () => void) {
   return { session, setValue, select, save };
 }
 
-/* ---------- 記録の一覧（選ぶ）と保存 ---------- */
-
 type Listed = { id: string; attrs: Record<string, unknown> };
 const LIST_LIMIT = 50;
 const asText = (v: unknown): string =>
@@ -158,14 +142,15 @@ const asText = (v: unknown): string =>
 export function RecordPanel({
   type,
   columns,
+  keyColumn,
   attributeOf,
   session,
   onSelect,
   onSave,
 }: {
-  /** 一覧に出すオントロジーの型。無ければ（オブジェクト化が未設定）一覧は出さない */
   type: string | null;
   columns: ColumnInfo[];
+  keyColumn: string;
   attributeOf: Record<string, string>;
   session: Session;
   onSelect: (key: string | null) => void;
@@ -193,17 +178,15 @@ export function RecordPanel({
     };
   }, [type, session.saved]);
 
-  // 表は主役にしすぎない: 先頭の数列だけ（全部の列は選んだ記録のフォームで見る）
   const shown = columns.slice(0, 5);
+  const cellOf = (o: { id: string; attrs: Record<string, unknown> }, key: string) =>
+    key === keyColumn ? o.id : asText(o.attrs[attributeOf[key] ?? key]);
 
   return (
     <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">記録</span>
         {type && !loadError && <span className="text-xs text-muted-foreground">全 {total} 件</span>}
-        <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => onSelect(null)}>
-          <Plus className="size-3.5" /> 新しい記録
-        </Button>
         <Button size="sm" onClick={onSave} disabled={session.saving} className="ml-auto h-8 gap-1.5">
           {session.saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
           {session.key === null ? "登録する" : "更新する"}
@@ -218,39 +201,22 @@ export function RecordPanel({
         </div>
       )}
       {type && !loadError && (
-        <div className="max-h-48 overflow-auto rounded border">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/60 text-left">
-              <tr>
-                {shown.map((c) => (
-                  <th key={c.name} className="whitespace-nowrap px-2 py-1 font-medium">{c.name}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {list.length === 0 && (
-                <tr>
-                  <td colSpan={Math.max(shown.length, 1)} className="px-2 py-3 text-center text-muted-foreground">
-                    まだ記録がありません
-                  </td>
-                </tr>
-              )}
-              {list.map((o) => (
-                <tr
-                  key={o.id}
-                  onClick={() => onSelect(o.id)}
-                  className={"cursor-pointer border-t hover:bg-accent " + (session.key === o.id ? "bg-accent" : "")}
-                >
-                  {shown.map((c) => (
-                    <td key={c.name} className="max-w-48 truncate whitespace-nowrap px-2 py-1">
-                      {asText(o.attrs[attributeOf[c.name] ?? c.name])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={shown.map((c) => ({
+            key: c.name,
+            header: c.name,
+            attr: { name: c.name, label: c.name, type: "string" as const },
+          }))}
+          rows={list}
+          rowKey={(o) => o.id}
+          onRowClick={(o) => onSelect(session.key === o.id ? null : o.id)}
+          rowClassName={(o) => (session.key === o.id ? "bg-accent" : undefined)}
+          cell={(o, c) => cellOf(o, c.key)}
+          cellValue={cellOf}
+          empty="まだ記録がありません"
+          max="max-h-48"
+          local
+        />
       )}
       {type && !loadError && total > list.length && (
         <div className="text-[11px] text-muted-foreground">先頭 {list.length} 件を表示しています（全 {total} 件）</div>
@@ -258,8 +224,6 @@ export function RecordPanel({
     </div>
   );
 }
-
-/* ---------- 入力項目 1 つ ---------- */
 
 const when = (iso: string): string => {
   if (!iso) return "";
@@ -271,7 +235,7 @@ function metaText(kind: TileField["kind"], session: Session): string {
   if (session.key === null) return "保存すると決まります";
   if (kind === "recordNo") return session.key;
   const m = session.meta;
-  if (!m) return "（履歴がありません）"; // 履歴を残す前に入った行。作成者を作らない
+  if (!m) return "（履歴がありません）";
   switch (kind) {
     case "creator": return m.createdBy || "（不明）";
     case "createdAt": return when(m.createdAt) || "（不明）";
@@ -292,7 +256,6 @@ export function FieldWidget({
 }: {
   title: string;
   field: TileField;
-  /** 結びつけた入力先の列。まだ作られていない項目は undefined */
   column?: ColumnInfo;
   session: Session;
   onChange: (value: string) => void;
@@ -303,7 +266,6 @@ export function FieldWidget({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
 
-  // 画面での書式の検証は親切のため。サーバーが必ず検証し直す
   const problem =
     (column ? session.errors[column.name] : undefined) ??
     (value !== "" && info.binds
@@ -311,7 +273,6 @@ export function FieldWidget({
         fieldValueError(field.kind, value)
       : undefined);
 
-  // 部品（値を持たない）
   if (field.kind === "label") return <div className="text-sm font-semibold">{title}</div>;
   if (field.kind === "rule") return <hr className="my-2 border-border" />;
   if (field.kind === "space") return <div className="h-8" aria-hidden />;
@@ -480,7 +441,6 @@ export function FieldWidget({
   }
 
   return (
-    // 入力欄の中のドラッグ（文字の選択）で、ウィジェットごと動かさない
     <div onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       {head}
       {body}
@@ -490,8 +450,6 @@ export function FieldWidget({
     </div>
   );
 }
-
-/* ---------- 設定（右の列） ---------- */
 
 const NEW_COLUMN = "__new";
 
@@ -539,7 +497,6 @@ export function FieldSettings({
   field: TileField;
   columns: ColumnInfo[];
   keyColumn: string;
-  /** 主キーが自動採番か（自動採番の主キーには入力欄を結びつけられない） */
   keyAuto: boolean;
   onChange: (next: TileField) => void;
 }) {
@@ -624,7 +581,6 @@ export function FieldSettings({
   );
 }
 
-/** パレットに並べる項目。値・部品は 1 つの並び（種類の並び順のまま）、記録の情報は別の見出し。 */
 export function fieldPaletteGroups() {
   return [
     { group: "main", label: "", items: FIELD_INFO.filter((i) => i.group !== "record") },

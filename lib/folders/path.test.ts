@@ -11,14 +11,6 @@ import {
   repathMap,
 } from "./path";
 
-/**
- * フォルダのパス操作。
- *
- * データセットとリポジトリが同じ規則で動くことがここの役目。
- * 片方だけ配下を連れて行かない、片方だけ自分の中へ入れられる、といった
- * ずれ方をすると、利用者は「同じ操作なのに結果が違う」ところで必ず混乱する。
- */
-
 describe("normalize", () => {
   it("前後の空白・連続スラッシュ・前後スラッシュを畳む", () => {
     expect(normalize(" /a// b /c/ ")).toBe("a/b/c");
@@ -62,7 +54,7 @@ describe("renamedTo / movedTo", () => {
 
   it("移動は名前を変えない", () => {
     expect(movedTo("work/営業部", "2026")).toBe("2026/営業部");
-    expect(movedTo("work/営業部", "")).toBe("営業部"); // 最上位へ
+    expect(movedTo("work/営業部", "")).toBe("営業部");
   });
 });
 

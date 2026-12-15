@@ -49,7 +49,6 @@ function isChart(s: ContourStep): s is ContourChartStep {
   return "board" in s;
 }
 
-/** パスの起点を人が読む形にする（データセット名、または上流のパス名）。 */
 function originLabel(p: ContourPathDef, paths: ContourPathDef[], dsById: Map<string, Ds>): string {
   const from = p.from;
   if (from.kind === "dataset") return dsById.get(from.dataset)?.name ?? from.dataset;
@@ -57,7 +56,6 @@ function originLabel(p: ContourPathDef, paths: ContourPathDef[], dsById: Map<str
   return `パス「${up?.label ?? from.path}」の結果`;
 }
 
-/** ボードの間に置く流れの印（Foundry はデータが上から下へ流れることを矢印で示す）。 */
 function FlowArrow() {
   return (
     <div className="flex justify-center">
@@ -66,16 +64,12 @@ function FlowArrow() {
   );
 }
 
-/* ---------- メインコンポーネント ---------- */
-
 export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[] }) {
   const router = useRouter();
-  /** 開いている分析の id。あるときの保存は上書き（無いと保存のたびに増える）。 */
   const [defId, setDefId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [paths, setPaths] = useState<ContourPathDef[]>([]);
   const [activeId, setActiveId] = useState("");
-  /** ボードごとの入力列。エンジンが返した値だけを使い、画面では作らない。 */
   const [cols, setCols] = useState<string[][]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
@@ -83,7 +77,6 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
   const dsById = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
   const active = paths.find((p) => p.id === activeId) ?? null;
 
-  // 列はエンジンから引く。問い合わせは投げないので、直すたびに呼んでよい。
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -126,7 +119,6 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
   }
 
   function removePath(id: string) {
-    // 起点にしているパスがあると、消した瞬間に向こうが開けなくなる。先に断る。
     const children = paths.filter((p) => p.from.kind === "path" && p.from.path === id);
     if (children.length > 0) {
       setMsg(`このパスは「${children.map((c) => c.label).join("、")}」の起点なので消せません。`);
@@ -181,11 +173,6 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
     }
   }
 
-  /**
-   * このパスをパイプラインに移す。
-   * 探索は分析ボード、固まった手順はパイプライン ―― 分析のままだと
-   * 出力データセットが無いので、上流が変わっても誰も作り直さない。
-   */
   async function toPipeline() {
     if (!active) return;
     setSaving(true);
@@ -225,7 +212,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {/* 保存前の下書きも書き出せる（画面に出ている表と同じ中身を出す） */}
+          {}
           {active && <ExportButtons target={{ analysis: { paths }, pathId: active.id }} />}
           <IssueButton target="分析ボード" />
         </div>
@@ -273,7 +260,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
         </CardContent>
       </Card>
 
-      {/* パスの一覧。分岐はここで行う（1 本のパスは直線のまま） */}
+      {}
       <div className="flex flex-wrap items-center gap-2 border-b pb-2">
         {paths.map((p) => (
           <span
@@ -298,7 +285,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
             </button>
           </span>
         ))}
-        {/* パスの追加（Foundry はタブの右端の ＋ から新しいパスを作る） */}
+        {}
         <div className={paths.length === 0 ? "w-72" : "w-48"}>
           <StyledSelect
             value=""
@@ -324,7 +311,7 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
         <p className="text-sm text-muted-foreground">起点データセットを選ぶと、ボードを積めます。</p>
       ) : (
         <>
-          {/* 起点のカード（Foundry はパスの先頭に出所と件数を出す） */}
+          {}
           <Card className="overflow-hidden py-0 gap-0">
             <CardContent className="py-3">
               <div className="flex items-center gap-1.5 text-sm">
@@ -398,8 +385,6 @@ export function ContourView({ datasets, saved }: { datasets: Ds[]; saved: Saved[
   );
 }
 
-/* ---------- ステップカード ---------- */
-
 function stepMeta(step: ContourStep): { icon: typeof Filter; label: string } {
   if (isChart(step)) return { icon: BarChart3, label: VIZ_LABEL_MAP[step.viz] ?? "グラフ化" };
   return STEP_META[step.op];
@@ -459,7 +444,7 @@ function BoardCard({
 
   return (
     <Card className="overflow-hidden py-0 gap-0">
-      {/* 見出しの帯（Foundry のボードは種類を帯に出し、操作は右端に寄せる） */}
+      {}
       <div className="flex items-center gap-1.5 border-b bg-muted/40 px-3 py-1.5">
         <meta.icon className="size-3.5 text-muted-foreground" />
         <span className="text-[11px] font-medium tracking-wider text-muted-foreground">
@@ -505,8 +490,6 @@ function BoardCard({
     </Card>
   );
 }
-
-/* ---------- グラフ化エディタ ---------- */
 
 const FN_OPTS: [string, string][] = [["count", "件数"], ["sum", "合計"], ["avg", "平均"], ["min", "最小"], ["max", "最大"]];
 
@@ -566,8 +549,6 @@ function ChartEditor({ step, columns, onChange }: { step: ContourChartStep; colu
     </div>
   );
 }
-
-/* ---------- 表示部品 ---------- */
 
 type ChartData =
   | { kind: "kv"; data: { key: string; value: number }[] }

@@ -2,15 +2,6 @@ import { describe, it, expect } from "vitest";
 import { compileFormula, formulaColumns, FormulaError } from "./formula";
 import type { FormulaDef } from "@/lib/ontology/schema";
 
-/**
- * 計算列の式。
- *
- * ここは「生の SQL を定義に置かない」ための関門。緩めると、
- *  - 保存された定義から任意の SQL が実行される穴が戻る
- *  - 列がすべて VARCHAR 保持なので、数値の読み替えを忘れた足し算が文字列連結になる
- * のどちらかが必ず起きる。
- */
-
 const COLS = ["debit", "credit", "rate", "entry_date", "due_date", "account_code", "dc"];
 const col = (column: string): FormulaDef => ({ kind: "column", column });
 const val = (value: string): FormulaDef => ({ kind: "value", value });
@@ -140,7 +131,6 @@ describe("関数", () => {
 
   it("大きいほう・小さいほうは、全部数値なら数値で比べる", () => {
     const f: FormulaDef = { kind: "fn", fn: "max", args: [col("debit"), val("2026")] };
-    // 列は VARCHAR 保持なので型は string 扱い → 文字列比較に倒れる
     expect(compileFormula(f, COLS).sql).toContain("greatest(");
   });
 });

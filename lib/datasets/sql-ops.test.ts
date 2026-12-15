@@ -75,7 +75,6 @@ describe("0埋め（padStart / padEnd）", () => {
   });
 
   it("桁数より長い値は埋めずにそのまま通す（切り落とさない）", () => {
-    // lpad は長い値を切るが、切られたことは結果から分からない
     expect(pad("padStart", "3").sql).toContain("case when length(");
     expect(pad("padStart", "3").sql).toContain(") >= 3 then ");
   });

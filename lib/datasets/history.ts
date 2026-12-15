@@ -2,19 +2,6 @@ import { getConnection } from "@/lib/ontology/store";
 import { currentUser } from "@/lib/users/context";
 import { generateId } from "@/lib/utils";
 
-/**
- * 取込元データの変更履歴（server専用）。
- *
- * 会計の帳簿は「あとから誰が何をどう直したか」を追えなければ信用されない。
- * ただし仕訳専用にはしない ―― 記録するのは「取込元データセットの行が
- * 追加・修正・削除された事実」という業務非依存の粒度。
- *
- * 行そのものは物理削除する（論理削除にすると既存パイプライン23本すべてが
- * 「生きている行だけ見る」ように書き換わる）。消えた中身はここに残す。
- *
- * ブランチ別のデータDBに入るので、ブランチを切ると履歴も分かれる。
- */
-
 export type RowOp = "insert" | "update" | "delete";
 
 export type RowChange = {
@@ -27,11 +14,9 @@ export type RowChange = {
   after: Record<string, unknown> | null;
   at: string;
   actor: string;
-  /** 同じ操作でまとめて変わった行をつなぐ（伝票1枚＝複数行など）。 */
   batch: string;
 };
 
-/** 記録したい 1 行ぶんの変更。 */
 export type ChangeInput = {
   key: string;
   op: RowOp;
@@ -61,12 +46,6 @@ const parse = (s: string): Record<string, unknown> | null => {
   }
 };
 
-/**
- * 変更をまとめて記録する。1 回の呼び出し＝1 操作（同じ batch）。
- *
- * 履歴が残らないことは会計上の欠陥なので、失敗は握りつぶさず呼び出し側へ返す
- * （記録できないなら、その変更自体を通してはいけない）。
- */
 export async function recordChanges(
   datasetId: string,
   datasetName: string,
@@ -98,7 +77,6 @@ export async function recordChanges(
   return batch;
 }
 
-/** 履歴の取得。データセット・主キー・自由語で絞れる（新しい順）。 */
 export async function listChanges(opts: {
   datasetId?: string;
   key?: string;

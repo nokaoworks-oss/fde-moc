@@ -10,10 +10,6 @@ type CIIssue = { message: string; cause?: string; fix?: string };
 type CheckResult = { name: string; ok: boolean; detail: string; issues?: CIIssue[]; ms?: number };
 type Report = { results: CheckResult[]; ok: boolean };
 
-/**
- * 検証（CI）パネル。データや機能（defs）を足したら実行し、
- * デプロイ可否（参照整合性）・取込マッピング・検索性能をまとめて確認する。
- */
 export function CiView() {
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(true);
@@ -102,7 +98,7 @@ export function CiView() {
         {!report && <div className="text-sm text-muted-foreground">検証中…</div>}
       </div>
 
-      {/* 上の検証は「仕組みが壊れていないか」。こちらは「入っている値が妥当か」。 */}
+      {}
       <ChecksPanel />
     </div>
   );

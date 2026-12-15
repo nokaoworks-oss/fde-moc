@@ -6,7 +6,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 提案一覧 */
 async function getRoute() {
   return NextResponse.json({ proposals: await listProposals() });
 }
@@ -18,7 +17,6 @@ const postBody = z.object({
   createdBy: z.string().optional(),
 });
 
-/** 提案作成（branch→main のマージ提案） */
 async function postRoute(req: Request) {
   const parsed = postBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
@@ -31,8 +29,6 @@ async function postRoute(req: Request) {
   });
   return NextResponse.json({ ok: true, proposal });
 }
-
-// マージは POST /api/branches/proposals/<id>（不可逆。open へは戻せない）。
 
 export const GET = withRoute(getRoute);
 

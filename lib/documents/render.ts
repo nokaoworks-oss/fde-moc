@@ -4,12 +4,6 @@ import { getObject } from "@/lib/ontology/store";
 import { resolveVia } from "@/lib/ontology/traverse";
 import { cellText } from "@/lib/format";
 
-/**
- * 汎用帳票レンダラ（server専用）。DocumentDef の差し込み欄を実データへ解決する。
- * 値は via リンクを辿って読み、到達オブジェクトの属性定義で整形する。
- * 文言・型名・金額はコードに持たず、すべて defs/documents から受け取る。
- */
-
 export type RenderedField = { label: string; value: string };
 export type RenderedDocument = {
   id: string;
@@ -18,7 +12,6 @@ export type RenderedDocument = {
   note?: string;
 };
 
-/** 対象オブジェクトの状態で発行可能な帳票（when ガードを満たすもの）。 */
 export function availableDocuments(
   documents: DocumentDef[],
   type: string,
@@ -31,7 +24,6 @@ export function availableDocuments(
   );
 }
 
-/** 帳票テンプレートを 1 件、対象オブジェクトに対して描画する（発行不可なら null）。 */
 export async function renderDocument(
   reg: OntologyRegistry,
   doc: DocumentDef,
@@ -62,7 +54,6 @@ export async function renderDocument(
   return { id: doc.id, label: doc.label, fields, note: doc.note };
 }
 
-/** 対象オブジェクトに対して発行可能な帳票をすべて描画して返す。 */
 export async function renderAvailableDocuments(
   reg: OntologyRegistry,
   type: string,

@@ -83,7 +83,6 @@ describe("項目の自動配置", () => {
 describe("作成・更新の来歴", () => {
   const ch = (key: string, op: RowChange["op"], at: string, actor: string): RowChange =>
     ({ key, op, at, actor, before: null, after: null, batch: "b", id: at } as unknown as RowChange);
-  // listChanges は新しい順
   const newestFirst = (xs: RowChange[]) => [...xs].sort((a, b) => (a.at < b.at ? 1 : -1));
 
   it("履歴が無ければ空（作成者を作らない）", () => {

@@ -10,10 +10,9 @@ export const dynamic = "force-dynamic";
 const body = z.object({
   graph: pipelineGraph,
   name: z.string().min(1),
-  editId: z.string().optional(), // 指定時は既存パイプラインを更新（同じ出力を作り直す）
+  editId: z.string().optional(),
 });
 
-/** ノードグラフ・パイプラインを保存（出力ノードをデータセット化＋定義を defs に保存）。 */
 export const POST = withValidation(body, async ({ graph, name, editId }) => {
   const dataset = await saveGraph(graph, name.trim(), editId);
   return NextResponse.json({ ok: true, dataset });

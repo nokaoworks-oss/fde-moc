@@ -5,14 +5,7 @@ import { Archive, Loader2, RotateCcw, Trash2, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 
 type Snapshot = {
   id: string;
@@ -32,10 +25,6 @@ const fmtTime = (iso: string) => {
 const fmtBytes = (b: number) =>
   b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
 
-/**
- * バックアップ（世代）の作成・復元・削除。
- * 対象は全ブランチのデータDB。定義(defs)は Git が版管理しているのでここでは扱わない。
- */
 export function BackupView() {
   const [snaps, setSnaps] = useState<Snapshot[] | null>(null);
   const [dataRoot, setDataRoot] = useState("");
@@ -137,55 +126,47 @@ export function BackupView() {
           </CardContent>
         </Card>
       ) : (
-        <div className="rounded-lg border overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="text-xs">取得日時</TableHead>
-                <TableHead className="text-xs">メモ</TableHead>
-                <TableHead className="text-xs">DB数</TableHead>
-                <TableHead className="text-xs">サイズ</TableHead>
-                <TableHead className="text-xs w-40"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {snaps.map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell className="text-sm whitespace-nowrap">{fmtTime(s.createdAt)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{s.label}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground tabular-nums">{s.files}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground tabular-nums">
-                    {fmtBytes(s.bytes)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mr-1"
-                      disabled={busy !== ""}
-                      onClick={() => restore(s)}
-                    >
-                      {busy === s.id ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <RotateCcw className="size-4" />
-                      )}
-                      復元
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy !== ""}
-                      onClick={() => remove(s.id)}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <DataTable
+          columns={[
+            { key: "createdAt", header: "取得日時", attr: { name: "createdAt", label: "取得日時", type: "date" }, className: "whitespace-nowrap" },
+            { key: "label", header: "メモ", attr: { name: "label", label: "メモ", type: "string" }, className: "text-muted-foreground" },
+            { key: "files", header: "DB数", attr: { name: "files", label: "DB数", type: "number" }, className: "text-muted-foreground tabular-nums" },
+            { key: "bytes", header: "サイズ", attr: { name: "bytes", label: "サイズ", type: "number" }, className: "text-muted-foreground tabular-nums" },
+            { key: "__actions", header: "", headClassName: "w-40", className: "text-right" },
+          ]}
+          rows={snaps}
+          rowKey={(s) => s.id}
+          local
+          cell={(s, c) =>
+            c.key === "createdAt" ? (
+              fmtTime(s.createdAt)
+            ) : c.key === "bytes" ? (
+              fmtBytes(s.bytes)
+            ) : c.key === "__actions" ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mr-1"
+                  disabled={busy !== ""}
+                  onClick={() => restore(s)}
+                >
+                  {busy === s.id ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <RotateCcw className="size-4" />
+                  )}
+                  復元
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => remove(s.id)}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </>
+            ) : (
+              String(s[c.key as "label" | "files"])
+            )
+          }
+        />
       )}
     </div>
   );

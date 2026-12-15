@@ -10,7 +10,6 @@ import { SelectOne } from "@/components/ui/pickers";
 import { IssueButton } from "@/components/issue-button";
 import type { Member, Role } from "@/lib/accounts/roles";
 
-/** 最終ログイン。空＝一度も入っていない（写しがまだ発行元の値になっていない）。 */
 function seen(iso: string): string {
   if (!iso) return "未ログイン";
   const d = new Date(iso);
@@ -19,13 +18,6 @@ function seen(iso: string): string {
     : d.toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 }
 
-/**
- * アカウント管理。
- *
- * **ここでログインは作れない。** 認証（登録・パスワード・招待）は発行元が持つ。
- * この画面が決めるのは、すでにログインできる人の **この作業空間での役割** だけ。
- * その境目を画面に書いておかないと、「招待したのに入れない」の原因が分からなくなる。
- */
 export function AccountsView({
   authConfigured,
   role,
@@ -37,18 +29,14 @@ export function AccountsView({
   role: Role;
   me: { userId: string; email: string; plan: string } | null;
   initial: Member[];
-  /** 本サービスの運営者が指名した管理者のメール。 */
   serviceAdmins: string[];
 }) {
-  // 指名された人はこの画面から変えられない（環境変数が勝つ）。
-  // **押せるのに効かない**より、押せないほうがよい
   const named = serviceAdmins.map((e) => e.trim().toLowerCase());
   const isNamed = (email: string) => email !== "" && named.includes(email.trim().toLowerCase());
   const [members, setMembers] = useState(initial);
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  // いま開いている 1 人。既定は「何も開いていない」
   const [openUser, setOpenUser] = useState("");
   const [newRole, setNewRole] = useState<Role>("member");
   const [busy, setBusy] = useState(false);
@@ -142,10 +130,7 @@ export function AccountsView({
               <p className="text-sm text-muted-foreground">まだ誰も登録されていません。</p>
             ) : (
               <ul className="space-y-1.5">
-                {/*
-                  **名簿を全部広げない。** 1 人あたり 3 行あるので、席が増えるほど
-                  この画面は名簿を読む画面になる。選んだ 1 人だけを開く。
-                */}
+                {}
                 <li>
                   <SelectOne
                     label="開く人"
@@ -191,7 +176,6 @@ export function AccountsView({
                       <StyledSelect
                         value={m.role}
                         onChange={(v) =>
-                          // 氏名も一緒に送る。送らないと、役割を変えただけで写しが消える
                           send("PUT", {
                             userId: m.userId,
                             email: m.email,

@@ -3,19 +3,9 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-/**
- * トランザクション。
- *
- * 行の書き込み・履歴の記録・件数の更新は複数の文に分かれている。途中で落ちたときに
- * 「行は入ったが履歴が無い」状態が残ると、帳簿は壊れたことすら分からなくなる。
- * ここは **本物の DuckDB に対して** 確かめる ―― 巻き戻しは実装の細部に左右されるので、
- * 模擬では確認したことにならない。
- */
-
 const dir = path.join(os.tmpdir(), `fdemoc-tx-${Date.now()}`);
 process.env.FDEMOC_DATA_DIR = dir;
 
-// 環境変数を立ててから読み込む（パス解決はモジュール読込時ではなく呼出時だが、順序を明示する）
 const store = await import("./store");
 
 async function count(): Promise<number> {
@@ -53,7 +43,7 @@ describe("withTransaction", () => {
         throw new Error("途中で失敗");
       }),
     ).rejects.toThrow("途中で失敗");
-    expect(await count()).toBe(1); // 'a' だけ
+    expect(await count()).toBe(1);
   });
 
   it("中では getConnection がトランザクション用の接続を返す", async () => {
@@ -75,7 +65,7 @@ describe("withTransaction", () => {
         throw new Error("外側で失敗");
       }),
     ).rejects.toThrow("外側で失敗");
-    expect(await count()).toBe(1); // 内側の分も巻き戻る
+    expect(await count()).toBe(1);
   });
 
   it("失敗しても次のトランザクションは続けられる（直列化が詰まらない）", async () => {

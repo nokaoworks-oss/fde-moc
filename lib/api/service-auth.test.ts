@@ -1,13 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { hasServiceToken } from "./service-auth";
 
-/**
- * サービス間の関門。
- *
- * ここは **住民でも職員でもない相手**が通る唯一の入口で、cookie もセッションも無い。
- * 緩めば、合言葉を知らない相手が台帳に行を足せる。
- */
-
 const req = (auth?: string) =>
   new Request("http://localhost/api/service/rows", {
     method: "POST",

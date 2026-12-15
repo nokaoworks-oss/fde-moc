@@ -2,19 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ReactFlow,
-  Background,
-  Controls,
-  Handle,
-  Position,
-  MarkerType,
   useNodesState,
   type Connection,
   type Node,
   type Edge,
-  type NodeProps,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import {
   Database,
   GitMerge,
@@ -31,20 +23,32 @@ import {
   ChevronRight,
   ChevronDown,
   Target,
-  Wand2,
-  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StyledSelect } from "@/components/ui/styled-select";
 import {
-  KIND_COLORS,
   TOOL_BTN,
   TOOL_BTN_LABEL,
+  GraphToolbar,
+  GraphKeyPanel,
+  GraphContextMenu,
+  useGraphContextMenu,
   layoutNodes,
   depthsOf,
+  type GraphNodeKind,
+  type MenuEntry,
 } from "@/components/graph-parts";
+import {
+  GraphFlow,
+  flowEdge,
+  flowNodeTypes,
+  useGraphCollapse,
+  CollapseContext,
+  GRAPH_FRAME,
+  type FlowData,
+} from "@/components/graph-flow";
 import {
   StepPicker,
   StepEditor,
@@ -58,22 +62,9 @@ import {
   type UnaryOp,
 } from "@/components/step-parts";
 import { generateId } from "@/lib/utils";
+import { upstreamGraph } from "@/lib/graph/collapse";
+import { tableSizeText } from "@/lib/format";
 import type { GraphNodeOp, PipelineGraph } from "@/lib/ontology/schema";
-
-/**
- * パイプラインエディタ（ノードグラフ）。
- *
- * 画面に置くのは 4 種類のノードだけ: 起点・加工・結合・ユニオン。
- * 加工の種類（絞込/集計/計算列…）はノードの中身で、編集は共通部品
- * （components/step-parts.tsx）が描く ―― 分析ボードと同じものを使う。
- *
- * 入力は**接続が決める**。ノードは自分の入力を持たない。だから同じ中間結果を
- * 2 本に分岐させたり、3 本を 1 つにまとめたりが、ノードを増やさずに書ける。
- * 出力は「どのノードの結果をデータセットにするか」を 1 つ選んで宣言する。
- *
- * ノードの位置は定義（defs/pipelines/<id>.json）に持つ。画面のローカル保存に
- * 置くと、別の端末で開いたときに全部が原点に重なって読めなくなる。
- */
 
 type GNode = { id: string; op: GraphNodeOp; x: number; y: number };
 type GEdge = { from: string; to: string; handle?: "left" | "right" };
@@ -85,107 +76,11 @@ type SavedPipe = {
   folder: string;
 };
 
-/** ノードの見出し（画面にもリポジトリにも同じ呼び方を出す）。 */
 function nodeLabel(op: GraphNodeOp, dsById: Map<string, DsMeta>): string {
   if (op.op === "source") return dsById.get(op.dataset)?.name ?? op.dataset;
   if (op.op === "step") return STEP_META[op.step.op].label;
   return op.op === "join" ? "結合（JOIN）" : "ユニオン";
 }
-
-/* ---------- キャンバスのノード ---------- */
-
-type NodeData = { label: string; sub: string; isOutput: boolean };
-
-/**
- * キャンバスのノード（Foundry Pipeline Builder の札に合わせた見た目）。
- *
- * 白い札の上段に「アイコン＋名前」、仕切りを挟んだ下段に「行数・列数」や
- * 加工の種類を出す。種類は左端の色帯で示す ―― 札全体を塗ると、
- * 選択中かどうかが分かりにくくなる。
- */
-function shell(data: NodeData, selected: boolean, kind: "dataset" | "pipeline"): React.CSSProperties {
-  const accent = KIND_COLORS[kind].border;
-  const on = selected || data.isOutput;
-  return {
-    background: "var(--card)",
-    color: "var(--foreground)",
-    border: `1px solid ${on ? "var(--primary)" : "var(--border)"}`,
-    borderLeft: `3px solid ${on ? "var(--primary)" : accent}`,
-    borderRadius: 3,
-    fontSize: 11,
-    width: 168,
-    overflow: "hidden",
-    boxShadow: on ? "0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent)" : "0 1px 2px rgba(0,0,0,.06)",
-  };
-}
-
-function NodeBody({ data, icon: Icon }: { data: NodeData; icon?: LucideIcon }) {
-  return (
-    <>
-      <div className="flex items-center gap-1.5 px-2 py-1">
-        {Icon && <Icon className="size-3 shrink-0 opacity-70" />}
-        <span className="font-medium truncate">{data.label}</span>
-        {data.isOutput && (
-          <span className="ml-auto shrink-0 rounded bg-primary px-1 text-[9px] text-primary-foreground">
-            出力
-          </span>
-        )}
-      </div>
-      <div className="border-t bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground truncate">
-        {data.sub}
-      </div>
-    </>
-  );
-}
-
-function SourceNode({ data, selected }: NodeProps) {
-  const d = data as NodeData;
-  return (
-    <div style={shell(d, !!selected, "dataset")}>
-      <NodeBody data={d} icon={Database} />
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-function StepNode({ data, selected }: NodeProps) {
-  const d = data as NodeData;
-  return (
-    <div style={shell(d, !!selected, "pipeline")}>
-      <Handle type="target" position={Position.Left} />
-      <NodeBody data={d} icon={Wand2} />
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-/** 結合は左右で入力の役割が違う。どちらに挿したかが結果を変えるので、差し口を分ける。 */
-function JoinNode({ data, selected }: NodeProps) {
-  const d = data as NodeData;
-  return (
-    <div style={shell(d, !!selected, "pipeline")}>
-      <Handle type="target" id="left" position={Position.Left} style={{ top: 12 }} />
-      <Handle type="target" id="right" position={Position.Left} style={{ top: 26 }} />
-      <NodeBody data={d} icon={GitMerge} />
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-function UnionNode({ data, selected }: NodeProps) {
-  const d = data as NodeData;
-  return (
-    <div style={shell(d, !!selected, "pipeline")}>
-      <Handle type="target" position={Position.Left} />
-      <NodeBody data={d} icon={Rows3} />
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-const nodeTypes = { source: SourceNode, step: StepNode, join: JoinNode, union: UnionNode };
-
-/* ---------- エディタ本体 ---------- */
 
 export function PipelineEditor({ openId }: { openId?: string } = {}) {
   const [gnodes, setGnodes] = useState<GNode[]>([]);
@@ -204,11 +99,9 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
   const [saved, setSaved] = useState<{ name: string; updated: boolean } | null>(null);
   const [error, setError] = useState("");
 
-  // 選択ノードの入力（＝ステップが扱える列）と、そのノード自身の出力
   const [inputCols, setInputCols] = useState<Column[]>([]);
   const [preview, setPreview] = useState<{ columns: Column[]; rows: Record<string, unknown>[] } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  // 設定の開け閉め。既定は閉じる（出すのは表）。足したばかりのノードだけ開く
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const dsById = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
@@ -222,6 +115,11 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     }),
     [gnodes, gedges, outputNode],
   );
+
+  const ids = useMemo(() => gnodes.map((n) => n.id), [gnodes]);
+  const links = useMemo(() => gedges.map((e) => ({ from: e.from, to: e.to })), [gedges]);
+  const { hidden, toggle, marks } = useGraphCollapse(ids, links);
+  const { ctx, setCtx, menuRef, onNodeContextMenu, onPaneClick: closeMenu } = useGraphContextMenu<GraphNodeKind>();
 
   const loadAll = useCallback(async () => {
     const [d, reg] = await Promise.all([
@@ -245,13 +143,10 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
   }, []);
 
   useEffect(() => {
-    // 非同期 fetch 後に setState するため実際には同期ではない（誤検知のため抑制）
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadAll().catch(() => {});
   }, [loadAll]);
 
-  // 画面側で選ばれたパイプラインを開く。一覧が届いてから一度だけ。
-  // 名指しされたものが無ければ **開かない**（別のものを代わりに開かない）。
   const openedRef = useRef(false);
   useEffect(() => {
     if (!openId || openedRef.current || pipes.length === 0) return;
@@ -259,18 +154,15 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     if (!p) return;
     openedRef.current = true;
     loadPipeline(p);
-    // loadPipeline は毎回作り直される。依存に入れると開き直しが走るので入れない
-    // （openedRef で一度だけに抑えているのは、まさにそのため）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId, pipes]);
 
-  /** ノードの結果を合成して列と行を取る。ここが「保存前に確かめる」唯一の口。 */
   const previewNode = useCallback(
     async (nodeId: string, g: PipelineGraph) => {
       const res = await fetch("/api/pipelines/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ graph: g, nodeId }),
+        body: JSON.stringify({ graph: { ...g, ...upstreamGraph(g.nodes, g.edges, nodeId), outputNode: nodeId }, nodeId }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "プレビューに失敗しました");
@@ -279,9 +171,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     [],
   );
 
-  // 選択が変わったら、そのノードの入力の列を engine から取り直す。
-  // 画面で推測しないのは、計算列や集計で列が増減するため ―― 推測した列名で
-  // 編集させると、保存のときに初めて「その列は無い」と分かる。
   useEffect(() => {
     if (!selected || selected.op.op === "source") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -298,24 +187,14 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       .then((r) => { if (alive) setInputCols(r.columns); })
       .catch(() => { if (alive) setInputCols([]); });
     return () => { alive = false; };
-    // graph を依存に入れると編集のたびに取り直してしまう。接続と選択だけで引き直す。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, gedges, previewNode]);
 
-  /**
-   * 選んだノードの表を取りにいく。
-   *
-   * 以前は「表示」を押すまで何も出なかったので、選んでも結果が分からなかった。
-   * 上流の列はどのみち選ぶたびに取りにいっているので、ここで 1 本増える。
-   * 設定を編集したときは取り直さない（打つたびに投げることになる）――
-   * そのときは「表示」を押してもらう。
-   */
   const graphRef = useRef(graph);
   graphRef.current = graph;
   useEffect(() => {
     if (!selectedId) return;
     let alive = true;
-    // 取りにいく合図。実際の更新は fetch のあとなので同期ではない（誤検知のため抑制）
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreviewing(true);
     previewNode(selectedId, graphRef.current)
@@ -323,31 +202,37 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       .catch(() => { if (alive) setPreview(null); })
       .finally(() => { if (alive) setPreviewing(false); });
     return () => { alive = false; };
-    // gedges は使っていないが、わざと依存に入れている ―― つなぎ替えたら結果が
-    // 変わるので取り直す。中身の編集（graphRef 経由）では取り直さない
   }, [selectedId, gedges, previewNode]);
 
   const columns = useMemo(() => inputCols.map((c) => c.name), [inputCols]);
 
-  /* ---- ノードの追加・接続・削除 ---- */
+  const anchorId = selected?.id ?? (gnodes.some((n) => n.id === outputNode) ? outputNode : "");
 
   function place(): { x: number; y: number } {
-    if (selected) return { x: selected.x + 220, y: selected.y };
+    const a = gnodes.find((n) => n.id === anchorId);
+    if (a) return { x: a.x + 220, y: a.y };
     return { x: 40 + gnodes.length * 40, y: 40 + gnodes.length * 30 };
   }
 
-  function addNode(op: GraphNodeOp, connectFrom?: string): string {
+  function addProcessing(op: GraphNodeOp) {
+    if (!anchorId) {
+      setError("加工する相手がありません。先に「起点」でデータセットを置いてください。");
+      return;
+    }
+    addNode(op, anchorId, op.op === "join" ? "left" : undefined);
+  }
+
+  function addNode(op: GraphNodeOp, connectFrom?: string, handle?: "left" | "right"): string {
     const id = generateId("n", 6);
     const pos = place();
     setGnodes((prev) => [...prev, { id, op, x: pos.x, y: pos.y }]);
-    if (connectFrom) setGedges((prev) => [...prev, { from: connectFrom, to: id }]);
-    // 足したノードが末端になるので、出力の宣言もそこへ寄せる（あとから付け替えられる）
+    if (connectFrom) setGedges((prev) => [...prev, { from: connectFrom, to: id, handle }]);
     setOutputNode(id);
     setSelectedId(id);
     setPreview(null);
     setSaved(null);
     setError("");
-    setSettingsOpen(true); // 足したばかりなので、まず設定を決めてもらう
+    setSettingsOpen(true);
     return id;
   }
 
@@ -368,9 +253,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       const handle =
         c.targetHandle === "left" || c.targetHandle === "right" ? c.targetHandle : undefined;
       setGedges((prev) => {
-        // ユニオンだけは同じ差し口に何本でも挿せる（縦に積む相手の数が可変）。
-        // それ以外は差し口 1 つに入力 1 つ ―― 2 本挿さるとどちらが入力か決まらないので、
-        // 挿し替えとして扱う。黙って 2 本にすると、結果が接続順で変わる。
         const keep =
           target.op.op === "union"
             ? prev.filter((e) => !(e.from === from && e.to === to))
@@ -384,7 +266,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
 
   function updateStep(next: Step) {
     if (!selected || selected.op.op !== "step") return;
-    // 結合・ユニオンはノードなので、ステップとしては来ない
     if (next.op === "join" || next.op === "union") return;
     setGnodes((prev) =>
       prev.map((n) => (n.id === selected.id ? { ...n, op: { op: "step", step: next } } : n)),
@@ -392,15 +273,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     setPreview(null);
   }
 
-  /**
-   * ドラッグが **終わってから** 定義へ書き戻す。
-   *
-   * 以前は移動のたび（＝1 フレームごと）に書き戻していた。すると定義から
-   * ノードの配列を作り直すことになり、ReactFlow から見ると全ノードが
-   * 毎フレーム別物になる ―― 寸法を測り直すので画面がちかちかした。
-   * 動かしている間の位置は ReactFlow に持たせ、こちらは結果だけ受け取る
-   * （オントロジーの関係図・データ来歴と同じ構え）。
-   */
   const onNodeDragStop = useCallback((_e: unknown, _node: Node, moved: Node[]) => {
     const at = new Map(moved.map((n) => [n.id, n.position]));
     setGnodes((prev) =>
@@ -412,19 +284,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     setSaved(null);
   }, []);
 
-  /* ---- 保存・読み込み ---- */
-
-  /**
-   * 読み込んだノードに座標を与える。
-   *
-   * **全ノードが同じ座標なら並べ直す。** 画面を通さずに作った定義
-   * （API・エージェント）は座標を持たず、既定の 0,0 のまま保存される。
-   * そのまま描くと全部が左上に重なり、矢印だけが渦を巻いて「壊れている」
-   * ように見える（実際そう見えた）。
-   *
-   * 人が動かした配置は **1 つでも違えば**そのまま残す ―― 開くたびに
-   * 並べ直すと、整えた配置が黙って捨てられる。
-   */
   function placed(
     nodes: { id: string; op: GraphNodeOp; x: number; y: number }[],
     edges: { from: string; to: string }[],
@@ -504,41 +363,42 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     }
   }
 
-  /* ---- キャンバスの描画 ---- */
-
-  /**
-   * ノードの **内容**（種類・見出し・出力の印）。位置は入れない。
-   * 位置を入れると、ドラッグ中に中身まで作り直すことになる。
-   */
   const nodeContent = useMemo(
     () =>
-      gnodes.map((n) => ({
-        id: n.id,
-        type: n.op.op,
-        data: {
-          label: nodeLabel(n.op, dsById),
-          sub:
-            n.op.op === "source"
-              ? `${dsById.get(n.op.dataset)?.rowCount ?? 0} 行 · ${dsById.get(n.op.dataset)?.columns.length ?? 0} 列`
-              : n.op.op === "step"
-                ? STEP_META[n.op.step.op].category
-                : n.op.op === "join"
-                  ? n.op.kind === "inner" ? "内部結合" : "左外部結合"
-                  : "縦に積む",
-          isOutput: n.id === graph.outputNode,
-        } satisfies NodeData,
-      })),
-    [gnodes, dsById, graph.outputNode],
+      gnodes
+        .filter((n) => !hidden.has(n.id))
+        .map((n) => ({
+          id: n.id,
+          type: "flow" as const,
+          data: {
+            kind: n.op.op === "source" ? "dataset" : "pipeline",
+            label: nodeLabel(n.op, dsById),
+            meta:
+              n.op.op === "source"
+                ? tableSizeText(dsById.get(n.op.dataset)?.rowCount ?? 0, dsById.get(n.op.dataset)?.columns.length ?? 0)
+                : n.op.op === "step"
+                  ? STEP_META[n.op.step.op].category
+                  : n.op.op === "join"
+                    ? n.op.kind === "inner" ? "内部結合" : "左外部結合"
+                    : "縦に積む",
+            tag: n.id === graph.outputNode ? "出力" : undefined,
+            targets:
+              n.op.op === "join"
+                ? [{ id: "left", top: 12 }, { id: "right", top: 26 }]
+                : n.op.op === "source"
+                  ? []
+                  : undefined,
+            connectable: true,
+            ...marks(n.id),
+          } satisfies FlowData,
+        })),
+    [gnodes, dsById, graph.outputNode, hidden, marks],
   );
 
-  // 内容が変わったときだけ同期する目印。ドラッグの終わりに位置を書き戻すと
-  // `gnodes` は別物になるが、**この文字列は変わらない** ので描き直しは起きない。
   const contentKey = JSON.stringify(nodeContent);
 
-  // ReactFlow にノードを持たせる（寸法・選択・ドラッグ中の位置は向こうの持ち物）。
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<Node>([]);
 
-  // 同期のときだけ最新の値が要る。依存に入れると位置の書き戻しで再同期が走る
   const latest = useRef({ nodeContent, gnodes });
   latest.current = { nodeContent, gnodes };
 
@@ -546,106 +406,121 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
     const { nodeContent: content, gnodes: g } = latest.current;
     const at = new Map(g.map((n) => [n.id, { x: n.x, y: n.y }]));
     setRfNodes(content.map((n) => ({ ...n, position: at.get(n.id) ?? { x: 0, y: 0 } })));
-    // contentKey が内容そのものなので、これだけで足りる（位置は依存に入れない）
   }, [contentKey, setRfNodes]);
 
   const rfEdges: Edge[] = useMemo(
     () =>
-      gedges.map((e, i) => ({
-        id: `e${i}:${e.from}-${e.to}-${e.handle ?? ""}`,
-        source: e.from,
-        target: e.to,
-        targetHandle: e.handle,
-        label: e.handle === "left" ? "左" : e.handle === "right" ? "右" : undefined,
-        labelStyle: { fontSize: 10 },
-        markerEnd: { type: MarkerType.ArrowClosed },
-      })),
-    [gedges],
+      gedges
+        .filter((e) => !hidden.has(e.from) && !hidden.has(e.to))
+        .map((e, i) =>
+        flowEdge({
+          id: `e${i}:${e.from}-${e.to}-${e.handle ?? ""}`,
+          from: e.from,
+          to: e.to,
+          targetHandle: e.handle,
+          label: e.handle === "left" ? "左" : e.handle === "right" ? "右" : undefined,
+        }),
+      ),
+    [gedges, hidden],
   );
 
   const joinSel = selected?.op.op === "join" ? selected.op : null;
 
+  const menuEntries: MenuEntry[] = ctx
+    ? [
+        { icon: Target, label: "出力にする", onClick: () => { setOutputNode(ctx.nodeId); setCtx(null); } },
+        { icon: Trash2, label: "ノードを削除", onClick: () => { removeNode(ctx.nodeId); setCtx(null); }, separator: true },
+      ]
+    : [];
+
   return (
     <div className="flex flex-col h-[calc(100vh-4.5rem)] gap-3">
-      {/* 道具箱: 起点 → 加工 → 出力 の順（左から右へ読む画面） */}
-      <div className="flex flex-wrap items-center gap-1 rounded-md border bg-muted/40 px-2 py-1">
-        <div className="relative">
-          <button className={TOOL_BTN} onClick={() => { setAddOpen((v) => !v); setRepoOpen(false); }}>
-            <Database className="size-4" />
-            <span className={TOOL_BTN_LABEL}>起点</span>
-          </button>
-          {addOpen && (
-            <div className="absolute z-30 mt-1 w-60 rounded-md border bg-popover shadow-lg p-1">
-              <div className="px-2 py-1 text-[10px] text-muted-foreground">データセット</div>
-              <div className="max-h-56 overflow-auto">
-                {datasets.map((d) => (
-                  <button
-                    key={d.id}
-                    onClick={() => { addNode({ op: "source", dataset: d.id }); setAddOpen(false); }}
-                    className="block w-full text-left px-2 py-1 text-sm hover:bg-accent rounded"
-                  >
-                    {d.name}
+      {}
+      <GraphToolbar
+        groups={[
+          [
+            {
+              key: "source",
+              custom: (
+                <div className="relative">
+                  <button className={TOOL_BTN} onClick={() => { setAddOpen((v) => !v); setRepoOpen(false); }}>
+                    <Database className="size-4" />
+                    <span className={TOOL_BTN_LABEL}>起点</span>
                   </button>
-                ))}
-                {datasets.length === 0 && (
-                  <div className="px-2 py-1 text-xs text-muted-foreground">データセットがありません</div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <StepPicker
-          tool
-          label="加工"
-          ops={UNARY_OPS}
-          onAdd={(op: UnaryOp) => addNode({ op: "step", step: blankStep(op) }, selectedId || undefined)}
-        />
-        <button
-          className={TOOL_BTN}
-          onClick={() => addNode({ op: "join", kind: "left", on: [{ left: "", right: "" }] }, selectedId || undefined)}
-        >
-          <GitMerge className="size-4" />
-          <span className={TOOL_BTN_LABEL}>結合</span>
-        </button>
-        <button className={TOOL_BTN} onClick={() => addNode({ op: "union" }, selectedId || undefined)}>
-          <Rows3 className="size-4" />
-          <span className={TOOL_BTN_LABEL}>ユニオン</span>
-        </button>
-
-        <span className="w-px self-stretch bg-border mx-1.5 my-1" />
-
-        <div className="relative">
-          <button className={TOOL_BTN} onClick={() => { setRepoOpen((v) => !v); setAddOpen(false); }}>
-            <FolderTree className="size-4" />
-            <span className={TOOL_BTN_LABEL}>リポジトリ</span>
-          </button>
-          {repoOpen && <RepoBrowser pipes={pipes} onOpen={loadPipeline} onClose={() => setRepoOpen(false)} />}
-        </div>
-
-        {gnodes.length > 0 && (
-          <button className={TOOL_BTN} onClick={reset}>
-            <Plus className="size-4" />
-            <span className={TOOL_BTN_LABEL}>新規</span>
-          </button>
-        )}
-        {editingId && (
-          <Badge variant="secondary" className="text-[10px]">編集中: 既存パイプラインを更新します</Badge>
-        )}
-
-        <div className="ml-auto flex items-center gap-2">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="出力データセット名"
-            className="h-8 w-52"
-          />
-          <Button size="sm" onClick={save} disabled={saving || gnodes.length === 0}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            {editingId ? "更新して保存" : "データセットとして保存"}
-          </Button>
-        </div>
-      </div>
+                  {addOpen && (
+                    <div className="absolute z-30 mt-1 w-60 rounded-md border bg-popover shadow-lg p-1">
+                      <div className="px-2 py-1 text-[10px] text-muted-foreground">データセット</div>
+                      <div className="max-h-56 overflow-auto">
+                        {datasets.map((d) => (
+                          <button
+                            key={d.id}
+                            onClick={() => { addNode({ op: "source", dataset: d.id }); setAddOpen(false); }}
+                            className="block w-full text-left px-2 py-1 text-sm hover:bg-accent rounded"
+                          >
+                            {d.name}
+                          </button>
+                        ))}
+                        {datasets.length === 0 && (
+                          <div className="px-2 py-1 text-xs text-muted-foreground">データセットがありません</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: "step",
+              custom: (
+                <StepPicker
+                  tool
+                  label="加工"
+                  ops={UNARY_OPS}
+                  onAdd={(op: UnaryOp) => addProcessing({ op: "step", step: blankStep(op) })}
+                />
+              ),
+            },
+            {
+              icon: GitMerge,
+              label: "結合",
+              onClick: () => addProcessing({ op: "join", kind: "left", on: [{ left: "", right: "" }] }),
+            },
+            { icon: Rows3, label: "ユニオン", onClick: () => addProcessing({ op: "union" }) },
+          ],
+          [
+            {
+              key: "repo",
+              custom: (
+                <div className="relative">
+                  <button className={TOOL_BTN} onClick={() => { setRepoOpen((v) => !v); setAddOpen(false); }}>
+                    <FolderTree className="size-4" />
+                    <span className={TOOL_BTN_LABEL}>リポジトリ</span>
+                  </button>
+                  {repoOpen && <RepoBrowser pipes={pipes} onOpen={loadPipeline} onClose={() => setRepoOpen(false)} />}
+                </div>
+              ),
+            },
+            ...(gnodes.length > 0 ? [{ icon: Plus, label: "新規", onClick: reset }] : []),
+          ],
+        ]}
+        right={
+          <>
+            {editingId && (
+              <Badge variant="secondary" className="text-[10px]">編集中: 既存パイプラインを更新します</Badge>
+            )}
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="出力データセット名"
+              className="h-8 w-52"
+            />
+            <Button size="sm" onClick={save} disabled={saving || gnodes.length === 0}>
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {editingId ? "更新して保存" : "データセットとして保存"}
+            </Button>
+          </>
+        }
+      />
 
       {saved && (
         <div className="rounded-md border border-primary/40 bg-card px-4 py-2 text-sm flex items-center gap-2">
@@ -656,37 +531,39 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      {/*
-        **上がキャンバス、下が選んだノード。** 横に並べるとキャンバスが狭くなるし、
-        画面は左から右・上から下に読むので、選んだ結果は下に出す。
-      */}
+      {}
       <div className="flex-1 min-h-52 flex flex-col gap-3 overflow-hidden">
-        {/* 上: キャンバス */}
-        <div className="flex-1 min-h-40 rounded-lg border overflow-hidden">
-          <ReactFlow
+        {}
+        <div className={`${GRAPH_FRAME} flex-1 min-h-40`}>
+          <CollapseContext.Provider value={toggle}>
+          <GraphFlow
             nodes={rfNodes}
             edges={rfEdges}
-            nodeTypes={nodeTypes}
+            nodeTypes={flowNodeTypes}
+            onNodeContextMenu={onNodeContextMenu}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
             onConnect={onConnect}
             onNodeClick={(_, n) => { setSelectedId(n.id); setPreview(null); setError(""); }}
-            onPaneClick={() => setSelectedId("")}
-            // **全体を収めない。** 31 ノードのパイプラインを 1 画面に収めると
-            // 文字が読めない大きさになる（収めると 0.2 倍まで縮んだ）。
-            // パイプラインは左から右へ読むものなので、**起点のある左上から**
-            // 始めて、続きは人がスクロールする。全体を見たいときは
-            // 左下の操作パネルの「全体表示」を押す。
+            onPaneClick={() => { setSelectedId(""); closeMenu(); }}
             defaultViewport={{ x: 20, y: 20, zoom: 0.85 }}
             minZoom={0.2}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background color="var(--border)" gap={16} />
-            <Controls showInteractive={false} />
-          </ReactFlow>
+          />
+          </CollapseContext.Provider>
+
+          {ctx && <GraphContextMenu ctx={ctx} menuRef={menuRef} entries={menuEntries} />}
+
+          <GraphKeyPanel
+            kinds={["dataset", "pipeline"]}
+            labels={{ dataset: "起点のデータセット", pipeline: "加工・結合" }}
+            counts={{
+              dataset: gnodes.filter((n) => n.op.op === "source").length,
+              pipeline: gnodes.filter((n) => n.op.op !== "source").length,
+            }}
+          />
         </div>
 
-        {/* 下: 選んだノード（Foundry と同じ「グラフ＋フォーム」の構え） */}
+        {}
         {selected && (
           <div className="h-[22rem] shrink-0 rounded-lg border bg-card flex flex-col overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2 border-b shrink-0">
@@ -719,13 +596,7 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
             </div>
 
             <div className="p-3 space-y-3 overflow-auto">
-              {/*
-                **出すのは表。設定はたたんでおく。**
-                加工の項目が多いと、それだけで下まで埋まって表が見えなくなる
-                （何をしている加工かは分かっても、結果が分からない）。
-                足したばかりのノードは設定を開いた状態で出す ―― まだ何も
-                決まっていないので、いきなり表を出しても意味がない。
-              */}
+              {}
               <details
                 open={settingsOpen}
                 onToggle={(e) => setSettingsOpen(e.currentTarget.open)}
@@ -798,12 +669,6 @@ export function PipelineEditor({ openId }: { openId?: string } = {}) {
   );
 }
 
-/* ---------- 結合ノードのフォーム ---------- */
-
-/**
- * 結合の条件は「左の列 = 右の列」。どちらの列が選べるかは接続で決まるので、
- * 左右それぞれの上流を合成して列を取る（画面で推測しない）。
- */
 function JoinNodeEditor({
   cfg, nodeId, edges, graph, previewNode, onChange,
 }: {
@@ -834,7 +699,6 @@ function JoinNodeEditor({
     void pick(leftFrom, setLeft);
     void pick(rightFrom, setRight);
     return () => { alive = false; };
-    // graph は編集のたびに変わる。接続が変わったときだけ引き直す。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leftFrom, rightFrom, previewNode]);
 
@@ -887,8 +751,6 @@ function JoinNodeEditor({
     </div>
   );
 }
-
-/* ---------- リポジトリ（保存済みパイプラインのフォルダブラウザ） ---------- */
 
 type PipeFolder = { name: string; path: string; folders: PipeFolder[]; pipes: SavedPipe[] };
 

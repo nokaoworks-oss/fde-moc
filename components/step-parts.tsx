@@ -21,26 +21,17 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TOOL_BTN, TOOL_BTN_LABEL } from "@/components/graph-parts";
+import { DataTable } from "@/components/data-table";
+import { rawCellText } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { ComputeEditor, COMPARE_OPS } from "@/components/formula-editor";
 import { StyledSelect } from "@/components/ui/styled-select";
 import type { AttributeType, TransformStep, UnaryStep, TextFn, MathFn, DatePartFn } from "@/lib/ontology/schema";
 
-/**
- * 加工ステップのエディタ（画面横断の共通部品）。
- *
- * パイプライン（/pipelines）と分析ボード（/analysis）は同じ加工仕様
- * （TransformStep）を編集する。かつて 15 種類のエディタと STEP_META が
- * 両方の画面に丸ごと複製されていて、片方だけ直した差が静かに残っていた。
- * **ここが唯一の持ち場**。画面固有の体裁（カードの枠・プレビューの出し方）だけを
- * 各画面に残す。
- */
-
 export type Column = { name: string; type: AttributeType };
 export type DsMeta = { id: string; name: string; columns: Column[]; rowCount: number; folder?: string };
 export type Step = TransformStep;
 export type StepOp = Step["op"];
-/** 1 入力の加工の op だけ。グラフのノードが持てるのはこれ。 */
 export type UnaryOp = UnaryStep["op"];
 
 export const ATTR_TYPES = ["string", "number", "date", "boolean", "enum"];
@@ -49,16 +40,13 @@ export const TYPE_LABEL: Record<string, string> = {
   date: "日付", boolean: "真偽", enum: "選択肢",
 };
 
-/** 1 入力の加工（グラフではノードの中身になる）。結合・ユニオンは 2 入力なので含めない。 */
 export const UNARY_OPS: readonly UnaryOp[] = [
   "filter", "sort", "deduplicate", "limit",
   "select", "rename", "cast", "fillNull", "compute",
   "text", "math", "dateExtract", "aggregate",
 ];
 
-/** 追加したばかりの空のステップ。両方の画面が同じ初期値から始まるようにする。 */
 export function blankStep<K extends StepOp>(op: K): Extract<Step, { op: K }> {
-  // 呼ぶたびに作り直す（モジュール側に 1 つ持つと、ノード間で同じ配列を共有してしまう）
   const blank: { [P in StepOp]: Extract<Step, { op: P }> } = {
     filter: { op: "filter", where: [{ column: "", op: "eq", value: "" }], match: "all" },
     cast: { op: "cast", casts: [{ column: "", type: "string" }] },
@@ -87,10 +75,6 @@ const STEP_ORDER: Step["op"][] = [
   "aggregate", "join", "union",
 ];
 
-/**
- * 加工の選択（カテゴリ分け＋検索）。
- * ops で出せる種類を絞る ―― グラフでは結合・ユニオンがノードなので、ここには出さない。
- */
 export function StepPicker<O extends StepOp>({
   onAdd,
   ops = STEP_ORDER as readonly StepOp[] as readonly O[],
@@ -100,7 +84,6 @@ export function StepPicker<O extends StepOp>({
   onAdd: (op: O) => void;
   ops?: readonly O[];
   label?: string;
-  /** 道具箱の中に置くとき（アイコンの下に小さな文字）。既定は普通のボタン。 */
   tool?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -206,10 +189,6 @@ export const STEP_META: Record<Step["op"], { icon: typeof Filter; label: string;
 };
 
 
-/**
- * ステップ 1 つのエディタ（種類ごとの振り分け）。
- * カードの枠やプレビューの出し方は画面側の仕事なので、ここは中身だけを描く。
- */
 export function StepEditor({
   step, columns, datasets, dsById, onChange,
 }: {
@@ -248,8 +227,6 @@ export function StepEditor({
 }
 
 function FilterEditor({ step, columns, onChange }: { step: Extract<Step, { op: "filter" }>; columns: string[]; onChange: (s: Step) => void }) {
-  // 演算子は絞り込み・検証と共通（COMPARE_OPS）。ここだけ 3 種類しか無いと
-  // 「検証では書ける条件が加工では書けない」ことになる。
   type Where = Extract<Step, { op: "filter" }>["where"][number];
   const set = (i: number, patch: Partial<Where>) =>
     onChange({ ...step, where: step.where.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
@@ -353,8 +330,6 @@ function UnionEditor({ step, datasets, onChange }: { step: Extract<Step, { op: "
     </div>
   );
 }
-
-/* ---------- 新規加工ステップ ---------- */
 
 function SelectEditor({ step, columns, onChange }: { step: Extract<Step, { op: "select" }>; columns: string[]; onChange: (s: Step) => void }) {
   const toggle = (col: string) => {
@@ -555,46 +530,29 @@ function DateExtractEditor({ step, columns, onChange }: { step: Extract<Step, { 
   );
 }
 
-/* ---------- 表示部品 ---------- */
-
 export function PreviewTable({
   columns, rows, max = "max-h-56",
 }: {
   columns: Column[];
   rows: Record<string, unknown>[];
-  /** 側パネルと全面のボードでは入る高さが違う。 */
   max?: string;
 }) {
-  if (rows.length === 0) return <p className="text-xs text-muted-foreground">該当データがありません。</p>;
   return (
-    <div className={"overflow-auto rounded-md border " + max}>
-      <table className="w-full text-xs">
-        <thead className="bg-muted/50 sticky top-0">
-          <tr>
-            {columns.map((c) => (
-              <th key={c.name} className="px-2 py-1 text-left font-medium whitespace-nowrap align-bottom">
-                <div>{c.name}</div>
-                {/* 型は名前の下（Foundry の表と同じ。横に並べると名前が読みにくい） */}
-                <div className="text-[10px] font-normal text-muted-foreground">
-                  {TYPE_LABEL[c.type]}
-                </div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.slice(0, 30).map((row, i) => (
-            <tr key={i} className="border-t">
-              {columns.map((c) => (
-                <td key={c.name} className="px-2 py-1.5 whitespace-nowrap max-w-[16rem] truncate">
-                  {String(row[c.name] ?? "")}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      columns={columns.map((c) => ({
+        key: c.name,
+        header: c.name,
+        attr: { name: c.name, label: c.name, type: c.type },
+        headerSub: <span className="text-[10px] font-normal text-muted-foreground">{TYPE_LABEL[c.type]}</span>,
+        headClassName: "h-auto",
+      }))}
+      rows={rows}
+      rowKey={(_, i) => i}
+      cell={(row, c) => rawCellText(row[c.key])}
+      empty="該当データがありません。"
+      max={max}
+      local
+    />
   );
 }
 

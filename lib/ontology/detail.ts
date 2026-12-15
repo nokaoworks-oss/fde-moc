@@ -13,7 +13,6 @@ import {
   type RenderedDocument,
 } from "@/lib/documents/render";
 
-/** オブジェクト詳細＋前後リンク＋実行可能アクションを解決する共通ロジック（server専用） */
 export type ObjectDetail = {
   type: string;
   id: string;

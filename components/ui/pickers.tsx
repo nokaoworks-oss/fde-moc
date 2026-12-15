@@ -5,33 +5,10 @@ import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 
-/**
- * 「選んでから中身を出す」ための共通部品。
- *
- * **画面を開いた時点で全部を並べない。** 項目が増えるほど、画面は
- * 「何ができるか」ではなく「何があるか」で埋まる。型が 50 個ある作業空間で
- * 業務を 1 つ直したいだけなのに、縦に数千ピクセル流れることになる。
- * 選ぶところはたたんでおき、選んだ 1 つだけを開く。
- *
- * **件数は必ず出す。** たたむと「全部でいくつあるか」が見えなくなり、
- * 配り忘れに気づけない（一覧画面で「全 N 件のうち M 件」を出すのと同じ理由）。
- *
- * ここに置いてあるのは 3 つだけ:
- * - `SelectOne`  1 つ選ぶ（選んだものの中身は呼び出し側が描く）
- * - `MultiSelect` 複数選ぶ（チェック付きのドロップダウン）
- * - `AutoSubmitSelect` server component の画面用。URL を変えて選ぶ
- */
-
-/** 選択肢が多いと目で探せない。この数を超えたら検索欄を出す。 */
 const SEARCHABLE_FROM = 8;
 
 export type PickerOption = { value: string; label: string };
 
-/**
- * 1 つ選ぶ。**中身は呼び出し側が描く** ―― 何を出すかは画面ごとに違う。
- *
- * `count` は選択肢の総数。たたんだときに見えなくなるので、ここで必ず見せる。
- */
 export function SelectOne({
   label,
   value,
@@ -67,12 +44,6 @@ export function SelectOne({
   );
 }
 
-/**
- * 押すと中身が出る入れ物。`<select>` で表せないものはこれを使う。
- *
- * `<details>` なので JS が無くても開閉する。外を押したら閉じる ――
- * 開きっぱなしだと、下にある別のカードが隠れて「消えた」と見える。
- */
 export function Dropdown({
   summary,
   children,
@@ -108,15 +79,9 @@ export function Dropdown({
   );
 }
 
-/** ドロップダウンの中の 1 行。選択肢・書き出し先など、押せるものに使う。 */
 export const DROPDOWN_ITEM =
   "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent";
 
-/**
- * 複数選ぶ。たたんだときは **件数と、選んだものの名前だけ**を出す。
- *
- * 選択肢を押しても閉じない（続けて選べる）。
- */
 export function MultiSelect({
   label,
   options,
@@ -193,13 +158,6 @@ export function MultiSelect({
   );
 }
 
-/**
- * server component の画面で 1 つ選ぶ。**URL を変える**ので、戻るも共有も効く。
- *
- * JS が無くても動く ―― 選んでから「開く」を押せばふつうの GET になる
- * （`?rows=` の「さらに見る」を素の link にしてあるのと同じ構え）。
- * JS があるときは選んだ時点で送るので、ボタンは押さなくてよい。
- */
 export function AutoSubmitSelect({
   name,
   value,
@@ -213,11 +171,7 @@ export function AutoSubmitSelect({
 }) {
   return (
     <>
-      {/* `defaultValue` は最初の 1 回しか効かない。URL が別の経路（図のノードを押す等）で
-          変わったときに選択欄だけ古いままになるので、値が変わったら作り直す。
-          `autoComplete="off"` は、戻るでブラウザが「離れる直前に選んでいた値」を
-          復元して、URL が示す値を上書きするのを止める。
-          制御にしないのは、JS 無しでも form が動くようにするため。 */}
+      {}
       <select
         key={value}
         name={name}

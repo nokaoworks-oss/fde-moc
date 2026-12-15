@@ -5,11 +5,6 @@ import { Building2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/**
- * 帳票の共通見出し（発行元・注記）の設定。
- * 帳票は「どの組織の、いつのものか」が分からないと成立しないので、帳票画面から直接直せるようにする。
- * 業務非依存なので、どの帳票にも同じ見出しが載る。
- */
 export function PrintSettings({ organization }: { organization: string }) {
   const [org, setOrg] = useState(organization);
   const [note, setNote] = useState("");

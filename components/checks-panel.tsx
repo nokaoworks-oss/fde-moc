@@ -10,17 +10,6 @@ import { ConditionEditor } from "@/components/condition-editor";
 import { generateId } from "@/lib/utils";
 import type { CheckDef, ConditionDef } from "@/lib/ontology/schema";
 
-/**
- * データの妥当性検証ルールの編集。
- *
- * 「取り込んだ値を正しいと前提にしない」は良い原則だが、これまで実践できるのは
- * 定義ファイルを手書きできる人だけだった。疑う仕組みを作るのが一部の人にしか
- * できないなら、原則は絵に描いた餅になる。
- *
- * 見つけても自動では直さない ―― だからこそ、保存する前に「今なら何件当てはまるか」を
- * 見せる。当てはまり過ぎるルールを保存すると、消せない警告が積み上がるだけになる。
- */
-
 type Attr = { name: string; label: string };
 type ObjType = { type: string; label: string; attributes: Attr[] };
 type Hit = { id: string; count: number; acknowledged: number };
@@ -46,7 +35,6 @@ export function ChecksPanel() {
   const [objects, setObjects] = useState<ObjType[]>([]);
   const [editing, setEditing] = useState<CheckDef | null>(null);
   const [busy, setBusy] = useState(false);
-  /** 確認済みの中身を開いているルール（取り消しはここから）。 */
   const [openAcks, setOpenAcks] = useState<{ id: string; acks: Ack[] } | null>(null);
 
   async function load() {
@@ -97,7 +85,6 @@ export function ChecksPanel() {
     setOpenAcks({ id, acks: await fetchAcks(id) });
   }
 
-  /** 確認を取り消す（また「要確認」に戻る）。 */
   async function undoAck(checkId: string, objectId: string) {
     await fetch(
       `/api/checks/ack?id=${encodeURIComponent(checkId)}&objectId=${encodeURIComponent(objectId)}`,
@@ -267,7 +254,6 @@ function CheckEditor({
       const res = await fetch("/api/checks/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // 下見なので、まだ埋めていない項目は仮の値で通す
         body: JSON.stringify({ ...def, label: def.label || "（下見）", message: def.message || "（下見）" }),
       });
       const data = await res.json();

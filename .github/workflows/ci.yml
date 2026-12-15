@@ -17,5 +17,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test           # defs 参照整合性・マッピング検証を含む
+      - run: npm test
       - run: npm run build

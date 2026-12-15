@@ -2,13 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, BarChart3, ChevronDown, Filter, X } from "lucide-react";
-import type { AttributeDef } from "@/lib/ontology/schema";
 import {
   OP_LABELS,
   STATS_ANCHOR,
-  listHref,
   needsValue,
   opsFor,
   valueChoices,
@@ -16,31 +13,24 @@ import {
   withSort,
   withStat,
   withoutSort,
+  type ColumnDef,
   type ListOp,
   type ListQuery,
 } from "@/lib/ontology/list-query";
 import { DROPDOWN_ITEM } from "@/components/ui/pickers";
-import { ValueFilter } from "@/components/value-filter";
+import { ValueFilter, type LoadValues } from "@/components/value-filter";
 
-/**
- * 一覧の項目名を押すと開くメニュー ―― 昇順・降順・フィルター・統計値。
- * フィルターは表計算（Excel）と同じ ―― 値を打って探すことも、値の一覧から選ぶこともできる
- * （`value-filter.tsx`）。「以上」「を含む」のような条件は、その下の「条件を指定」に畳んである。
- *
- * **指定は URL に持つ**（`lib/ontology/list-query.ts`）。押すと URL が変わり、サーバーが
- * 絞って並べ直す。表の枠は縦横にスクロールして中身を切るので、メニューは枠の中に置かず、
- * 画面に固定して出す（枠の中だと、下のほうの行にかかって切れる）。
- */
 export function ColumnMenu({
-  type,
   attr,
   query,
+  onChange,
+  loadValues,
 }: {
-  type: string;
-  attr: AttributeDef;
+  attr: ColumnDef;
   query: ListQuery;
+  onChange: (q: ListQuery, hash?: string) => void;
+  loadValues: LoadValues;
 }) {
-  const router = useRouter();
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -57,20 +47,16 @@ export function ColumnMenu({
   const close = () => setAt(null);
   const go = (q: ListQuery, hash?: string) => {
     close();
-    router.push(listHref(type, q, hash));
+    onChange(q, hash);
   };
 
   function toggle() {
     if (at) return close();
     const r = btn.current?.getBoundingClientRect();
     if (!r) return;
-    // 右端からはみ出さないように寄せる
     setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 308)), y: r.bottom + 4 });
   }
 
-  // 画面の下にはみ出すなら上へずらす（低い画面でも全部の項目が見える）。
-  // **高さは開いたあとも変わる**（値の一覧を読み込むと伸びる）ので、開いた瞬間だけでなく、
-  // 大きさが変わるたびに測り直す
   useEffect(() => {
     const el = panel.current;
     if (!open || !el) return;
@@ -88,7 +74,6 @@ export function ColumnMenu({
     return () => ro.disconnect();
   }, [open]);
 
-  // 外を押す・Esc・スクロール（位置がずれるので）で閉じる
   useEffect(() => {
     if (!at) return;
     const down = (e: MouseEvent) => {
@@ -96,8 +81,6 @@ export function ColumnMenu({
       if (!panel.current?.contains(t) && !btn.current?.contains(t)) close();
     };
     const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-    // メニュー自身の中（値の一覧）のスクロールでは閉じない。表やページがスクロールしたときだけ閉じる
-    // （そのときはメニューの位置がずれる）。キャプチャで受けるので、中のスクロールも届く
     const scroll = (e: Event) => {
       if (e.target instanceof Node && panel.current?.contains(e.target)) return;
       close();
@@ -169,7 +152,7 @@ export function ColumnMenu({
             <div className="flex items-center gap-1.5 px-2 pt-1 text-xs font-medium text-muted-foreground">
               <Filter className="size-3.5" /> フィルター
             </div>
-            <ValueFilter type={type} attr={attr} query={query} onApply={(q) => go(q)} />
+            <ValueFilter attr={attr} query={query} onApply={(q) => go(q)} loadValues={loadValues} />
 
             <details className="px-2 pb-1.5">
               <summary className="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">
@@ -232,7 +215,6 @@ export function ColumnMenu({
             <button
               type="button"
               className={DROPDOWN_ITEM}
-              // 統計値は一覧の下に出るので、開いたらそこまでスクロールする
               onClick={() => go(withStat(query, stat ? undefined : attr.name), stat ? undefined : STATS_ANCHOR)}
             >
               <BarChart3 className="size-4" /> {stat ? "統計値を閉じる" : "統計値"}

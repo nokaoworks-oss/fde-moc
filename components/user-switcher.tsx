@@ -4,22 +4,11 @@ import { useState } from "react";
 import { UserRound, Check, ChevronDown, Plus } from "lucide-react";
 import { useCurrentUser, setUser, knownUsers, UNSET_USER } from "@/lib/use-user";
 
-/**
- * 現在の利用者を選ぶ。変更履歴の「誰が」に使う。
- *
- * これは本人確認ではない（認証はまだ無い）。認証を入れたら
- * `lib/users/context.ts` の currentUser() をセッション由来に差し替え、
- * この部品は表示だけに退く。
- *
- * サイドバーの下部に置く。`compact` はサイドバーをたたんだとき（アイコンだけ）。
- * 一覧はボタンの上へ開く（下端にあるので、下へ開くと画面の外に出る）。
- */
 export function UserSwitcher({ compact = false }: { compact?: boolean }) {
   const current = useCurrentUser();
   const [known, setKnown] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
 
-  // localStorage はサーバに無いので、開くときに読む（レンダー中には触らない）
   function toggle() {
     if (!open) setKnown(knownUsers());
     setOpen((v) => !v);

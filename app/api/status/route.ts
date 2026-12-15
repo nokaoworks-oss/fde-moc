@@ -6,11 +6,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * ワークスペース状態: 現在ブランチ＋検証（CI/CD）の合否サマリ。
- * データ来歴等のトップパネルに表示する（定義=Git・検証=CI の現在地）。
- * 返すのは作業空間のブランチ。アプリ自身のリポジトリの HEAD ではない。
- */
 async function getRoute() {
   const branch = await currentBranch();
   const { results, ok } = await runChecks();

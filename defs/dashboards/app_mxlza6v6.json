@@ -1,0 +1,376 @@
+{
+  "id": "app_mxlza6v6",
+  "title": "新しい登録アプリ",
+  "purpose": "entry",
+  "entry": {
+    "dataset": "ds_be36bw",
+    "key": {
+      "mode": "auto",
+      "prefix": "みなし"
+    }
+  },
+  "group": "",
+  "description": "",
+  "params": [],
+  "tiles": [
+    {
+      "id": "wmxlzbpvd0",
+      "title": "管理番号",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "recordNo",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd1",
+      "title": "世帯番号",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "世帯番号",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd2",
+      "title": "名義人被災者ID",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "名義人被災者ID",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd3",
+      "title": "名義人氏名",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "名義人氏名",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd4",
+      "title": "入居世帯人数",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "column": "入居世帯人数",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd5",
+      "title": "入居申込日",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "入居申込日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd6",
+      "title": "入居決定日",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "入居決定日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd7",
+      "title": "物件名",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "物件名",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd8",
+      "title": "物件所在地",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "物件所在地",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd9",
+      "title": "貸主",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "貸主",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd10",
+      "title": "仲介業者",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "仲介業者",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd11",
+      "title": "月額家賃",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "column": "月額家賃",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd12",
+      "title": "家賃上限額",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "column": "家賃上限額",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd13",
+      "title": "契約開始日",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "契約開始日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd14",
+      "title": "供与期限",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "供与期限",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd15",
+      "title": "延長回数",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "number",
+        "column": "延長回数",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd16",
+      "title": "退去届提出日",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "date",
+        "column": "退去届提出日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd17",
+      "title": "退去日",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "退去日",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd18",
+      "title": "状態",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "状態",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    },
+    {
+      "id": "wmxlzbpvd19",
+      "title": "備考",
+      "viz": "field",
+      "object": "dv_housing",
+      "columns": [],
+      "width": "half",
+      "filter": [],
+      "filterMatch": "all",
+      "sort": [],
+      "field": {
+        "kind": "text",
+        "column": "備考",
+        "options": [],
+        "required": false,
+        "create": false
+      }
+    }
+  ]
+}

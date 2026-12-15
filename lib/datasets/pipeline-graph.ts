@@ -20,19 +20,11 @@ import {
   type Resolved,
 } from "@/lib/datasets/sql-ops";
 
-/**
- * ノードグラフ・パイプラインの合成エンジン（server専用）。
- * 各ノードを SQL サブクエリとして再帰合成する（sql-ops のオペを共有）。
- * ノードの入力は接続(edges)で決まる。join は handle(left/right)で入力を区別する。
- */
-
-/** グラフが参照する入力データセットID（source ノード）。再計算の依存解決に使う。 */
 export function referencedDatasetsOfGraph(g: PipelineGraph): string[] {
   const ids = g.nodes.flatMap((n) => (n.op.op === "source" ? [n.op.dataset] : []));
   return [...new Set(ids)];
 }
 
-/** 指定ノードの出力を SQL＋列として合成する（再帰・メモ化・循環検出）。 */
 export async function composeGraph(
   g: PipelineGraph,
   nodeId: string,
@@ -61,7 +53,6 @@ export async function composeGraph(
   if (op.op === "source") {
     out = await resolveDataset(op.dataset);
   } else if (op.op === "step") {
-    // 加工の種類による分岐は sql-ops の applyUnaryStep が唯一の持ち場
     out = applyUnaryStep(await inputByHandle(), op.step);
   } else if (op.op === "join") {
     out = applyJoin(await inputByHandle("left"), await inputByHandle("right"), {
@@ -69,7 +60,6 @@ export async function composeGraph(
       on: op.on,
     });
   } else {
-    // union
     const rs = await Promise.all(inEdges.map((e) => composeGraph(g, e.from, cache, guard)));
     if (rs.length < 2) throw new Error("ユニオンには2つ以上の入力が必要です");
     out = applyUnion(rs);
@@ -80,7 +70,6 @@ export async function composeGraph(
   return out;
 }
 
-/** 指定ノードの結果をプレビュー（先頭 limit 行）。 */
 export async function previewGraphNode(
   g: PipelineGraph,
   nodeId: string,
@@ -93,14 +82,6 @@ export async function previewGraphNode(
   return { columns, rows };
 }
 
-/**
- * グラフの出力ノードをデータセットとして物理化し、グラフ定義を
- * defs/pipelines/<id>.json（Gitの真実）に保存する。以後は元データ更新で再計算される。
- *
- * editId を渡すと既存のパイプラインを更新する ―― **同じ出力データセットを作り直す**。
- * 新しい入れ物を作ってしまうと、その出力に乗っているダッシュボード・オブジェクト化・
- * 帳票の参照が古い入れ物を向いたまま残り、画面は壊れずに古い数字を出し続ける。
- */
 export async function saveGraph(
   g: PipelineGraph,
   name: string,
@@ -122,7 +103,7 @@ export async function saveGraph(
       id: editId,
       label: name,
       graph: g,
-      output: existing.output, // materializeInto の宣言を落とさない
+      output: existing.output,
     });
     const meta = await getDatasetMeta(outId);
     if (!meta) throw new Error("出力データセットが見つかりません");
@@ -141,13 +122,6 @@ export async function saveGraph(
   return meta;
 }
 
-/**
- * 直列のステップ列を「1 本道のグラフ」にする（純関数）。
- *
- * 分析（分析ボード）で組み上げた手順をパイプラインに移すときに使う。
- * 2 入力のステップ（結合・ユニオン）は相手を定義に書いているので、
- * 相手用の起点ノードを脇に生やして辺でつなぐ ―― グラフでは入力は接続が決める。
- */
 export function graphFromSteps(source: string, steps: TransformStep[]): PipelineGraph {
   const nodes: PipelineGraph["nodes"] = [];
   const edges: PipelineGraph["edges"] = [];

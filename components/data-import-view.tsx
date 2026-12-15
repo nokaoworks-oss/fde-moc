@@ -17,14 +17,8 @@ import { DatasetPicker } from "@/components/dataset-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
+import { rawCellText } from "@/lib/format";
 import type { AttributeType } from "@/lib/ontology/schema";
 import type { ColumnDoubt } from "@/lib/ingest/doubts";
 import type { TypeViolation } from "@/lib/ingest/columns";
@@ -33,13 +27,11 @@ import { WRITE_MODES, WRITE_MODE_ORDER, type WriteMode } from "@/lib/datasets/wr
 type Column = { name: string; type: AttributeType; compatibleTypes?: AttributeType[] };
 type ImportedTable = {
   file: string;
-  raw: File; // 登録時に元ファイルを再送して全行を取り込む
+  raw: File;
   columns: Column[];
   rowCount: number;
   rows: Record<string, unknown>[];
-  /** 読むのに使った文字コード。推定した結果は隠さず出す。 */
   encoding?: "utf-8" | "shift_jis";
-  /** 推定の根拠が弱い列。確定する前に人に決めてもらう。 */
   doubts?: ColumnDoubt[];
 };
 
@@ -51,10 +43,6 @@ const TYPES: { value: AttributeType; label: string }[] = [
   { value: "enum", label: "選択肢" },
 ];
 
-/**
- * 取込＆データビューア。CSV/TSV/Excel を取り込み、構造（列＋推定型）と行を確認し、
- * スキーマを確定して「登録」できる。登録したデータセットは後続の加工・結合の対象になる。
- */
 export function DataImportView() {
   const [tables, setTables] = useState<ImportedTable[]>([]);
   const [active, setActive] = useState(0);
@@ -187,7 +175,6 @@ type TargetDs = { id: string; name: string; columns: { name: string; type: strin
 type ImportMode = "new" | "update";
 type UpdateMode = WriteMode;
 
-/** スキーマ確定（データセット名＋各列の名前/型）→ 登録 or 既存更新。key=file で切替時にリセット。 */
 function RegisterPanel({ table }: { table: ImportedTable }) {
   const [mode, setMode] = useState<ImportMode>("new");
   const [updateMode, setUpdateMode] = useState<UpdateMode>("replace");
@@ -204,17 +191,8 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ message: string } | null>(null);
-  /**
-   * 疑義のある列のうち、人が型を決めた列。
-   *
-   * 「触らなかった」と「見て、推定のままでよいと決めた」は、画面からは
-   * 同じに見える。だから決めたことを記録して、決まるまで登録させない
-   * ―― 取り込みは一度きりで、あとから型を直す口が無い。
-   */
   const [decided, setDecided] = useState<Record<string, true>>({});
-  /** 既存更新のとき、確定したスキーマに合わなかった列（サーバの判定結果）。 */
   const [violations, setViolations] = useState<TypeViolation[] | null>(null);
-  /** 合わないことを承知のうえで取り込む、と人が決めたか。 */
   const [acceptTypes, setAcceptTypes] = useState(false);
 
   const doubts = table.doubts ?? [];
@@ -223,7 +201,6 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
   const setCol = (i: number, patch: Partial<Draft>) =>
     setCols((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
 
-  /** 疑義のある列の型を決める（決めたことも記録する）。 */
   function decide(column: string, type: AttributeType) {
     const i = cols.findIndex((c) => c.name === column);
     if (i >= 0) setCol(i, { type });
@@ -260,14 +237,12 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
         };
         let res = await put(false);
         let data = await res.json();
-        // 登録アプリの入力先への全置換は、止めて確認する。確認されたら続ける
         if (res.status === 409 && data.needsConfirm && window.confirm(data.error)) {
           res = await put(true);
           data = await res.json();
         }
         if (!res.ok) {
           setError(data.error ?? "更新に失敗しました");
-          // 確定したスキーマに合わない値があった。直しには行かず、人に決めさせる
           setViolations(Array.isArray(data.violations) ? data.violations : null);
           return;
         }
@@ -313,7 +288,7 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
   return (
     <Card>
       <CardContent className="space-y-4 pt-5">
-        {/* 新規登録 / 既存更新 の切替 */}
+        {}
         <div className="flex gap-2">
           <button
             onClick={() => setMode("new")}
@@ -397,7 +372,7 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
           </div>
         )}
 
-        {/* 型の疑義。推定の根拠が弱い列だけを出す（全列に聞くと誰も読まない） */}
+        {}
         {mode === "new" && doubts.length > 0 && (
           <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
@@ -454,7 +429,7 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
           </div>
         )}
 
-        {/* 既存更新のスキーマチェック。直しには行かず、人に決めさせる */}
+        {}
         {mode === "update" && violations && violations.length > 0 && (
           <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
             <div className="flex items-center gap-2 text-sm font-medium">
@@ -488,7 +463,7 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
-        {/* データテーブル（ヘッダーに列名編集・型選択を統合） */}
+        {}
         <div>
           <div className="text-xs text-muted-foreground mb-1 flex flex-wrap items-center gap-2">
             <span>
@@ -502,56 +477,45 @@ function RegisterPanel({ table }: { table: ImportedTable }) {
               </span>
             )}
           </div>
-          <div className="rounded-lg border overflow-auto max-h-[480px]">
-            <Table>
-              <TableHeader className="sticky top-0 bg-muted z-10">
-                <TableRow>
-                  {cols.map((c, i) => (
-                    <TableHead key={c.source} className="align-top py-2 min-w-[140px] h-auto">
-                      <div className="flex flex-col gap-1">
-                        {mode === "new" ? (
-                          <Input
-                            value={c.name}
-                            onChange={(e) => setCol(i, { name: e.target.value })}
-                            className="h-7 text-xs"
-                          />
-                        ) : (
-                          <span className="text-xs font-medium text-foreground truncate">{c.name}</span>
-                        )}
-                        {mode === "new" && (
-                          <select
-                            value={c.type}
-                            onChange={(e) => decide(c.name, e.target.value as AttributeType)}
-                            className={
-                              "w-full h-7 rounded-md border bg-background px-1.5 text-xs " +
-                              (pending.some((d) => d.column === c.name)
-                                ? "border-amber-500 ring-1 ring-amber-500/40"
-                                : "")
-                            }
-                          >
-                            {TYPES.filter((t) => c.compatibleTypes.includes(t.value)).map((t) => (
-                              <option key={t.value} value={t.value}>{t.label}</option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {table.rows.map((r, i) => (
-                  <TableRow key={i}>
-                    {table.columns.map((c) => (
-                      <TableCell key={c.name} className="whitespace-nowrap text-xs">
-                        {String(r[c.name] ?? "")}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            columns={cols.map((c, i) => ({
+              key: c.source,
+              header: (
+                <div className="flex flex-col gap-1">
+                  {mode === "new" ? (
+                    <Input
+                      value={c.name}
+                      onChange={(e) => setCol(i, { name: e.target.value })}
+                      className="h-7 text-xs"
+                    />
+                  ) : (
+                    <span className="text-xs font-medium text-foreground truncate">{c.name}</span>
+                  )}
+                  {mode === "new" && (
+                    <select
+                      value={c.type}
+                      onChange={(e) => decide(c.name, e.target.value as AttributeType)}
+                      className={
+                        "w-full h-7 rounded-md border bg-background px-1.5 text-xs " +
+                        (pending.some((d) => d.column === c.name)
+                          ? "border-amber-500 ring-1 ring-amber-500/40"
+                          : "")
+                      }
+                    >
+                      {TYPES.filter((t) => c.compatibleTypes.includes(t.value)).map((t) => (
+                        <option key={t.value} value={t.value}>{t.label}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ),
+              headClassName: "min-w-[140px] h-auto",
+            }))}
+            rows={table.rows}
+            rowKey={(_, i) => i}
+            cell={(r, c) => rawCellText(r[c.key])}
+            empty="行がありません。"
+          />
         </div>
       </CardContent>
     </Card>

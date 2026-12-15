@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 export type TriggerRow = {
   id: string;
   label: string;
-  event: string; // on.on
-  effectLabel: string; // 後続処理の表示名
+  event: string;
+  effectLabel: string;
 };
 
 const EVENT_LABELS: Record<string, string> = {
@@ -20,7 +20,6 @@ const EVENT_LABELS: Record<string, string> = {
   schedule: "スケジュール",
 };
 
-/** 型に紐づく既存トリガーの一覧＋手動「今すぐ実行」（schedule/webhook のモック評価）。 */
 export function TriggerList({ triggers }: { triggers: TriggerRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);

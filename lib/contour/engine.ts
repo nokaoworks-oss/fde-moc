@@ -9,21 +9,8 @@ import {
   type Resolved,
 } from "@/lib/datasets/sql-ops";
 
-/**
- * 汎用分析ボード（分析パス）エンジン（server専用・純関数寄り）。
- * データ加工はパイプラインと同一仕様（TransformStep）を再利用し、chart のみ表示専用（表を変えない）。
- */
-
 export type ContourAnalysis = { paths: ContourPathDef[] };
 
-/**
- * 1 本のパスの結果を合成する。
- *
- * 起点が別のパスなら、そのパスを**丸ごと**合成してから自分のボードを積む
- * （パイプラインのノードグラフと同じ再帰・メモ化・循環検出）。
- * メモ化するのは最後まで積んだ結果だけ ―― upto で途中まで止めた結果を
- * ためると、同じパスを下流が参照したときに短い方が使われる。
- */
 export async function composeContourPath(
   a: ContourAnalysis,
   pathId: string,
@@ -50,8 +37,7 @@ export async function composeContourPath(
   const n = Math.min(upto ?? path.steps.length, path.steps.length);
   for (let i = 0; i < n; i++) {
     const s = path.steps[i];
-    if ("board" in s) continue; // chart: 表示専用。表の状態は変えない。
-    // 加工はパイプラインと同一仕様。分岐は sql-ops の applyStep が唯一の持ち場。
+    if ("board" in s) continue;
     cur = await applyStep(cur, s);
   }
 
@@ -60,14 +46,6 @@ export async function composeContourPath(
   return cur;
 }
 
-/**
- * 各ボードの「入力に当たる列」を先頭から順に返す（最後の要素はパス全体の出力）。
- *
- * **問い合わせは 1 本も投げない。** 列は SQL の組み立て（sql-ops）だけで決まるので、
- * 全段ぶんまとめて取っても費用はゼロ。画面が列を自分で溜め込むと、5 枚目の
- * ボードで増えた列が 1 枚目の選択肢に現れて、保存して初めて「その列は無い」と
- * 分かることになる。
- */
 export async function contourColumns(
   a: ContourAnalysis,
   pathId: string,
@@ -108,7 +86,6 @@ export type ContourPreview = {
   colCount: number;
 };
 
-/** 指定ボードまで適用した結果をプレビュー（「データを表示する / 行数と列数を計算」）。 */
 export async function previewContour(
   a: ContourAnalysis,
   pathId: string,
@@ -120,14 +97,6 @@ export async function previewContour(
   return { columns, rows, rowCount, colCount: columns.length };
 }
 
-/**
- * 図の軸・系列に使う列名を、SQL に埋める前に実在確認してから引用する。
- *
- * 表の加工（sql-ops）は列名を必ず実在確認＋`qid()` で通しているのに、
- * **図を描く問い合わせだけが素の文字列連結だった**。列名に `"` を混ぜれば
- * 任意の SQL が実行でき、`read_text('/etc/passwd')` でホストのファイルや
- * 他の作業空間の DB が読めた。図も表と同じ作法に揃える。
- */
 function col(base: Resolved, name: string): string {
   if (!base.columns.some((c) => c.name === name)) throw new Error(`列「${name}」が入力に無い`);
   return qid(name);
@@ -138,7 +107,6 @@ export type ContourChartData =
   | { kind: "scatter"; data: { x: number; y: number }[] }
   | { kind: "stacked"; data: { key: string; series: string; value: number }[]; seriesKeys: string[] };
 
-/** chart ボードの描画データ。viz に応じたデータ形状を返す。 */
 export async function contourChart(
   a: ContourAnalysis,
   pathId: string,
@@ -150,7 +118,6 @@ export async function contourChart(
   const base = await composeContourPath(a, pathId, stepIndex);
   const c = await getConnection();
 
-  // scatter: x/y 列の生データを返す
   if (step.viz === "scatter") {
     const xc = step.xColumn ?? "";
     const yc = step.yColumn ?? "";
@@ -161,7 +128,6 @@ export async function contourChart(
     return { kind: "scatter", data: rows.map((r) => ({ x: Number(r.x ?? 0), y: Number(r.y ?? 0) })) };
   }
 
-  // kpi: 全行を1つの集計値にまとめる
   if (step.viz === "kpi") {
     const fnNeedsCol = step.fn !== "count";
     const target = fnNeedsCol && step.column ? col(base, step.column) : "*";
@@ -171,7 +137,6 @@ export async function contourChart(
     return { kind: "kv", data: [{ key: label, value: Number(rows[0]?.value ?? 0) }] };
   }
 
-  // stacked: groupBy × colorBy の2軸で集計
   if (step.viz === "stacked" && step.colorBy && step.groupBy) {
     const fnNeedsCol = step.fn !== "count";
     const aggExpr = fnNeedsCol && step.column ? `${step.fn}(${col(base, step.column)})` : `${step.fn}(*)`;
@@ -188,7 +153,6 @@ export async function contourChart(
     };
   }
 
-  // 通常の kv 集計（bar, column, pie, donut, line, area, treemap, funnel）
   const groupCol = step.groupBy || base.columns[0]?.name || "1";
   const fnNeedsCol = step.fn !== "count";
   const agg = applyAggregate(base, {

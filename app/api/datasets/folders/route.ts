@@ -12,14 +12,12 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET → 保持しているフォルダ一覧（空フォルダを含む）。 */
 async function getRoute(req: Request) {
   const path = new URL(req.url).searchParams.get("contents");
   if (path) return countRoute(path);
   return NextResponse.json({ folders: await listFolders() });
 }
 
-/** POST { path } → フォルダを作成（祖先も作成）。 */
 async function postRoute(req: Request) {
   const { path } = (await req.json().catch(() => ({}))) as { path?: string };
   if (!path || !path.trim())
@@ -28,13 +26,6 @@ async function postRoute(req: Request) {
   return NextResponse.json({ ok: true });
 }
 
-/**
- * PUT { source, name } → 名前の変更／{ source, parent } → 別の親へ移動。
- *
- * どちらも中身（配下のフォルダとデータセット）を連れて動く。
- * 断る理由は本文で返して画面に出す ―― 黙って何もしないと、
- * 「操作したのに変わらない」を利用者に考えさせることになる。
- */
 async function putRoute(req: Request) {
   const { source, name, parent } = (await req.json().catch(() => ({}))) as {
     source?: string;
@@ -50,11 +41,6 @@ async function putRoute(req: Request) {
   return NextResponse.json({ ok: true, path: to });
 }
 
-/**
- * DELETE ?path= → 空フォルダを削除。
- * ?contents=move を付けたときだけ、中身があっても削除する
- * （中のデータセットは消さずに 1 つ上へ移す）。
- */
 async function deleteRoute(req: Request) {
   const url = new URL(req.url);
   const path = url.searchParams.get("path");
@@ -64,7 +50,6 @@ async function deleteRoute(req: Request) {
   return NextResponse.json({ ok: true, moved: r.moved ?? 0 });
 }
 
-/** HEAD ?path= の代わり: GET ?contents= で中身の件数を返す（削除前の確認用）。 */
 async function countRoute(path: string) {
   return NextResponse.json(await folderContents(path));
 }

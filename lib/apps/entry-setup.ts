@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AppEntry, PipelineDef } from "@/lib/ontology/schema";
 import { appEntry } from "@/lib/ontology/schema";
 import { indexObjects } from "@/lib/ontology/schema";
-import { loadRegistry, setDashboard, writePipelineDef } from "@/lib/defs/loader";
+import { ensureGroup, loadRegistry, setDashboard, writePipelineDef } from "@/lib/defs/loader";
 import {
   getDatasetMeta,
   listDatasets,
@@ -19,23 +19,13 @@ import {
   type PlacedField,
 } from "@/lib/apps/entry";
 
-/**
- * 登録アプリの作成（登録先の用意）。server 専用。
- *
- * 登録先は 2 通り:
- * - **新しく作る**: 手入力のデータセット（主キー列だけ）と、オントロジーへ反映する
- *   オブジェクト化パイプラインを作る。項目はあとから足せる（足すと列が増える）。
- * - **既存のデータセットを選ぶ**: 列を項目として自動で並べる。オブジェクト化が無ければ作る。
- *
- * 作るものは定義（`defs/`）とデータセットの追加で、**実行の前に一覧を人に見せる**
- * （`plan` は何も書かない。`apply` を呼ぶのは、その一覧を見たうえでの確認のあと）。
- */
-
 const idPattern = /^[a-z][a-z0-9_]*$/;
 
 export const setupInput = z.object({
   appId: z.string().regex(idPattern, "英小文字で始まり、英小文字・数字・_ が使えます"),
   title: z.string().trim().min(1, "アプリ名を入力してください"),
+  group: z.string().optional(),
+  joinApp: z.string().optional(),
   source: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("new"), keyLabel: z.string().trim().min(1, "主キーの項目名を入力してください") }),
     z.object({ mode: z.literal("existing"), dataset: z.string().min(1) }),
@@ -47,11 +37,8 @@ export type SetupInput = z.infer<typeof setupInput>;
 type ObjectifyDef = Extract<PipelineDef, { kind: "objectify" }>;
 
 export type SetupPlan = {
-  /** これから作られるもの（人が読む一覧）。 */
   creates: string[];
-  /** 続けてよいか、人が決める注意。 */
   warnings: string[];
-  /** 入力先のデータセット（新規は作成後に決まるので名前だけ）。 */
   datasetName: string;
   columns: DatasetColumn[];
   keyColumn: string;
@@ -91,7 +78,6 @@ export async function planSetup(input: SetupInput): Promise<SetupPlan & { reuse:
     columns = existing.columns;
     keyColumn = existing.keyColumn ?? existing.columns[0]?.name ?? "";
     if (!keyColumn) throw new SetupError("選んだデータセットに列がありません");
-    // 全置換の取込が繋がっていると、取込のたびに登録した行が消える。止めずに、人に見せる
     warnings.push(...entrySetupWarnings(existing.name, replacingConnections(reg.connections, existing.name)));
     const others = entryTargetsOf(reg.dashboards, existing.id);
     if (others.length > 0)
@@ -126,7 +112,6 @@ export async function planSetup(input: SetupInput): Promise<SetupPlan & { reuse:
   return { creates, warnings, datasetName, columns, keyColumn, targetType, fields, reuse, existing };
 }
 
-/** 画面に返すのは作る一覧と注意だけ（内部の定義は返さない）。 */
 export async function previewSetup(input: SetupInput): Promise<SetupPlan> {
   const { reuse: _r, existing: _e, ...plan } = await planSetup(input);
   void _r;
@@ -135,7 +120,7 @@ export async function previewSetup(input: SetupInput): Promise<SetupPlan> {
 }
 
 export async function applySetup(input: SetupInput): Promise<{ appId: string; entry: AppEntry; targetType: string }> {
-  const plan = await planSetup(input); // 作る前に、もう一度すべて検証する
+  const plan = await planSetup(input);
   let datasetId: string;
   if (plan.existing) datasetId = plan.existing.id;
   else
@@ -147,7 +132,6 @@ export async function applySetup(input: SetupInput): Promise<{ appId: string; en
       })
     ).id;
 
-  // オブジェクト化（無ければ作る）。すべての列を同名の属性に写す
   if (!plan.reuse) {
     const def = (await writePipelineDef({
       kind: "objectify",
@@ -164,10 +148,12 @@ export async function applySetup(input: SetupInput): Promise<{ appId: string; en
     await runObjectify(def);
   }
 
+  if (input.joinApp && input.group) await ensureGroup(input.joinApp, input.group);
   const entry: AppEntry = { dataset: datasetId, key: input.key };
   await setDashboard({
     id: input.appId,
     title: input.title,
+    group: input.group,
     purpose: "entry",
     entry,
     tiles: plan.fields.map((f, i) => ({

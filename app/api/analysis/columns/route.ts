@@ -12,10 +12,6 @@ const body = z.object({
   pathId: z.string().min(1),
 });
 
-/**
- * POST { analysis, pathId } → ボードごとの入力列。
- * 問い合わせを投げないので、ボードを直すたびに呼んでよい。
- */
 export const POST = withValidation(body, async ({ analysis, pathId }) => {
   const columns = await contourColumns(analysis, pathId);
   return NextResponse.json({ ok: true, columns });

@@ -12,10 +12,6 @@ type ObjType = { type: string; label: string };
 type Field = { attribute: string; label: string; value: string | number | boolean };
 type Extraction = { object: string; objectLabel: string; fields: Field[]; note?: string };
 
-/**
- * 非構造化取込（PDF/画像 Vision）。書類をアップロード → AI(Vision)が対象オブジェクトの
- * 属性を抽出 → 確認・修正して取り込む。抽出対象は defs の属性定義から決まる（schema-driven）。
- */
 export function VisionIngest() {
   const [objects, setObjects] = useState<ObjType[]>([]);
   const [object, setObject] = useState("");

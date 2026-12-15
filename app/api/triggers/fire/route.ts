@@ -9,10 +9,6 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({ triggerId: z.string().min(1) });
 
-/**
- * POST { triggerId } → そのトリガーを今すぐ評価し、対象型の全件からフィルタ成立分に効果を適用。
- * schedule の定期監視モック・webhook（外部API連携）・手動「今すぐ実行」の共通入口。
- */
 async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {

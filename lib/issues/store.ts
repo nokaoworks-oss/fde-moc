@@ -1,14 +1,6 @@
 import { getControlConnection } from "@/lib/ontology/store";
 import { generateId } from "@/lib/utils";
 
-/**
- * アプリ内 issue（チケット）ストア（DuckDB, server専用）。
- * データ・定義の保守作業を追跡する（構想の「issueによるチケット管理」）。
- * ランタイムに増減するデータなので defs ではなく DB に置く。
- * target は任意の参照（例: "dataset:ds_xxx" / "object:sale" / "pipeline:pl_xxx"）。
- * 課題はブランチ横断で追うものなのでコントロールDBに置く。
- */
-
 export type Issue = {
   id: string;
   title: string;
@@ -93,16 +85,6 @@ export async function setIssueStatus(
   return true;
 }
 
-/**
- * 同じ件で開いている issue が無いときだけ起票する（純粋ではないが、ここ 1 か所）。
- *
- * 人が見ていない経路（API 連携の取り込みなど）から起票すると、相手が 5 分おきに
- * 送ってくるだけで issue が積み上がる。**消せない警告が積み上がると、やがて
- * 誰も読まなくなる** ―― 検証ルールの確認済みと同じ理由で、数を増やさない。
- *
- * 同じ件かどうかは「題名＋対象」で見る。だから題名には、どの列が問題かまで
- * 入れておくこと（列が変われば別の件として挙がる）。
- */
 export async function createIssueOnce(input: {
   title: string;
   body?: string;

@@ -71,9 +71,9 @@ describe("値の検証", () => {
   it("数値・日付・選択肢・はい/いいえを、属性の型で見る", () => {
     expect(attributeValueError("number", undefined, "1,234.5")).toBeUndefined();
     expect(attributeValueError("number", undefined, "abc")).toBeDefined();
-    expect(attributeValueError("number", undefined, " ")).toBeDefined(); // 空白だけは「空」ではなく誤り
+    expect(attributeValueError("number", undefined, " ")).toBeDefined();
     expect(attributeValueError("date", undefined, "2026-02-28")).toBeUndefined();
-    expect(attributeValueError("date", undefined, "2026-02-30")).toBeDefined(); // 存在しない日
+    expect(attributeValueError("date", undefined, "2026-02-30")).toBeDefined();
     expect(attributeValueError("date", undefined, "2026/02/01")).toBeDefined();
     expect(attributeValueError("enum", ["a", "b"], "a")).toBeUndefined();
     expect(attributeValueError("enum", ["a", "b"], "c")).toBeDefined();
@@ -90,7 +90,7 @@ describe("値の検証", () => {
     expect(fieldValueError("datetime", "2026-01-31 09:30")).toBeDefined();
     expect(fieldValueError("link", "https://example.com/a")).toBeUndefined();
     expect(fieldValueError("link", "/ontology/x")).toBeUndefined();
-    expect(fieldValueError("link", "javascript:alert(1)")).toBeDefined(); // 実行できるリンクは通さない
+    expect(fieldValueError("link", "javascript:alert(1)")).toBeDefined();
     expect(fieldValueError("link", "example.com")).toBeDefined();
     expect(fieldValueError("text", "なんでも")).toBeUndefined();
   });
@@ -117,10 +117,10 @@ describe("計算", () => {
     expect(evalCalc({ left: "qty", op: "+", right: "0.5" }, attrs)).toBe(3.5);
   });
   it("計算できないときは空（0 にして誤りを隠さない）", () => {
-    expect(evalCalc({ left: "qty", op: "/", right: "zero" }, attrs)).toBeUndefined(); // 0 割り
-    expect(evalCalc({ left: "qty", op: "+", right: "blank" }, attrs)).toBeUndefined(); // 空
-    expect(evalCalc({ left: "qty", op: "+", right: "text" }, attrs)).toBeUndefined(); // 数でない
-    expect(evalCalc({ left: "qty", op: "+", right: "nothing" }, attrs)).toBeUndefined(); // 無い属性
+    expect(evalCalc({ left: "qty", op: "/", right: "zero" }, attrs)).toBeUndefined();
+    expect(evalCalc({ left: "qty", op: "+", right: "blank" }, attrs)).toBeUndefined();
+    expect(evalCalc({ left: "qty", op: "+", right: "text" }, attrs)).toBeUndefined();
+    expect(evalCalc({ left: "qty", op: "+", right: "nothing" }, attrs)).toBeUndefined();
   });
 });
 

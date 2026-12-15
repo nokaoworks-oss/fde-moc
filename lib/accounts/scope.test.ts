@@ -14,11 +14,6 @@ import {
   canOpenLineageView,
 } from "./scope";
 
-/**
- * 認可の判断。**通してはいけないものを通さないこと** を先に確かめる。
- * 場面は被災者支援の実際の配り方（docs/agents/accounts.md）に合わせてある。
- */
-
 const SCOPES: Scope[] = [
   {
     id: "sc_mimamori",
@@ -73,7 +68,6 @@ describe("effectiveAccess", () => {
     });
     expect(canReadObject(a, "dv_support")).toBe(true);
     expect(canReadObject(a, "dv_victim_shared")).toBe(true);
-    // 健康調査は配っていない（委託先に病歴は渡さない）
     expect(canReadObject(a, "dv_assessment")).toBe(false);
     expect(canOpenDashboard(a, "dv_health_followup")).toBe(true);
     expect(canOpenDashboard(a, "dv_certificate_progress")).toBe(false);
@@ -137,7 +131,6 @@ describe("effectiveAccess", () => {
       ],
     });
     expect(a.capabilities).toEqual(["ontology:read"]);
-    // dv_victim_shared は両方の業務にあるが 1 つだけ
     expect([...a.objects].sort()).toEqual(["dv_assessment", "dv_support", "dv_victim_shared"]);
   });
 

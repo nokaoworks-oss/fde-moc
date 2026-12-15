@@ -2,13 +2,6 @@ import { describe, it, expect } from "vitest";
 import { watchedAttributes, fingerprintOf } from "./acks";
 import type { CheckDef } from "@/lib/ontology/schema";
 
-/**
- * 「確認済み」が失効する条件。
- *
- * ここが緩むと、確認済みが **あとから入った誤りを隠す蓋** になる。
- * 一度確認すれば以後どんな値でも黙る、という状態が一番まずい。
- */
-
 const def: CheckDef = {
   id: "c1",
   label: "借方科目が貸方残高",

@@ -6,19 +6,6 @@ import { Loader2, Search, LayoutGrid, LayoutDashboard, Plus } from "lucide-react
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-/**
- * どの業務アプリを開くかを選ぶ画面。
- *
- * **選ぶ単位はアプリ**（会計アプリ、サポートデスク…）で、画面ではない。
- * 1 つの業務は 1 画面では終わらない ―― 会計なら仕訳入力・仕訳帳・試算表…と
- * 続くので、画面を全部並べると「どれを開けばよいか」が分からなくなる。
- * アプリを開いたあとの画面の行き来は、アプリの中のタブで行う。
- *
- * どの画面が同じアプリかは定義（`group`）で宣言する。
- * 何をひとまとまりとするかは業務の都合で、コードが決めることではない。
- * 宣言の無いものは、その画面 1 つで 1 アプリとして扱う。
- */
-
 export type AppSummary = {
   id: string;
   title: string;
@@ -27,21 +14,13 @@ export type AppSummary = {
   tiles: number;
 };
 
-/** 一覧に出すアプリ 1 つ（画面が 1 つだけのこともある）。 */
 type Workshop = {
   name: string;
-  /** 開いたときに最初に出す画面。 */
   entry: string;
   screens: AppSummary[];
   description: string;
 };
 
-/**
- * 画面の一覧をアプリの一覧に畳む。
- *
- * `group` が宣言されていればその単位、無ければ画面 1 つで 1 アプリ。
- * 並びは受け取った順（API が束ね→表題で並べている）。
- */
 function toWorkshops(apps: AppSummary[]): Workshop[] {
   const out: Workshop[] = [];
   for (const a of apps) {
@@ -57,10 +36,6 @@ function toWorkshops(apps: AppSummary[]): Workshop[] {
   return out;
 }
 
-/**
- * 新しい業務アプリを作る入口。作る場所は、アプリを開く画面（編集モード・未保存の空のアプリ）。
- * 保存するまで定義は増えない（`/dashboard?new=1` は開くたびに新しい空のアプリを用意する）。
- */
 const NEW_APP_HREF = "/dashboard?new=1";
 const NEW_APP_CLASS =
   "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-sm text-primary hover:bg-accent";
@@ -80,7 +55,6 @@ export function WorkshopPicker() {
     const all = toWorkshops(apps ?? []);
     const t = q.trim().toLowerCase();
     if (!t) return all;
-    // 中の画面名でも当たるようにする（「試算表」で会計アプリに辿り着けるように）
     return all.filter((w) =>
       [w.name, w.description, ...w.screens.map((s) => s.title)].some((x) =>
         x.toLowerCase().includes(t),
@@ -141,8 +115,8 @@ export function WorkshopPicker() {
 
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {workshops.map((w) => (
-          <li key={w.name}>
-            {/* 開くのは URL なので、よく使うアプリはそのままブックマークできる */}
+          <li key={w.entry}>
+            {}
             <Link
               href={`/dashboard?id=${encodeURIComponent(w.entry)}`}
               className="flex h-full flex-col gap-2 rounded-lg border p-4 transition-colors hover:border-primary/50 hover:bg-accent/40"
@@ -159,7 +133,7 @@ export function WorkshopPicker() {
               {w.description && (
                 <p className="line-clamp-2 text-xs text-muted-foreground">{w.description}</p>
               )}
-              {/* 中に何があるかが分からないと、開いてよいか決められない */}
+              {}
               {w.screens.length > 1 && (
                 <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
                   {w.screens.map((s) => s.title).join("・")}

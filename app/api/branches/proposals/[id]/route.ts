@@ -7,10 +7,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * 提案の中身: 「何が変わるのか」（定義ファイルの差分）と「そのままマージできるか」（衝突）。
- * 差分を見ずにマージさせないための画面用データ。
- */
 async function getRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const proposal = await getProposal(id);
@@ -23,14 +19,9 @@ async function getRoute(_req: Request, ctx: { params: Promise<{ id: string }> })
 }
 
 const mergeBody = z.object({
-  /** 衝突ファイルごとに main / ブランチのどちらを採るか（論理パス defs/... をキーにする）。 */
   resolutions: z.record(z.string(), z.enum(["main", "branch"])).default({}),
 });
 
-/**
- * 提案をマージする。マージするのは定義だけで、データは持ち込まない
- * （ブランチには検証用・誤りのデータが入り得るため）。main 側は再ビルドで追随する。
- */
 async function postRoute(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const parsed = mergeBody.safeParse(await req.json().catch(() => ({})));

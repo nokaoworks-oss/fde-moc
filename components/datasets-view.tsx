@@ -5,7 +5,6 @@ import {
   Database,
   Loader2,
   Trash2,
-  Wand2,
   RefreshCw,
   Upload,
   Network,
@@ -21,22 +20,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MaterializePanel } from "@/components/materialize-panel";
-import { LockPanel } from "@/components/lock-panel";
 import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardContent } from "@/components/ui/card";
-import { TransformBuilder } from "@/components/transform-builder";
 import { ObjectifyPanel } from "@/components/objectify-panel";
 import { ColumnMappingDialog, type ColumnMismatch } from "@/components/column-mapping-dialog";
 import { Badge } from "@/components/ui/badge";
 import { IssueButton } from "@/components/issue-button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DatasetTable } from "@/components/dataset-table";
 import type { AttributeType } from "@/lib/ontology/schema";
 
 type Column = { name: string; type: AttributeType };
@@ -46,9 +36,9 @@ type Meta = {
   columns: Column[];
   rowCount: number;
   createdAt: string;
-  pipelineId?: string; // 有れば「派生（再計算可能）」、無ければ「取込元」
-  keyColumn?: string; // 主キー列（登録時に確定＝不変）
-  folder?: string; // 整理用フォルダのパス（"/" 区切り、空＝ルート）
+  pipelineId?: string;
+  keyColumn?: string;
+  folder?: string;
 };
 type Detail = { meta: Meta; rows: Record<string, unknown>[] };
 
@@ -60,22 +50,17 @@ const TYPE_LABEL: Record<AttributeType, string> = {
   enum: "選択肢",
 };
 
-/**
- * 登録済みデータセットの一覧＋ビュー。取込で確定・登録したデータを永続的に確認する。
- * これらは後続のパイプライン加工・結合(JOIN)・ユニオンの対象になる（土台）。
- */
 export function DatasetsView() {
   const [list, setList] = useState<Meta[] | null>(null);
   const [folders, setFolders] = useState<string[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [showBuilder, setShowBuilder] = useState(false);
   const [acting, setActing] = useState<string>("");
   const [notice, setNotice] = useState<string>("");
   const [showObjectify, setShowObjectify] = useState(false);
   const [addError, setAddError] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; kind: "dataset" | "folder" | "root"; target: string } | null>(null);
-  const [creating, setCreating] = useState<string | null>(null); // 新規フォルダ作成中の親パス（""=ルート, null=非作成）
+  const [creating, setCreating] = useState<string | null>(null);
   const [editingName, setEditingName] = useState<string | null>(null);
   const [mismatch, setMismatch] = useState<{ id: string; file: File; info: ColumnMismatch } | null>(
     null,
@@ -101,25 +86,21 @@ export function DatasetsView() {
       const datasets: Meta[] = d.datasets ?? [];
       setList(datasets);
       setFolders(f.folders ?? []);
-      // 他画面（リポジトリ等）から ?id= で来たら、そのデータセットのビューを開いてスクロール
       const id = new URLSearchParams(window.location.search).get("id");
       if (id && datasets.some((x) => x.id === id)) open(id, true);
     })().catch(() => {
       setList([]);
       setFolders([]);
     });
-    // 初回マウントのみ実行（open は安定参照でないため依存に含めない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function scrollToDetail() {
-    // レンダー確定後にスクロール（ダブルクリック・?id= 遷移時のみ）
     requestAnimationFrame(() =>
       detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
   }
 
-  // コンテキストメニューは画面クリックで閉じる
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -136,13 +117,6 @@ export function DatasetsView() {
     await loadList();
   }
 
-  /**
-   * フォルダを削除する。
-   *
-   * 中身があるときは、**何が起きるかを先に見せてから**消す。
-   * 中のデータセットは消さず 1 つ上へ移す ―― フォルダは置き場所の名札であって、
-   * データの入れ物ではないため（エクスプローラーと意図的に違える 1 点）。
-   */
   async function deleteFolder(path: string) {
     const url = `/api/datasets/folders?path=${encodeURIComponent(path)}`;
     const has = (await fetch(
@@ -158,7 +132,6 @@ export function DatasetsView() {
     await loadList();
   }
 
-  /** 中身ごと削除する（確認したあと）。 */
   async function deleteFolderWithContents(path: string) {
     setConfirmDelete(null);
     const res = await fetch(
@@ -182,11 +155,11 @@ export function DatasetsView() {
     setShowObjectify(false);
     setAddError("");
     try {
-      setDetail(await (await fetch(`/api/datasets/${id}`)).json());
+      setDetail(await (await fetch(`/api/datasets/${id}?limit=1`)).json());
     } finally {
       setLoadingDetail(false);
     }
-    if (scroll) scrollToDetail(); // シングルクリックでは呼ばない＝スクロールしない
+    if (scroll) scrollToDetail();
   }
 
   async function remove(id: string) {
@@ -244,33 +217,15 @@ export function DatasetsView() {
     }
   }
 
-  // 名前を変えているフォルダ（Windows と同じで、その場で書き換える）
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
-  /**
-   * 選んでいるデータセット（エクスプローラーと同じ複数選択）。
-   * Ctrl で足し引き、Shift で範囲。まとめてドラッグすると全部動く。
-   */
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  /** Shift の範囲選択の起点。 */
   const [anchor, setAnchor] = useState<string | null>(null);
-  /** 中身のあるフォルダを消そうとしている（確認を出す）。 */
   const [confirmDelete, setConfirmDelete] = useState<{
     path: string;
     datasets: number;
     folders: number;
   } | null>(null);
 
-  /**
-   * フォルダの名前を変える／別の親へ移す。
-   * 中身（配下のフォルダと、入っているデータセット）は一緒に動く。
-   */
-  /**
-   * 行をクリックしたとき。
-   *
-   * 素のクリックは「1 つ選んで中身を出す」（これまでと同じ）。
-   * Ctrl は足し引き、Shift は起点からの範囲。複数選んでいる間は
-   * 中身の表示を切り替えない ―― 選び直すたびに右側が入れ替わると落ち着かない。
-   */
   function pick(id: string, mod: { ctrl: boolean; shift: boolean }, order: string[]) {
     if (mod.shift && anchor) {
       const i = order.indexOf(anchor);
@@ -293,8 +248,6 @@ export function DatasetsView() {
     void open(id);
   }
 
-  // 画面に並ぶ順（Shift の範囲選択に使う）。描画に使うツリーから作るので、
-  // 見た目と範囲がずれない
   const tree = buildFolderTree(list ?? [], folders, (a, b) => a.name.localeCompare(b.name));
   const order = flattenDatasets(tree).map((d) => d.id);
 
@@ -306,17 +259,10 @@ export function DatasetsView() {
     });
     const data = await res.json().catch(() => ({}));
     setRenamingFolder(null);
-    // 断られた理由はそのまま出す。黙って戻ると「動かない」としか分からない
     if (!res.ok) return setNotice(data.error ?? "フォルダを変更できません");
     await loadList();
   }
 
-  /**
-   * データセットをフォルダへ移す。
-   *
-   * 選んでいるものを **まとめて**動かす（エクスプローラーと同じ）。
-   * 1 件ずつしか動かせないと、22 件を分類するのに 22 回ドラッグすることになる。
-   */
   async function moveFolder(ids: string[], folder: string) {
     if (ids.length === 0) return;
     setActing(ids.length > 1 ? `${ids.length}件を移動中…` : "フォルダ移動中…");
@@ -335,7 +281,6 @@ export function DatasetsView() {
     }
   }
 
-  /** ドラッグされたものを決める ―― 選択の中なら選択ごと、外なら掴んだ 1 件だけ。 */
   function dragged(id: string): string[] {
     return selected.has(id) && selected.size > 1 ? [...selected] : [id];
   }
@@ -351,10 +296,6 @@ export function DatasetsView() {
     }
   }
 
-  /**
-   * 取込ファイルでデータを差し替える。列名が一致しないときは黙って順番に倒さず、
-   * 対応表を出して人に決めてもらう（mapping を付けて送り直す）。
-   */
   async function replaceSource(id: string, file: File, mapping?: Record<string, string>) {
     setActing("差し替え・再計算中…");
     setNotice("");
@@ -369,7 +310,6 @@ export function DatasetsView() {
       type PutResult = { error?: string; mismatch?: ColumnMismatch; needsConfirm?: boolean };
       let res = await put(false);
       let data = (await res.json().catch(() => ({}))) as PutResult;
-      // 登録アプリの入力先への全置換は、止めて確認する。確認されたら続ける
       if (res.status === 409 && data.needsConfirm && window.confirm(data.error ?? "")) {
         res = await put(true);
         data = (await res.json().catch(() => ({}))) as PutResult;
@@ -414,17 +354,6 @@ export function DatasetsView() {
         </div>
       )}
 
-      {showBuilder && (
-        <TransformBuilder
-          datasets={list}
-          onSaved={() => {
-            setShowBuilder(false);
-            loadList();
-          }}
-          onClose={() => setShowBuilder(false)}
-        />
-      )}
-
       {list.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
@@ -440,23 +369,20 @@ export function DatasetsView() {
             className="py-3"
             onDragOver={(e) => e.preventDefault()}
             onClick={(e) => {
-              // 空きをクリックしたら選択を外す（エクスプローラーと同じ）
               if (e.target === e.currentTarget) setSelected(new Set());
             }}
             onDrop={(e) => {
               const ids = readDragIds(e.dataTransfer);
-              if (ids.length) moveFolder(ids, ""); // ルートへ移動
+              if (ids.length) moveFolder(ids, "");
               const src = e.dataTransfer.getData("folder");
               if (src) repathFolder(src, { parent: "" });
             }}
             onContextMenu={(e) => {
-              // 空きエリアの右クリック → ルートに新規フォルダ
               e.preventDefault();
               setMenu({ x: e.clientX, y: e.clientY, kind: "root", target: "" });
             }}
           >
-            {/* 右クリックだけだと気づけない。エクスプローラーと同じく、
-                見える場所にも「新しいフォルダ」を置く */}
+            {}
             <div className="mb-1 flex justify-end">
               <Button size="sm" variant="ghost" onClick={() => setCreating("")}>
                 <FolderPlus className="size-4" /> 新しいフォルダ
@@ -494,7 +420,7 @@ export function DatasetsView() {
         </Card>
       )}
 
-      {/* コンテキストメニュー（右クリック） */}
+      {}
       {menu && (
         <ContextMenu
           menu={menu}
@@ -559,7 +485,7 @@ export function DatasetsView() {
         />
       )}
 
-      {/* 差し替え用の隠しファイル入力（コンテキストメニューから起動） */}
+      {}
       <input
         ref={replaceInput}
         type="file"
@@ -579,11 +505,8 @@ export function DatasetsView() {
 
       {detail && !loadingDetail && (
         <div ref={detailRef} className="space-y-4">
-          {/* 選択中データセットからの主操作（他の操作は行の右クリックメニュー） */}
+          {}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => setShowBuilder(true)} disabled={!!acting}>
-              <Wand2 className="size-4" /> パイプラインを作成
-            </Button>
             {acting && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" /> {acting}
@@ -601,13 +524,8 @@ export function DatasetsView() {
             />
           )}
 
-          {/* 確定（書き戻し）の宣言がある派生データセットにだけ出る */}
+          {}
           <MaterializePanel datasetId={detail.meta.id} onDone={() => open(detail.meta.id)} />
-
-          {/* 締め（編集ロック）は元データ側にだけ掛ける */}
-          {detail.meta.pipelineId === undefined && (
-            <LockPanel datasetId={detail.meta.id} datasetName={detail.meta.name} />
-          )}
 
           <Card>
             <CardContent className="space-y-3 pt-5">
@@ -666,60 +584,17 @@ export function DatasetsView() {
                 </div>
               </div>
 
-              {detail.meta.rowCount > detail.rows.length && (
-                <div className="text-xs text-muted-foreground">
-                  先頭 {detail.rows.length} 行を表示（全 {detail.meta.rowCount} 行）
-                </div>
-              )}
-
-              <div className="rounded-lg border overflow-auto max-h-[480px]">
-                <Table>
-                  <TableHeader className="sticky top-0 bg-muted z-10">
-                    <TableRow>
-                      {detail.meta.columns.map((c) => {
-                        const isKey = c.name === detail.meta.keyColumn;
-                        return (
-                          <TableHead key={c.name} className="align-top py-2 min-w-[120px] h-auto">
-                            <div className="flex flex-col gap-0.5">
-                              <span className="flex items-center gap-1 text-xs font-medium text-foreground whitespace-nowrap">
-                                {isKey && <Key className="size-3 text-primary shrink-0" />}
-                                {c.name}
-                              </span>
-                              <Badge variant="secondary" className="text-[10px] w-fit">
-                                {TYPE_LABEL[c.type]}
-                              </Badge>
-                            </div>
-                          </TableHead>
-                        );
-                      })}
-                      {detail.meta.pipelineId === undefined && <TableHead className="w-8 h-auto" />}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {detail.rows.map((r, i) => (
-                      <TableRow key={i}>
-                        {detail.meta.columns.map((c) => (
-                          <TableCell key={c.name} className="whitespace-nowrap text-xs">
-                            {String(r[c.name] ?? "")}
-                          </TableCell>
-                        ))}
-                        {detail.meta.pipelineId === undefined && (
-                          <TableCell className="w-8">
-                            <button
-                              onClick={() => removeRow(detail.meta.id, Number(r.__rowid))}
-                              disabled={!!acting}
-                              className="text-muted-foreground hover:text-destructive"
-                              aria-label="行を削除"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <DatasetTable
+                key={detail.meta.id}
+                datasetId={detail.meta.id}
+                columns={detail.meta.columns}
+                keyColumn={detail.meta.keyColumn}
+                editable={detail.meta.pipelineId === undefined}
+                version={detail}
+                busy={!!acting}
+                typeLabel={TYPE_LABEL}
+                onRemoveRow={(rowid) => removeRow(detail.meta.id, rowid)}
+              />
               {detail.meta.pipelineId === undefined && (
                 <AddRowForm
                   columns={detail.meta.columns}
@@ -737,7 +612,6 @@ export function DatasetsView() {
   );
 }
 
-/** 手入力の行追加フォーム（取込元データセットのみ）。追加すると依存が連鎖再計算される。 */
 function AddRowForm({
   columns,
   keyColumn,
@@ -792,8 +666,6 @@ function AddRowForm({
   );
 }
 
-/* ---------- フォルダ構造（Windows 風） ---------- */
-
 import {
   buildFolderTree,
   countItems,
@@ -803,12 +675,6 @@ import {
 
 type MenuCb = (x: number, y: number, kind: "dataset" | "folder", target: string) => void;
 
-/**
- * ドラッグで運ばれてきたデータセットを読む。
- *
- * 1 件なら "id"、複数なら "ids"。受け取る側を 1 つにしておかないと、
- * 「フォルダへは複数入るのにルートへは 1 件しか戻せない」といった差が出る。
- */
 function readDragIds(dt: DataTransfer): string[] {
   const many = dt.getData("ids");
   if (many) {
@@ -816,7 +682,6 @@ function readDragIds(dt: DataTransfer): string[] {
       const v = JSON.parse(many) as unknown;
       if (Array.isArray(v)) return v.map((x) => String(x));
     } catch {
-      // 壊れていれば 1 件として読み直す
     }
   }
   const one = dt.getData("id");
@@ -827,16 +692,12 @@ type TreeProps = {
   node: FolderNode<Meta>;
   depth: number;
   selectedId?: string;
-  /** 選んでいるデータセット。 */
   selected: Set<string>;
   onPick: (id: string, mod: { ctrl: boolean; shift: boolean }) => void;
-  /** ドラッグで動かす対象（選択の中なら選択ごと）。 */
   onDragIds: (id: string) => string[];
   onOpen: (id: string, scroll?: boolean) => void;
   onMove: (ids: string[], folder: string) => void;
-  /** フォルダごと別の親へ移す。 */
   onMoveFolder: (source: string, parent: string) => void;
-  /** いま名前を変えているフォルダ（その行が入力欄になる）。 */
   renaming: string | null;
   onRename: (path: string, name: string) => void;
   onCancelRename: () => void;
@@ -871,7 +732,6 @@ function FolderBranch({ node, depth, ...rest }: TreeProps) {
   const [open, setOpen] = useState(true);
   const [dragOver, setDragOver] = useState(false);
 
-  // 名前を変えている最中は、その行を入力欄にする（エクスプローラーと同じ）
   if (renaming === node.path)
     return (
       <div>
@@ -942,9 +802,7 @@ function DatasetRow({
 }: {
   d: Meta;
   depth: number;
-  /** いま中身を出しているもの。 */
   current: boolean;
-  /** 選択に入っているもの。 */
   selected: boolean;
   onPick: (id: string, mod: { ctrl: boolean; shift: boolean }) => void;
   onDragIds: (id: string) => string[];
@@ -956,7 +814,6 @@ function DatasetRow({
       draggable
       onDragStart={(e) => {
         const ids = onDragIds(d.id);
-        // 複数なら ids、1 件なら id。受け取る側は readDragIds がどちらも読む
         if (ids.length > 1) e.dataTransfer.setData("ids", JSON.stringify(ids));
         else e.dataTransfer.setData("id", d.id);
       }}
@@ -990,7 +847,6 @@ function DatasetRow({
   );
 }
 
-/** 右クリックのコンテキストメニュー（Windows 風の操作一覧）。 */
 function ContextMenu({
   menu,
   list,
@@ -1061,12 +917,6 @@ function ContextMenu({
   );
 }
 
-/**
- * 名前変更のインライン入力。
- *
- * 既定で全選択しておく（エクスプローラーと同じ）。
- * Enter で確定、Esc で取り消し。
- */
 function RenameFolderInline({
   depth,
   current,
@@ -1098,7 +948,6 @@ function RenameFolderInline({
   );
 }
 
-/** 新規フォルダ作成のインライン入力（親パスの下に作る。"/" 区切りでネストも可）。 */
 function CreateFolderInline({
   parent,
   onCreate,

@@ -4,12 +4,6 @@ import type {
   ActionDecision,
 } from "@/lib/ai/types";
 
-/**
- * 汎用モックのアクションエージェント。指示文と各アクションのラベルの
- * 最長共通部分文字列でスコアし、最も合うアクションを選ぶ。
- * 特定のアクション名を直書きしないので、defs に足した任意のアクションに対応する。
- * 本物（LLM）実装に差し替えても契約（ActionAgent）は不変。
- */
 function longestCommonSubstring(a: string, b: string): number {
   let best = 0;
   const dp = Array(b.length + 1).fill(0);
@@ -41,7 +35,6 @@ export class MockActionAgent implements ActionAgent {
         bestId = a.id;
       }
     }
-    // 2文字以上一致したものだけ採用（誤爆を避ける）
     if (bestId && bestScore >= 2) return { kind: "run", actionId: bestId };
     return {
       kind: "none",

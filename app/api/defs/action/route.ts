@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({ action: actionDef });
 
-/** ノーコードのアクション追加: アクション部品を defs/actions に保存する。 */
 export const POST = withValidation(body, async ({ action }) => {
   const reg = await loadRegistry();
   if (!reg.objects.some((o) => o.type === action.object)) {

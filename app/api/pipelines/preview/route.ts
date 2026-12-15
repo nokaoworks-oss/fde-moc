@@ -9,10 +9,9 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({
   graph: pipelineGraph,
-  nodeId: z.string().min(1), // プレビューするノード（選択中のノード）
+  nodeId: z.string().min(1),
 });
 
-/** ノードグラフの指定ノードの出力をプレビュー（保存しない）。 */
 export const POST = withValidation(body, async ({ graph, nodeId }) => {
   return NextResponse.json(await previewGraphNode(graph, nodeId));
 });

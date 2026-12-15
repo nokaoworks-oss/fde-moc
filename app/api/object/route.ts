@@ -6,7 +6,6 @@ import { requireObject, visibleRows } from "@/lib/accounts/context";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/object?type=&id= → オブジェクト詳細＋関連（前後リンク） */
 async function getRoute(req: Request) {
   const sp = new URL(req.url).searchParams;
   const type = sp.get("type");

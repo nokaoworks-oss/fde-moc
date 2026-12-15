@@ -9,11 +9,6 @@ import {
   GraphCanvasLoading,
 } from "@/components/deferred-graph";
 
-/**
- * パイプラインの包み。**選ばれてから編集画面（＝図のライブラリを含む）を読み込む。**
- * 選択肢（保存済みのパイプライン）は定義の一覧から取る ―― 軽い口なので
- * 図のライブラリは要らない。
- */
 const PipelineEditor = dynamic(
   () => import("@/components/pipeline-editor").then((m) => m.PipelineEditor),
   { ssr: false, loading: () => <GraphCanvasLoading /> },

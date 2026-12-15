@@ -3,15 +3,6 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-/**
- * 別サービス向けの入口（4 本）。
- *
- * ここは **こちらが配ったサービスだけ**が通る経路で、人のログインを持たない。
- * 確かめたいのは次の 2 つ。
- *  - 合言葉が無ければ、何も返さない（データの形すら教えない）
- *  - 予約の排他が、HTTP 越しでも 1 本の呼び出しで成立する
- */
-
 const dir = path.join(os.tmpdir(), `fdemoc-service-${Date.now()}`);
 process.env.FDEMOC_DATA_DIR = dir;
 const TOKEN = "service-token-for-tests";

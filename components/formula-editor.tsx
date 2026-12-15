@@ -6,17 +6,6 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { describeFormula } from "@/lib/datasets/formula";
 import type { CalcOp, CompareOpName, FormulaDef, FormulaFn } from "@/lib/ontology/schema";
 
-/**
- * 計算列の式を組み立てる（パイプライン編集と分析ボード解析で共用）。
- *
- * ここは以前「SQL式」という 1 行の入力欄だった。`case when ... then ... end` を
- * 書ける人にしか計算列が作れず、ノーコードを名乗れていなかった。しかも打ち間違えても
- * 保存でき、気づくのはずっとあとの再計算のときだった。
- *
- * 式は木として組み立てる。どの値も「列 / 決まった値 / さらに計算」から選ぶだけなので、
- * SQL を知らなくても作れる。作った式は lib/datasets/formula.ts が SQL に翻訳する。
- */
-
 const KINDS: [FormulaDef["kind"], string][] = [
   ["column", "列の値"],
   ["value", "決まった値"],
@@ -47,7 +36,6 @@ const FNS: [FormulaFn, string][] = [
   ["length", "文字数"],
 ];
 
-/** 関数ごとに必要な値の数（不足分は空欄を出す）。 */
 const FN_ARITY: Record<FormulaFn, number> = {
   year: 1,
   month: 1,
@@ -73,7 +61,6 @@ export const COMPARE_OPS: [CompareOpName, string][] = [
   ["empty", "空"],
 ];
 
-/** 値を見ない演算子（右側の入力を出さない）。 */
 const NO_VALUE = new Set<CompareOpName>(["empty", "notEmpty"]);
 
 export const emptyFormula = (columns: string[]): FormulaDef => ({
@@ -81,7 +68,6 @@ export const emptyFormula = (columns: string[]): FormulaDef => ({
   column: columns[0] ?? "",
 });
 
-/** 種類を変えたときの初期値。今の式をなるべく引き継ぐ（作り直させない）。 */
 function switchKind(kind: FormulaDef["kind"], cur: FormulaDef, columns: string[]): FormulaDef {
   const base = emptyFormula(columns);
   switch (kind) {
@@ -387,7 +373,6 @@ function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-/** 計算列の 1 ステップ（列名＋式）。パイプライン編集と分析ボードで共用。 */
 export function ComputeEditor({
   name,
   formula,

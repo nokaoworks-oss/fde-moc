@@ -1,11 +1,5 @@
 import type { LineageState } from "./types";
 
-/**
- * ノードの配色条件（Foundry の Node coloring）。
- *
- * 凡例も 1 ノードの色も、どちらもこの 1 か所から取る。
- * 別々に書くと、色を足したときに凡例だけ古いままになる。
- */
 export type ColorBy = "kind" | "build" | "outOfDate" | "issues" | "lastBuilt";
 
 export const COLOR_BY_LABEL: Record<ColorBy, string> = {
@@ -60,16 +54,10 @@ export const LEGENDS: Record<Exclude<ColorBy, "kind">, Swatch[]> = {
 const pick = (list: Swatch[], key: string): Swatch =>
   list.find((s) => s.key === key) ?? GREY;
 
-/**
- * 1 ノードの色。凡例と同じ `key` を返すので、色と説明がずれない。
- * `now` を引数で受けるのは、経過時間の判定をテストできるようにするため。
- */
 export function swatchOf(by: Exclude<ColorBy, "kind">, s: LineageState, now = Date.now()): Swatch {
   if (by === "build") return pick(BUILD, s.build);
 
   if (by === "outOfDate") {
-    // データセット以外（パイプライン・オントロジー・利用側）は最新性の対象外。
-    // 列を持つのはデータセットだけなので、それを目印にする。
     if (s.columns === undefined) return GREY;
     if (s.outOfDate.data === "parent") return pick(OUT_OF_DATE, "parent");
     if (s.outOfDate.data === "ancestor") return pick(OUT_OF_DATE, "ancestor");

@@ -1,5 +1,6 @@
 import { getConnection, withTransaction } from "@/lib/ontology/store";
-import { conditionsToSql, kindLookup, type Condition } from "@/lib/ontology/filter";
+import { conditionsToSql, kindLookup, type Condition, type SqlFragment } from "@/lib/ontology/filter";
+import type { ListSource } from "@/lib/ontology/list-sql";
 import { type AttributeType, type EditLockDef } from "@/lib/ontology/schema";
 import { generateId } from "@/lib/utils";
 import {
@@ -19,15 +20,6 @@ import {
   lockedRows,
 } from "@/lib/datasets/locks";
 
-/**
- * データセット・ストア（DuckDB, server専用）。
- * 取込データを「スキーマ確定→登録」した結果を永続化する。
- * 各データセットは物理テーブル ds_<id>（列は堅牢性優先で VARCHAR 保持）として作られ、
- * 確定した型は datasets メタに記録する。加工・結合(JOIN)・ユニオン・集計はこの実テーブル
- * に対する SQL として実現する（＝土台）。派生データセットは生成元の変換スペック(spec)を
- * メタに保持し、再計算（元データ更新→再実行）できる。
- */
-
 export type DatasetColumn = { name: string; type: AttributeType };
 export type DatasetMeta = {
   id: string;
@@ -35,29 +27,15 @@ export type DatasetMeta = {
   columns: DatasetColumn[];
   rowCount: number;
   createdAt: string;
-  /** 中身が最後に変わった時刻。リネージの「最新性」はこれを上流と比べて判定する。 */
   updatedAt: string;
-  /** 作り直したときの定義の指紋。いまの定義と食い違えば「ロジックが古い」。取込元は無し。 */
   logicHash?: string;
-  /** 派生データセットの生成元パイプラインID（defs/pipelines/<id>.json が唯一の真実）。取込元は無し。 */
   pipelineId?: string;
-  /** 主キー列（行追加・変換の重複チェックに使う）。登録時に先頭列で確定＝以後不変。 */
   keyColumn?: string;
-  /** 整理用フォルダのパス（"/" 区切り。空＝ルート）。データ本体には影響しない。 */
   folder?: string;
-  /**
-   * ビューの定義 id（defs/views/<id>.json が唯一の真実）。入っていれば **行を持たない**。
-   * 実体は DuckDB の VIEW なので、読むたびに元データセットから合成される。
-   */
 };
 
-/** SQL 識別子を安全に引用（"→"" でエスケープ）。 */
 const qid = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
-/**
- * 主キー重複エラー。取込・変換・手入力すべての書き込み経路で一貫して投げる。
- * ルート側はこれを捕捉して 409 等で返す（呼び出し側で instanceof 判定可）。
- */
 export class DuplicateKeyError extends Error {
   constructor(
     readonly keyColumn: string,
@@ -69,10 +47,6 @@ export class DuplicateKeyError extends Error {
   }
 }
 
-/**
- * 締め（編集ロック）に阻まれた書き込み。
- * ルート側はこれを捕捉して 409 で返す（lib/api/with-validation.ts）。
- */
 export class EditLockedError extends Error {
   constructor(
     readonly lock: EditLockDef,
@@ -83,10 +57,6 @@ export class EditLockedError extends Error {
   }
 }
 
-/**
- * 読んだあとに別の人が先に書き換えていた（後勝ちの防止）。
- * ルート側はこれを捕捉して 409 で返す（lib/api/with-validation.ts）。
- */
 export class StaleWriteError extends Error {
   constructor(
     readonly expected: string,
@@ -100,7 +70,6 @@ export class StaleWriteError extends Error {
   }
 }
 
-/** 読んだときの印と今の姿が違えば止める。印が無ければ何もしない（既存経路は素通り）。 */
 function assertFresh(
   baseRevision: string | undefined,
   rows: Record<string, unknown>[],
@@ -111,13 +80,6 @@ function assertFresh(
   if (now !== baseRevision) throw new StaleWriteError(baseRevision, now);
 }
 
-/**
- * 締めに触れる書き込みなら投げる。**書き込み関数は必ずこれを通すこと。**
- *
- * 判定をルート側に置くと、書き込み経路が増えたときに付け忘れる。
- * 実際、行単位の API だけが締めを見ていて、取り込み直し・データセット削除・
- * API 連携取込は素通りしていた。だからここ（＝唯一書き込む場所）に置く。
- */
 async function assertNotLocked(id: string, touched: Record<string, unknown>[]): Promise<void> {
   if (touched.length === 0) return;
   const lock = lockFor({ editLocks: await loadEditLocks() }, id);
@@ -126,10 +88,6 @@ async function assertNotLocked(id: string, touched: Record<string, unknown>[]): 
   if (hit.length) throw new EditLockedError(lock, hit);
 }
 
-/**
- * いま締めの中にある行。締めの範囲だけを SQL で取るので、全行は読まない。
- * 判定条件は lockConditions が唯一の定義（JS と同じ意味で評価される）。
- */
 async function currentLockedRows(
   id: string,
   lock: EditLockDef,
@@ -142,14 +100,9 @@ async function currentLockedRows(
   return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
 }
 
-/**
- * 大量に書き換える操作（取り込み直し・差分マージ）の締め判定。
- * 締めの中の内容が前後で変わらないなら通す ―― 変わらないものは触れていない。
- */
 async function assertLockedPartUnchanged(
   meta: DatasetMeta,
   after: Record<string, unknown>[],
-  /** 影響を受ける既存行を絞る（差分マージは主キーが一致する行だけ触る）。 */
   affects: (row: Record<string, unknown>) => boolean = () => true,
 ): Promise<void> {
   const lock = lockFor({ editLocks: await loadEditLocks() }, meta.id);
@@ -160,7 +113,6 @@ async function assertLockedPartUnchanged(
   if (changed.length) throw new EditLockedError(lock, changed);
 }
 
-/** rows 内で keyColumn の値が重複するもの（空値は無視）。 */
 function internalDuplicates(
   rows: Record<string, unknown>[],
   keyColumn: string,
@@ -176,10 +128,6 @@ function internalDuplicates(
   return [...dup];
 }
 
-/**
- * DuckDB の行を JSON 安全化する。count(*) 等は BIGINT→JS BigInt になり
- * JSON.stringify で落ちるため Number に変換する。
- */
 export function jsonSafeRows(
   rows: Record<string, unknown>[],
 ): Record<string, unknown>[] {
@@ -190,11 +138,6 @@ export function jsonSafeRows(
   });
 }
 
-/**
- * 共有接続を取得し、datasets メタテーブルの存在を保証する（冪等）。
- * 接続キャッシュや hot-reload に依存せず、いつ呼ばれてもテーブルがある状態にする。
- * spec 列は後付けなので、既存DBには防御的に ALTER で足す。
- */
 async function ensure() {
   const c = await getConnection();
   await c.run(
@@ -204,21 +147,14 @@ async function ensure() {
        key_column varchar
      )`,
   );
-  // 後付けの列は「無ければ足す」。例外に頼って足すと、トランザクションの中で
-  // 呼ばれたときにその失敗が取引全体を巻き添えにする（DuckDB は abort する）。
   const have = new Set(await physicalColumns(c, "datasets"));
   for (const col of ["pipeline_id", "key_column", "folder", "updated_at", "logic_hash"])
     if (!have.has(col)) await c.run(`alter table datasets add column ${qid(col)} varchar`);
-  // ビュー（行をコピーしない和集合）は廃止した。パイプラインの union + deduplicate
-  // で同じことができ、あちらは後続の加工も続けられる。残しておくと、使われない
-  // 列のために分岐が残り続ける。
   if (have.has("view_id")) await c.run(`alter table datasets drop column "view_id"`);
-  // 整理用フォルダ（空フォルダも保持できるよう独立テーブルにする）
   await c.run(`create table if not exists dataset_folders (path varchar primary key)`);
   return c;
 }
 
-/** フォルダパスの正規化（前後空白/連続スラッシュ/前後スラッシュを畳む）。 */
 function normFolder(path: string): string {
   return path
     .split("/")
@@ -227,7 +163,6 @@ function normFolder(path: string): string {
     .join("/");
 }
 
-/** "a/b/c" → ["a","a/b","a/b/c"]（祖先パスを含む）。 */
 function ancestorPaths(path: string): string[] {
   const segs = normFolder(path).split("/").filter(Boolean);
   const out: string[] = [];
@@ -273,7 +208,6 @@ async function insertMeta(c: Conn, meta: DatasetMeta): Promise<void> {
   await pm.run();
 }
 
-/** SQL の出力で keyColumn が一意かを検証（重複があれば DuplicateKeyError）。派生データセット用。 */
 async function assertUniqueSql(c: Conn, sql: string, keyColumn: string): Promise<void> {
   const r = await c.run(
     `select ${qid(keyColumn)} as k from (${sql}) t
@@ -284,26 +218,13 @@ async function assertUniqueSql(c: Conn, sql: string, keyColumn: string): Promise
     throw new DuplicateKeyError(keyColumn, rows.map((x) => String(x.k ?? "")));
 }
 
-/** VARCHAR 列のテーブルを作り、行を挿入する（取込・差し替えで共用）。 */
-/** SQL の文字列リテラル。 */
 const lit = (s: string) => `'${String(s).replace(/'/g, "''")}'`;
 
-/** テーブルの物理的な列の並び（Appender は名前ではなく順序で書く）。 */
 async function physicalColumns(c: Conn, table: string): Promise<string[]> {
   const r = await c.run(`select name from pragma_table_info(${lit(table)})`);
   return ((await r.getRowObjects()) as { name: unknown }[]).map((x) => String(x.name));
 }
 
-/**
- * 行をまとめて書き込む（DuckDB の Appender）。
- *
- * 1 行ずつ INSERT すると 2 万行で 36 秒かかる。まとめれば 15ms で終わる。
- * **行を書く処理は必ずこれを通すこと。** ループの中で run() を呼ぶと、
- * 件数が増えた分だけそのまま遅くなる（1 行の追加に 200 秒かかっていた原因）。
- *
- * 値は列名で引き当てるので、呼び出し側が列順を気にしなくてよい
- * （列順に依存して取り違えるのは、取り込みで実際に踏んだ失敗の型）。
- */
 async function appendAll(
   c: Conn,
   table: string,
@@ -340,13 +261,12 @@ async function writeTable(
   await appendAll(c, tbl, rows);
 }
 
-/** 取込データをスキーマ確定して登録（物理テーブル作成＋メタ記録）。取込元＝spec無し。 */
 export async function registerDataset(input: {
   name: string;
   columns: DatasetColumn[];
   rows: Record<string, unknown>[];
 }): Promise<DatasetMeta> {
-  const key = input.columns[0]?.name; // 既定の主キーは先頭列
+  const key = input.columns[0]?.name;
   if (key) {
     const dup = internalDuplicates(input.rows, key);
     if (dup.length) throw new DuplicateKeyError(key, dup);
@@ -362,13 +282,10 @@ export async function registerDataset(input: {
     updatedAt: now,
     keyColumn: key,
   };
-  // テーブルだけ出来てメタが無い（＝画面に出ない幽霊）を作らない
   return withTransaction(async () => {
     const c = await ensure();
     await writeTable(c, id, input.columns, input.rows);
     await insertMeta(c, meta);
-    // 取り込んだ人と時刻を残す（行ごとの履歴は肥大するので、全置換と同じ要約 1 件）。
-    // 業務アプリが「作成者・作成日時」を出すとき、取込の行はこれを使う
     await recordChanges(id, meta.name, [
       { key: "(全行)", op: "insert", after: { rowCount: input.rows.length } },
     ]);
@@ -376,10 +293,6 @@ export async function registerDataset(input: {
   });
 }
 
-/**
- * SQL クエリ結果を新規データセットとして物理化する（変換=加工/結合/ユニオン/集計/型変換の保存）。
- * pipelineId（defs/pipelines の定義）を持つと「再計算できる派生データセット」になる。
- */
 export async function createDatasetFromQuery(input: {
   name: string;
   columns: DatasetColumn[];
@@ -387,7 +300,6 @@ export async function createDatasetFromQuery(input: {
   pipelineId?: string;
 }): Promise<DatasetMeta> {
   const c = await ensure();
-  // パイプライン変換の出力も主キー（先頭列）の一意性を検証する
   if (input.columns[0]) await assertUniqueSql(c, input.sql, input.columns[0].name);
   const id = newId(input.name);
   const tbl = tableOf(id);
@@ -402,7 +314,7 @@ export async function createDatasetFromQuery(input: {
     createdAt: now,
     updatedAt: now,
     pipelineId: input.pipelineId,
-    keyColumn: input.columns[0]?.name, // 既定の主キーは先頭列
+    keyColumn: input.columns[0]?.name,
   };
   await insertMeta(c, meta);
   return meta;
@@ -413,7 +325,6 @@ async function countRows(c: Conn, id: string): Promise<number> {
   return Number((((await r.getRowObjects())[0] ?? { n: 0 }) as { n: number }).n);
 }
 
-/** 実テーブルを数え直してメタの行数を合わせる。書き込みのたびに必ず通す。 */
 async function setRowCount(c: Conn, id: string): Promise<number> {
   const rowCount = await countRows(c, id);
   const p = await c.prepare(`update datasets set row_count=$1, updated_at=$2 where id=$3`);
@@ -432,17 +343,14 @@ function parseMeta(row: Record<string, unknown>): DatasetMeta {
     columns,
     rowCount: Number(row.row_count),
     createdAt: String(row.created_at),
-    // 後付けの列なので、既存の行には入っていない。作成時刻で代用する。
     updatedAt: String(row.updated_at ?? row.created_at),
     logicHash: row.logic_hash == null ? undefined : String(row.logic_hash),
     pipelineId: row.pipeline_id == null ? undefined : String(row.pipeline_id),
-    // 既存データ（key_column 未設定）は先頭列を既定の主キーとして扱う
     keyColumn: row.key_column == null ? columns[0]?.name : String(row.key_column),
     folder: row.folder == null ? "" : String(row.folder),
   };
 }
 
-/** 登録済みデータセットの一覧（新しい順）。 */
 export async function listDatasets(): Promise<DatasetMeta[]> {
   const c = await ensure();
   const r = await c.run("select * from datasets order by created_at desc");
@@ -459,20 +367,10 @@ async function getMeta(id: string): Promise<DatasetMeta | null> {
   return rows[0] ? parseMeta(rows[0]) : null;
 }
 
-/** データセットのメタ（列名・型・spec）を取得。変換の列検証・型引き継ぎ・再計算に使う。 */
 export async function getDatasetMeta(id: string): Promise<DatasetMeta | null> {
   return getMeta(id);
 }
 
-/**
- * データセットのメタ＋先頭 limit 件。
- *
- * limit は必須。既定値を持たせると「表示用の 200 件」のまま集計や採番に使われ、
- * 黙って足りない答えを返す（勘定科目マスタ 243 件のうち 200 件しか選択肢に出ず、
- * 伝票番号の採番も先頭 200 行の最大値で決まっていた）。
- * 全行を JS に載せずに済む用途は、下の distinctOptions / maxNumberSuffix のように
- * SQL 側で答えを出すこと。
- */
 export async function getDataset(
   id: string,
   limit: number,
@@ -480,9 +378,6 @@ export async function getDataset(
   const meta = await getMeta(id);
   if (!meta) return null;
   const c = await ensure();
-  // id は datasets メタに実在するもののみ（外部入力を直接テーブル名にしない）
-  // __rowid は行の手入力編集（削除）用。列メタには含まれないためテーブル表示には出ない。
-  //
   const r = await c.run(
     `select rowid as __rowid, * from ${qid(tableOf(id))} limit ${Number(limit)}`,
   );
@@ -490,16 +385,31 @@ export async function getDataset(
   return { meta, rows };
 }
 
-/**
- * 選択肢（値・表示名の組）を SQL で取り出す。マスタ全体を JS に載せない。
- *
- * where は定義で宣言された絞り込み条件で、意味は画面の絞り込み・検証ルールと同じ
- * （lib/ontology/filter.ts）。マスタには小計行や廃止コードのように
- * 「選ばせてはいけない行」が混ざるので、それを外すのはここの役目。
- * 並びはマスタの登録順のまま返す（コードの文字列順にすると 1399 が 171 より前に来る）。
- *
- * 列が見つからないときは投げる。空の選択肢を黙って返すと、定義の書き間違いに気づけない。
- */
+export async function datasetSource(id: string): Promise<{
+  meta: DatasetMeta;
+  src: ListSource;
+  run: (f: SqlFragment) => Promise<Record<string, unknown>[]>;
+} | null> {
+  const meta = await getMeta(id);
+  if (!meta) return null;
+  const c = await ensure();
+  const src: ListSource = {
+    from: qid(tableOf(id)),
+    base: { sql: "true", params: [] },
+    col: qid,
+    columns: meta.columns.map((col) => ({ name: col.name, label: col.name, type: col.type })),
+    select: "rowid as __rowid, *",
+    tieBreak: "rowid",
+  };
+  const run = async (f: SqlFragment) => {
+    const p = await c.prepare(f.sql);
+    f.params.forEach((v, i) => p.bindVarchar(i + 1, v));
+    const r = await p.run();
+    return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
+  };
+  return { meta, src, run };
+}
+
 export async function distinctOptions(
   id: string,
   valueColumn: string,
@@ -535,11 +445,6 @@ export async function distinctOptions(
   }));
 }
 
-/**
- * 「接頭辞＋数字」形式の値の最大値と桁数を SQL で求める（伝票番号の採番）。
- * 全行を読んで走査すると台帳が育つほど遅くなり、件数で打ち切ると
- * 使用済みの番号を採番して主キー重複で登録できなくなる。
- */
 export async function maxNumberSuffix(
   id: string,
   column: string,
@@ -561,13 +466,11 @@ export async function maxNumberSuffix(
   return { max: Number(row?.mx ?? 0), width: Number(row?.w ?? 0) };
 }
 
-/** 派生データセットを SQL から再構築（再計算）。列・行数メタも更新する。 */
 export async function rebuildDataset(
   id: string,
   input: { columns: DatasetColumn[]; sql: string; logicHash?: string },
 ): Promise<number> {
   const c = await ensure();
-  // 再計算後の出力も主キー（先頭列）の一意性を検証（差し替え前に判定＝壊れた状態を残さない）
   if (input.columns[0]) await assertUniqueSql(c, input.sql, input.columns[0].name);
   const tbl = tableOf(id);
   await c.run(`drop table if exists ${qid(tbl)}`);
@@ -586,7 +489,6 @@ export async function rebuildDataset(
   return rowCount;
 }
 
-/** データセット名を変更する（パイプライン編集で出力名を変えたとき等）。 */
 export async function renameDataset(id: string, name: string): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta || !name.trim()) return false;
@@ -598,25 +500,6 @@ export async function renameDataset(id: string, name: string): Promise<boolean> 
   return true;
 }
 
-/**
- * 取込データセットに列を足す（server専用）。
- *
- * 要件マップを読み直して属性が増えたとき、入れ物に列が無いと値を入れる道が無い。
- * 反復ヒアリングは本流なので、2 回目以降に属性が増えるのは例外ではない。
- *
- * **足すだけ**。既にある列は触らず、既存行はその列が空のまま残る
- * ―― ここで何か埋めると値の捏造になる。埋めるのは人。
- *
- * 派生データセットには足さない。あちらの列はパイプラインが決めるので、
- * ここで足しても次の再計算で消える（消えたことに誰も気づけない）。
- *
- * 行の履歴には記録しない。あれは行単位の記録（insert/update/delete）で、
- * 列の増減を入れると偽の行変更として一覧に出る。「なぜ増えたか」は
- * オブジェクト化パイプラインの定義（Git）側に残る。
- *
- * 締め（編集ロック）は行を見る仕組みなので、行を触らないここには構造上かからない
- * ―― 締めが守っているのは閉じた期間の**値**で、空の列を足すことは値を変えない。
- */
 export async function addDatasetColumns(
   id: string,
   columns: DatasetColumn[],
@@ -632,8 +515,6 @@ export async function addDatasetColumns(
     const add = columns.filter((x) => !have.has(x.name));
     if (add.length === 0) return { added: [] };
 
-    // 物理列はすべて varchar（取込データセットの既存の作り方と同じ）。
-    // 宣言上の型は meta 側だけが持つ。
     const tbl = tableOf(id);
     for (const col of add)
       await c.run(`alter table ${qid(tbl)} add column ${qid(col.name)} varchar`);
@@ -646,12 +527,11 @@ export async function addDatasetColumns(
   });
 }
 
-/** 整理用フォルダを設定する（"/" 区切りのパス。空でルートへ移動）。データ本体には影響しない。 */
 export async function setFolder(id: string, folder: string): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
   const norm = normFolder(folder);
-  if (norm) await createFolder(norm); // 移動先フォルダ（と祖先）を確実に存在させる
+  if (norm) await createFolder(norm);
   const c = await ensure();
   const p = await c.prepare(`update datasets set folder=$1 where id=$2`);
   p.bindVarchar(1, norm);
@@ -660,14 +540,12 @@ export async function setFolder(id: string, folder: string): Promise<boolean> {
   return true;
 }
 
-/** 保持しているフォルダパスの一覧（空フォルダを含む）。 */
 export async function listFolders(): Promise<string[]> {
   const c = await ensure();
   const r = await c.run(`select path from dataset_folders order by path`);
   return ((await r.getRowObjects()) as { path: unknown }[]).map((x) => String(x.path));
 }
 
-/** フォルダを作成する（祖先パスも冪等に作成）。 */
 export async function createFolder(path: string): Promise<void> {
   const norm = normFolder(path);
   if (!norm) return;
@@ -681,17 +559,6 @@ export async function createFolder(path: string): Promise<void> {
   }
 }
 
-/** フォルダを削除する（データセット・サブフォルダを含まない空フォルダのみ）。 */
-/**
- * フォルダの名前を変える／別の親へ移す。
- *
- * 名前の変更も移動も、やることは同じ「パスの先頭の付け替え」なので 1 つにしてある。
- * 配下のフォルダと、そこに入っているデータセットの所属も一緒に付け替える ――
- * 片方だけ変えると、画面から消えたように見えるデータセットが出る。
- *
- * 断る場面（自分の中へ移す・同名が既にある・使えない名前）は
- * `lib/folders/path.ts` に寄せてある。リポジトリ側と同じ規則にするため。
- */
 export async function repathFolder(
   from: string,
   to: string,
@@ -700,11 +567,10 @@ export async function repathFolder(
   const problem = repathProblem(from, to, folders);
   if (problem) return { ok: false, reason: problem };
   const map = repathMap(folders, from, to);
-  if (map.size === 0) return { ok: true }; // 変化なし
+  if (map.size === 0) return { ok: true };
 
   return withTransaction(async () => {
     const c = await ensure();
-    // 移動先の親（と祖先）を先に作っておく。無い親の下には置けない
     await createFolder(normalizeFolderPath(to));
     for (const [before, after] of map) {
       const up = await c.prepare(
@@ -724,7 +590,6 @@ export async function repathFolder(
   });
 }
 
-/** フォルダの中にあるもの（配下のフォルダと、そこに入っているデータセット）。 */
 export async function folderContents(
   path: string,
 ): Promise<{ datasets: number; folders: number }> {
@@ -738,16 +603,6 @@ export async function folderContents(
   };
 }
 
-/**
- * フォルダを削除する。
- *
- * **中のデータセットは消さず、1 つ上のフォルダへ移す。**
- * ここはエクスプローラーと意図的に違える ―― フォルダは置き場所の名札であって、
- * データの入れ物ではない。名札を外した拍子に台帳が消えるほうが驚きが大きい。
- *
- * 中身があるときは `withContents` を明示させる。既定で畳めてしまうと、
- * 「空だと思って消したら 50 件が動いていた」が起きる。
- */
 export async function deleteFolder(
   path: string,
   withContents = false,
@@ -761,7 +616,6 @@ export async function deleteFolder(
   const parent = parentFolderOf(norm);
   return withTransaction(async () => {
     const c = await ensure();
-    // 中のデータセットは親へ。配下のフォルダに入っていたものも同じ場所に集める
     const mv = await c.prepare(
       `update datasets set folder=$1 where folder=$2 or starts_with(coalesce(folder,''), $3)`,
     );
@@ -779,7 +633,6 @@ export async function deleteFolder(
   });
 }
 
-/** rowid を指定して 1 行読む（履歴の変更前を取るため）。 */
 async function readRow(id: string, rowid: number): Promise<Record<string, unknown> | null> {
   const c = await ensure();
   const r = await c.run(
@@ -789,7 +642,6 @@ async function readRow(id: string, rowid: number): Promise<Record<string, unknow
   return rows[0] ?? null;
 }
 
-/** 指定列の値が一致する行をすべて読む（履歴の変更前・グループ置換用）。 */
 async function readRowsByKey(
   id: string,
   column: string,
@@ -804,7 +656,6 @@ async function readRowsByKey(
   return jsonSafeRows((await r.getRowObjects()) as Record<string, unknown>[]);
 }
 
-/** 主キー（など）の値が一致する行を 1 件読む。行番号つき（訂正の相手）。無ければ null。 */
 export async function findRowByKey(
   id: string,
   column: string,
@@ -815,19 +666,13 @@ export async function findRowByKey(
   return (await readRowsByKey(id, column, value.trim()))[0] ?? null;
 }
 
-/** 指定列の既存値の集合を返す（主キー重複チェック用）。 */
 export async function keyValues(id: string, column: string): Promise<Set<string>> {
   const c = await ensure();
-  // column は呼び出し元でメタ実在を検証済みの列名のみ渡すこと（qid でエスケープ）
   const r = await c.run(`select distinct ${qid(column)} as k from ${qid(tableOf(id))}`);
   const rows = (await r.getRowObjects()) as { k: unknown }[];
   return new Set(rows.map((x) => String(x.k ?? "").trim()));
 }
 
-/**
- * 指定列の値が一致する行をまとめて削除する。
- * 確定（書き戻し）のやり直しで、古い確定行を捨ててから入れ直すのに使う。
- */
 export async function deleteRowsByKey(
   id: string,
   column: string,
@@ -856,7 +701,6 @@ export async function deleteRowsByKey(
   });
 }
 
-/** 取込元データセットに行を追記（手入力・API受信）。 */
 export async function appendRows(
   id: string,
   rows: Record<string, unknown>[],
@@ -866,7 +710,6 @@ export async function appendRows(
   return withTransaction(async () => {
     await assertNotLocked(id, rows);
     const c = await ensure();
-    // 主キー検証: バッチ内の重複＋既存行との重複を拒否
     const key = meta.keyColumn ?? meta.columns[0]?.name;
     if (key) {
       const dupIn = internalDuplicates(rows, key);
@@ -893,7 +736,6 @@ export async function appendRows(
   });
 }
 
-/** 取込元データセットの1行を削除（rowid 指定）。 */
 export async function deleteRow(
   id: string,
   rowid: number,
@@ -903,7 +745,6 @@ export async function deleteRow(
   if (!meta) return false;
   return withTransaction(async () => {
     const c = await ensure();
-    // 行は物理削除するので、消える中身を先に履歴へ写しておく
     const before = await readRow(id, rowid);
     assertFresh(baseRevision, before ? [before] : [], meta.columns.map((x) => x.name));
     await assertNotLocked(id, before ? [before] : []);
@@ -921,10 +762,6 @@ export async function deleteRow(
   });
 }
 
-/**
- * 行を 1 件書き換える（訂正）。変更前後を履歴に残す。
- * 主キーの変更は許さない（別の行にすり替わると履歴が追えなくなる）。
- */
 export async function updateRow(
   id: string,
   rowid: number,
@@ -939,7 +776,6 @@ export async function updateRow(
 
     const key = meta.keyColumn ?? meta.columns[0]?.name;
     const names = meta.columns.map((c) => c.name);
-    // 読んだあとに誰かが直していないか（後勝ちの防止）
     assertFresh(baseRevision, [before], names);
     const after: Record<string, unknown> = {};
     for (const n of names) after[n] = n in values ? values[n] : before[n];
@@ -947,7 +783,6 @@ export async function updateRow(
     if (key && String(after[key] ?? "").trim() !== String(before[key] ?? "").trim())
       return { ok: false, error: `主キー「${key}」は変更できません` };
 
-    // 変更前・変更後のどちらかが締め内なら止める（締めをまたぐ移動も防ぐ）
     await assertNotLocked(id, [before, after]);
 
     const c = await ensure();
@@ -967,11 +802,6 @@ export async function updateRow(
   });
 }
 
-/**
- * ある列の値が一致する行のまとまりを、丸ごと差し替える（伝票 1 枚の訂正）。
- * 明細の増減を伴う訂正は 1 行ずつでは表せないので、まとまり単位で置き換える。
- * 履歴には「消えた行」と「入った行」を同じ操作として残す。
- */
 export async function replaceGroup(
   id: string,
   column: string,
@@ -992,8 +822,6 @@ export async function replaceGroup(
 
   return withTransaction(async () => {
     const before = await readRowsByKey(id, column, value);
-    // 呼び出したときの姿と違えば止める。伝票 1 枚を 2 人で直すと
-    // あとから保存したほうが黙って勝ち、先の訂正が痕跡なく消える。
     assertFresh(baseRevision, before, meta.columns.map((x) => x.name));
     await assertNotLocked(id, [...before, ...rows]);
     const c = await ensure();
@@ -1023,14 +851,12 @@ export async function replaceGroup(
   });
 }
 
-/** 取込元データセットの中身を差し替え（元データ更新）。列は既存のまま行を入れ替える。 */
 export async function replaceImportedRows(
   id: string,
   rows: Record<string, unknown>[],
 ): Promise<DatasetMeta | null> {
   const meta = await getMeta(id);
   if (!meta) return null;
-  // 主キー検証: 差し替えデータ内での重複を拒否
   const key = meta.keyColumn ?? meta.columns[0]?.name;
   if (key) {
     const dup = internalDuplicates(rows, key);
@@ -1038,10 +864,8 @@ export async function replaceImportedRows(
   }
   return withTransaction(async () => {
     const c = await ensure();
-    // 全行入れ替えでも、締めた期の中身が同じなら触れていない
     await assertLockedPartUnchanged(meta, rows);
     await writeTable(c, id, meta.columns, rows);
-    // 取込のやり直しは行数が大きい。全行を写すと履歴が肥大するので要約 1 件にする
     await recordChanges(id, meta.name, [
       {
         key: "(全行)",
@@ -1054,7 +878,6 @@ export async function replaceImportedRows(
   });
 }
 
-/** 差分マージ（upsert）: 主キーで照合し、一致する行は上書き・不一致の行は追加する。 */
 export async function upsertRows(
   id: string,
   rows: Record<string, unknown>[],
@@ -1066,20 +889,16 @@ export async function upsertRows(
   const names = meta.columns.map((col) => col.name);
   const tbl = tableOf(id);
 
-  // 新データ内で主キー重複があれば拒否
   const dup = internalDuplicates(rows, key);
   if (dup.length) throw new DuplicateKeyError(key, dup);
 
   return withTransaction(async () => {
     const c = await ensure();
-    // 差分マージが触るのは主キーが一致する行だけ。その範囲で締めを判定する
     const incoming = new Set(rows.map((r) => String(r[key] ?? "").trim()));
     await assertLockedPartUnchanged(meta, rows, (r) =>
       incoming.has(String(r[key] ?? "").trim()),
     );
 
-    // 新データを一時テーブルへまとめて入れ、主キーが一致する既存行を捨てて入れ直す。
-    // 1 行ずつ update/insert を撃つと件数に比例して遅くなる（2万行で 36 秒）。
     const staging = `_upsert_${id}`;
     await c.run(`drop table if exists ${qid(staging)}`);
     await c.run(
@@ -1091,7 +910,6 @@ export async function upsertRows(
     try {
       await appendAll(c, staging, rows);
 
-      // 入れ替え前に「既にある／新しく増える」を数える（呼び出し側へ返す件数）
       const cnt = await c.run(
         `select
            count(*) filter (where t.${qid(key)} is not null) as upd,
@@ -1103,7 +921,6 @@ export async function upsertRows(
       updated = Number(c0?.upd ?? 0);
       inserted = Number(c0?.ins ?? 0);
 
-      // 上書きで消える中身を、消す前に読む（差分マージだけ履歴が空白だった）
       if (updated > 0 && updated <= HISTORY_DETAIL_LIMIT) {
         const r = await c.run(
           `select t.* from ${qid(tbl)} t where trim(coalesce(t.${qid(key)}, '')) in
@@ -1130,14 +947,8 @@ export async function upsertRows(
   });
 }
 
-/** 履歴に 1 行ずつ残す上限。これを超える取込は要約 1 件にする（履歴の肥大を防ぐ）。 */
 const HISTORY_DETAIL_LIMIT = 500;
 
-/**
- * 差分マージの履歴。件数が小さければ 1 行ずつ、大きければ要約 1 件。
- * どちらにしても「いつ・誰が・何件を上書きしたか」は必ず残す
- * ―― 記録が無い経路があると、帳簿全体の信用がそこから崩れる。
- */
 async function recordMerge(
   id: string,
   name: string,
@@ -1172,17 +983,13 @@ async function recordMerge(
   );
 }
 
-/** データセットを削除（物理テーブル＋メタ）。 */
 export async function deleteDataset(id: string): Promise<boolean> {
   const meta = await getMeta(id);
   if (!meta) return false;
-  // 締めた期が 1 行でも入っているなら、台帳ごと消すのも「動かす」こと
   const lock = lockFor({ editLocks: await loadEditLocks() }, id);
   if (lock) await assertNotLocked(id, await currentLockedRows(id, lock));
   return withTransaction(async () => {
     const c = await ensure();
-    // 台帳ごと消えることも記録に残す。行の削除だけ履歴があって
-    // 「データセットごと消した」が残らないなら、履歴は当てにならない
     await recordChanges(id, meta.name, [
       {
         key: "(データセット)",

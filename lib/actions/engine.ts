@@ -1,12 +1,6 @@
 import type { ActionDef } from "@/lib/ontology/schema";
 import { getObject, upsertObject } from "@/lib/ontology/store";
 
-/**
- * 汎用アクションエンジン（server専用）。ActionDef を解釈して業務操作を実行する。
- * 特定の業務・状態名はコードに持たず、すべて defs/actions から受け取る。
- */
-
-/** その型・状態で実行可能なアクション一覧（when ガードを満たすもの） */
 export function availableActions(
   actions: ActionDef[],
   type: string,
@@ -19,7 +13,6 @@ export function availableActions(
   );
 }
 
-/** アクションを実行（ガード再確認 → 効果を適用） */
 export async function applyAction(
   actions: ActionDef[],
   actionId: string,

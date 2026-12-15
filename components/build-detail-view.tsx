@@ -5,14 +5,7 @@ import Link from "next/link";
 import { ChevronRight, GitBranch, Copy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/builds-view";
 
 type Stage = { name: string; startedAt: string; finishedAt?: string };
@@ -57,7 +50,7 @@ export function BuildDetailView({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
-      {/* パンくず＋アクション */}
+      {}
       <div className="flex flex-wrap items-center gap-2">
         <nav className="flex items-center gap-1 text-sm">
           <Link href="/builds" className="text-muted-foreground hover:text-foreground">ビルド</Link>
@@ -71,7 +64,7 @@ export function BuildDetailView({ id }: { id: string }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-        {/* Build 情報 */}
+        {}
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Build 情報</CardTitle></CardHeader>
           <CardContent className="text-sm">
@@ -101,12 +94,12 @@ export function BuildDetailView({ id }: { id: string }) {
           </CardContent>
         </Card>
 
-        {/* 進行状況（ガント）＋データセット */}
+        {}
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm">Build の進行状況（ガントチャート）</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {/* ステージ凡例 */}
+              {}
               <div className="flex flex-wrap gap-3 text-[11px]">
                 {build.stages.map((s, i) => (
                   <span key={i} className="inline-flex items-center gap-1.5">
@@ -115,7 +108,7 @@ export function BuildDetailView({ id }: { id: string }) {
                   </span>
                 ))}
               </div>
-              {/* タイムライン */}
+              {}
               <div className="relative h-7 rounded bg-muted/50 overflow-hidden">
                 {build.stages.map((s, i) => {
                   const start = new Date(s.startedAt).getTime() - t0;
@@ -141,42 +134,43 @@ export function BuildDetailView({ id }: { id: string }) {
             </CardContent>
           </Card>
 
-          {/* データセット別の結果 */}
+          {}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm">再構築されたデータセット</CardTitle></CardHeader>
             <CardContent>
               {build.datasets.length === 0 ? (
                 <p className="text-sm text-muted-foreground">再構築対象の派生はありませんでした。</p>
               ) : (
-                <div className="rounded-lg border overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="text-xs">データセット</TableHead>
-                        <TableHead className="text-xs">実行開始時</TableHead>
-                        <TableHead className="text-xs">実行時間</TableHead>
-                        <TableHead className="text-xs">行数</TableHead>
-                        <TableHead className="text-xs">ステータス</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {build.datasets.map((d, i) => (
-                        <TableRow key={i}>
-                          <TableCell className="text-sm">{d.name}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{fmtTime(d.startedAt)}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{fmtMs(d.ms)}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground tabular-nums">{d.rowCount.toLocaleString()}</TableCell>
-                          <TableCell><StatusBadge status={d.status} /></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTable
+                  columns={[
+                    { key: "name", header: "データセット", attr: { name: "name", label: "データセット", type: "string" } },
+                    { key: "startedAt", header: "実行開始時", attr: { name: "startedAt", label: "実行開始時", type: "date" }, className: "text-muted-foreground" },
+                    { key: "ms", header: "実行時間", attr: { name: "ms", label: "実行時間", type: "number" }, className: "text-muted-foreground" },
+                    { key: "rowCount", header: "行数", attr: { name: "rowCount", label: "行数", type: "number" }, className: "text-muted-foreground tabular-nums" },
+                    { key: "status", header: "ステータス", attr: { name: "status", label: "ステータス", type: "string" } },
+                  ]}
+                  rows={build.datasets}
+                  rowKey={(_, i) => i}
+                  local
+                  cell={(d, col) =>
+                    col.key === "startedAt" ? (
+                      fmtTime(d.startedAt)
+                    ) : col.key === "ms" ? (
+                      fmtMs(d.ms)
+                    ) : col.key === "rowCount" ? (
+                      d.rowCount.toLocaleString()
+                    ) : col.key === "status" ? (
+                      <StatusBadge status={d.status} />
+                    ) : (
+                      d.name
+                    )
+                  }
+                />
               )}
             </CardContent>
           </Card>
 
-          {/* コンソール・ログ */}
+          {}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm">コンソール・ログ</CardTitle></CardHeader>
             <CardContent>

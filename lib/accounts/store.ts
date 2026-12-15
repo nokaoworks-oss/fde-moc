@@ -1,22 +1,6 @@
 import { getControlConnection } from "@/lib/ontology/store";
 import type { Member, Role } from "./roles";
 
-/**
- * 作業空間の名簿（DuckDB, server 専用）。
- *
- * **ログインそのものはここに無い。** 認証・パスワード・招待は発行元（Supabase）が持つ
- * （`lib/auth/session.ts` の方針）。この表が決めるのは「その人がこの作業空間で
- * 何をしてよいか」だけ。だから利用者を消しても、相手のログインは消えない。
- *
- * **defs ではなく DB に置く。** defs は作業空間の人が画面から編集できるので、
- * 役割を defs に置くと一般ユーザーが自分を管理者にできる。
- * 入ってよいかを判定するものを、入る側が書き換えられてはいけない
- * （`FDEMOC_ALLOWED_PLANS` を環境変数に置いているのと同じ理由）。
- *
- * 置き場はコントロール DB なので、作業空間ごとに物理的に分かれる
- * （`lib/storage/paths.ts`）。呼び出し側はテナントを意識しない。
- */
-
 async function ensure() {
   const c = await getControlConnection();
   await c.run(
@@ -25,14 +9,11 @@ async function ensure() {
        member_role varchar, added_at varchar
      )`,
   );
-  // あとから足した列。作り直すと登録済みの役割が消えるので alter で足す
-  // （`access_scopes` の行の条件と同じ扱い）
   for (const col of ["display_name", "last_seen_at", "idp_groups"])
     await c.run(`alter table members add column if not exists ${col} varchar`);
   return c;
 }
 
-/** JSON の列を文字列の配列に戻す。壊れていたら空（所属が増える側に倒さない）。 */
 function strings(v: unknown): string[] {
   try {
     const parsed: unknown = JSON.parse(String(v ?? "[]"));
@@ -47,7 +28,6 @@ function parse(row: Record<string, unknown>): Member {
     userId: String(row.user_id),
     email: String(row.email ?? ""),
     displayName: String(row.display_name ?? ""),
-    // 不明な値は一般ユーザーに倒す。管理者に倒すと、値が壊れただけで権限が増える
     role: row.member_role === "admin" ? "admin" : "member",
     addedAt: String(row.added_at ?? ""),
     lastSeenAt: String(row.last_seen_at ?? ""),
@@ -63,7 +43,6 @@ export async function listMembers(): Promise<Member[]> {
   return ((await r.getRowObjects()) as Record<string, unknown>[]).map(parse);
 }
 
-/** 追加、または役割の上書き。同じ人を 2 回足しても増えない。 */
 export async function putMember(input: {
   userId: string;
   email: string;
@@ -95,18 +74,10 @@ export async function putMember(input: {
   return member;
 }
 
-/**
- * 発行元から来た写し（氏名・メール・IdP グループ）と最終ログインを書き直す。
- *
- * **役割には触らない。** ここはログインのたびに走るので、役割まで書くと
- * 管理者が画面で変えた値が、本人の次のログインで黙って戻る。
- * 書くかどうかの判断は `needsIdentityRefresh`（純関数）側にある。
- */
 export async function refreshIdentity(input: {
   userId: string;
   email: string;
   displayName: string;
-  /** null なら触らない（IdP からグループが届いていない＝未設定）。 */
   idpGroups: string[] | null;
 }): Promise<void> {
   const c = await ensure();

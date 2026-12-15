@@ -43,7 +43,6 @@ type RepoResponse = {
   foldersConfig?: { folders?: string[]; assignments?: Record<string, string> };
 };
 
-/** リポジトリの中身を取りに行くだけ（反映は呼び出し側）。 */
 const fetchRepo = (): Promise<RepoResponse> =>
   fetch("/api/repository").then((r) => r.json());
 
@@ -119,11 +118,8 @@ export function RepositoryView() {
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState("");
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
-  // 断られた理由を出すため。黙って戻ると「操作したのに変わらない」としか分からない
   const [error, setError] = useState("");
 
-  // 取得（fetchRepo）と反映（apply）を分ける。効果の中で同期的に setState すると
-  // 描画のあとにもう一度描画が走る（React の set-state-in-effect）
   const apply = useCallback((d: RepoResponse) => {
     setItems(d.items ?? []);
     setFolders(d.foldersConfig?.folders ?? []);
@@ -135,10 +131,6 @@ export function RepositoryView() {
     fetchRepo().then(apply);
   }, [apply]);
 
-  /**
-   * フォルダの名前を変える。
-   * 中身（配下のフォルダと、割り当てた定義）は一緒に動く。
-   */
   async function handleRenameFolder(path: string, name: string) {
     if (!name.trim() || name.trim() === path.split("/").pop()) return;
     const res = await fetch("/api/repository/folders", {
@@ -314,7 +306,7 @@ export function RepositoryView() {
         <Card>
           <CardContent className="py-4 space-y-1">
             {error && <p className="mb-2 text-sm text-destructive">{error}</p>}
-            {/* ルートフォルダ作成 */}
+            {}
             <div className="flex items-center gap-2 mb-3 pb-3 border-b">
               <FolderPlus className="size-4 shrink-0 text-muted-foreground" />
               <Input
@@ -329,7 +321,7 @@ export function RepositoryView() {
               </Button>
             </div>
 
-            {/* フォルダツリー */}
+            {}
             {tree.map((node) => (
               <RepoFolderNode
                 key={node.path}
@@ -350,7 +342,7 @@ export function RepositoryView() {
               />
             ))}
 
-            {/* ルート直下（未整理） */}
+            {}
             <div
               className={`min-h-[8px] rounded transition-colors ${
                 dragOverTarget === "__root__" ? "bg-primary/10 ring-1 ring-primary/30" : ""
@@ -417,7 +409,6 @@ function RepoFolderNode({
   const [open, setOpen] = useState(true);
   const [adding, setAdding] = useState(false);
   const [subName, setSubName] = useState("");
-  // 名前を変えている最中は、その行の名前を入力欄にする（エクスプローラーと同じ）
   const [renaming, setRenaming] = useState(false);
   const [newFolderName, setNewFolderName] = useState(node.name);
   const isDragOver = dragOverTarget === node.path;
@@ -513,7 +504,7 @@ function RepoFolderNode({
       </div>
       {open && (
         <div style={{ paddingLeft: 14 }}>
-          {/* サブフォルダ作成インライン */}
+          {}
           {adding && (
             <div className="flex items-center gap-1.5 py-1">
               <FolderPlus className="size-3 shrink-0 text-muted-foreground" />
@@ -535,7 +526,7 @@ function RepoFolderNode({
             </div>
           )}
 
-          {/* 子フォルダ */}
+          {}
           {node.children.map((child) => (
             <RepoFolderNode
               key={child.path}
@@ -557,7 +548,7 @@ function RepoFolderNode({
             />
           ))}
 
-          {/* フォルダ内アイテム */}
+          {}
           {folderItems.map((item) => (
             <ItemRow
               key={item.id}
@@ -613,8 +604,7 @@ function ItemRow({
       >
         <Icon className="size-3.5 shrink-0 text-primary/80" />
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
-        {/* 種別はアイコンでも分かる。幅が足りないときは名前を優先する
-            （名前が読めないと、何が入っているフォルダなのか分からない） */}
+        {}
         <span className="ml-auto hidden shrink-0 text-[10px] text-muted-foreground xl:inline">
           {CAT_LABEL[item.category]}
         </span>

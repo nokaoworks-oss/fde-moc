@@ -6,7 +6,6 @@ import { loadRegistry, setPrintSettings } from "@/lib/defs/loader";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 帳票の共通見出し（発行元・注記）。 */
 async function getRoute() {
   return NextResponse.json({ settings: (await loadRegistry()).printSettings });
 }

@@ -1,23 +1,10 @@
-/**
- * 「選んだ型と、その ひとつ隣」の関係だけを並べる（オントロジー画面のマップ）。
- *
- * データの流れ（どこから作られたか）はここでは扱わない ―― それはデータ来歴
- * （lib/lineage）の仕事で、あちらはデータセット・パイプライン・ダッシュボードまで
- * 通して描く。この画面に要るのは「いまどの型を見ているか」と
- * 「その型が何とつながっているか」の 2 つだけ。
- *
- * 向きは定義どおり **参照する型 → 参照される型** に固定する。
- * レイアウトの都合で逆に引くと、同じリンクが来歴と反対を向き、
- * 画面を移った人には関係が反転して見える。
- */
-
 export type RelObject = {
   type: string;
   label: string;
   links: { name: string; label: string; to: string; cardinality: "one" | "many" }[];
+  size?: { rows: number; columns: number };
 };
 
-/** 列: 0 = この型を参照している型 / 1 = 選択中 / 2 = この型が参照している型。 */
 export type RelNode = { id: string; depth: 0 | 1 | 2; label: string };
 export type RelEdge = { id: string; from: string; to: string; label: string };
 
@@ -38,11 +25,9 @@ export function relationGraph(objects: RelObject[], selectedType?: string): Rela
 
   const labelOf = new Map(objects.map((o) => [o.type, o.label]));
 
-  // 自分 → 相手（右）。定義に無い型を指しているリンクは描けないので外す。
   const out = selected.links.filter((l) => labelOf.has(l.to) && l.to !== selected.type);
   const rightTypes = [...new Set(out.map((l) => l.to))];
 
-  // 相手 → 自分（左）。両方向あるものは右に寄せて、札を 2 枚に割らない。
   const incoming = objects.flatMap((o) =>
     o.type === selected.type
       ? []
@@ -71,7 +56,6 @@ export function relationGraph(objects: RelObject[], selectedType?: string): Rela
       to: nodeId(l.to),
       label: edgeLabel(l),
     })),
-    // 自分自身へのリンク（親子など）は札を増やさず輪で描く。
     ...selected.links
       .filter((l) => l.to === selected.type)
       .map((l) => ({

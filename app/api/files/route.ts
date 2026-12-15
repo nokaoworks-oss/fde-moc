@@ -6,11 +6,6 @@ import { MAX_FILE_BYTES, saveFile } from "@/lib/ontology/records";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * POST /api/files（multipart/form-data の file）→ { id, name, size }
- * 業務アプリの「添付ファイル」項目の実体を受ける。1 つずつ、上限 10MB。
- * 記録に結びつけるのは、そのあとの POST /api/objects/record（ここは置くだけ）。
- */
 async function postRoute(req: Request) {
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");

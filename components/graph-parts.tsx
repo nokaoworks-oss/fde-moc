@@ -2,10 +2,18 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, ExternalLink, type LucideIcon } from "lucide-react";
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  ExternalLink,
+  GitFork,
+  LayoutDashboard,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import type { Node } from "@xyflow/react";
-
-/* ---------- 位置の永続化 ---------- */
 
 export function loadPos(key: string): Record<string, { x: number; y: number }> {
   if (typeof window === "undefined") return {};
@@ -21,8 +29,6 @@ export function savePos(key: string, nodes: Node[]) {
   localStorage.setItem(key, JSON.stringify(map));
 }
 
-/* ---------- ノード色定義 ---------- */
-
 export type GraphNodeKind =
   | "dataset"
   | "derived"
@@ -35,14 +41,21 @@ export const KIND_COLORS: Record<
   GraphNodeKind,
   { bg: string; border: string; label: string }
 > = {
-  // 色はブランドのグラデーション（スカイ → ペリウィンクル → ブラッシュ）の中から取る。
-  // 取り込み→生成 は同じスカイの濃淡にして「出どころが同じ」ことを色でも示す。
   dataset: { bg: "#c3dcf7", border: "#8fc6ee", label: "取り込みデータセット" },
   derived: { bg: "#dfe9f8", border: "#aec7e4", label: "パイプライン生成データセット" },
   pipeline: { bg: "#d4cdee", border: "#b7b1e2", label: "パイプライン" },
   object: { bg: "#f9d4e3", border: "#f7bed3", label: "オントロジー" },
   dashboard: { bg: "#ecd7ee", border: "#cfa9d6", label: "業務アプリ" },
   app: { bg: "#ecd7ee", border: "#cfa9d6", label: "業務アプリ部品" },
+};
+
+export const KIND_ICON: Record<GraphNodeKind, LucideIcon> = {
+  dataset: Database,
+  derived: GitFork,
+  pipeline: GitFork,
+  object: Box,
+  dashboard: LayoutDashboard,
+  app: Zap,
 };
 
 export function nodeStyle(
@@ -61,21 +74,9 @@ export function nodeStyle(
   };
 }
 
-/* ---------- 自動レイアウト ---------- */
-
 export type LayoutNode = { id: string; depth: number };
 export type LayoutEdge = { from: string; to: string };
 
-/**
- * つながりから各ノードの深さ（左から何列目か）を求める。
- *
- * 入ってくる辺が無いノードが 0 列目。あとは「親の最大 + 1」。
- * `layoutNodes` は深さを受け取る側なので、深さを持たないグラフ
- * （パイプラインの定義など）はこれを通してから渡す。
- *
- * 循環があっても止まらないようにしている ―― パイプラインは本来 DAG だが、
- * 壊れた定義で画面が真っ白になるより、不格好でも描けたほうが直せる。
- */
 export function depthsOf(
   ids: string[],
   edges: LayoutEdge[],
@@ -87,7 +88,7 @@ export function depthsOf(
   const visiting = new Set<string>();
   const walk = (id: string): number => {
     if (depth[id] !== undefined) return depth[id];
-    if (visiting.has(id)) return 0; // 循環。ここで打ち切る
+    if (visiting.has(id)) return 0;
     visiting.add(id);
     const ps = (parents.get(id) ?? []).filter((p) => ids.includes(p));
     const d = ps.length === 0 ? 0 : Math.max(...ps.map(walk)) + 1;
@@ -99,18 +100,8 @@ export function depthsOf(
   return depth;
 }
 
-/** ReactFlow の既定の曲線（bezier）の曲がり具合。制御点を水平に伸ばす割合。 */
 const CURVATURE = 0.25;
 
-/**
- * 線が、ある列の横幅のところで通る高さの幅（＝通り道）。
- *
- * 線は端から端へ直接引かれる（途中の列には寄らない）。だから「間の列に
- * 場所を空ける」だけでは足りない ―― **線が実際に通るところ**を求めて、
- * そこへノードを置かないようにする。
- * 既定の曲線は、両端から水平に伸びる制御点を持つ 3 次ベジエ。式を解かずに
- * 刻んで調べる ―― 本数も刻み数も小さいので、これで足りる。
- */
 function curveBand(
   from: { x: number; y: number },
   to: { x: number; y: number },
@@ -119,8 +110,8 @@ function curveBand(
   nodeW: number,
   nodeH: number,
 ): [number, number] | null {
-  const p0 = { x: from.x + nodeW, y: from.y + nodeH / 2 }; // 右端の中央から出る
-  const p3 = { x: to.x, y: to.y + nodeH / 2 }; // 左端の中央へ入る
+  const p0 = { x: from.x + nodeW, y: from.y + nodeH / 2 };
+  const p3 = { x: to.x, y: to.y + nodeH / 2 };
   const c = Math.abs(p3.x - p0.x) * CURVATURE;
   const at = (t: number, a: number, b: number, cc: number, d: number) => {
     const u = 1 - t;
@@ -139,20 +130,6 @@ function curveBand(
   return lo === Infinity ? null : [lo, hi];
 }
 
-/**
- * 深さ（列）と、つながりの重心で並べる。**最初に描くときに重ならないこと**を
- * 受け持つ ―― ノード同士が重ならないのはもちろん、列を飛び越える線が
- * 途中の列のノードを突っ切らないようにする。
- *
- * 重なりは人には見えない ―― 線がノードを横切っていても、ただ線が引いて
- * あるようにしか見えず、つながりを読み違えたことに気づけない。
- *
- * 人があとから重なる場所へ動かすのは構わない（本人が動かしたと分かる）ので、
- * ここは最初の 1 回だけの話。
- *
- * 通り道は両端の位置が決まらないと求まらず、ノードを避けると両端も動く。
- * そこで数回だけ繰り返し、動かなくなったら止める。
- */
 export function layoutNodes(
   nodes: LayoutNode[],
   edges: LayoutEdge[],
@@ -190,14 +167,12 @@ export function layoutNodes(
 
   const xOf = (depth: number) => depth * colGap + originX;
 
-  /** 列を飛び越える線だけが通り道を作る（隣どうしは間に列が無い）。 */
   const longEdges = edges.filter((e) => {
     const a = depthOf.get(e.from);
     const b = depthOf.get(e.to);
     return a !== undefined && b !== undefined && b - a > 1;
   });
 
-  /** 1 周ぶんの配置。`bands` はその列で避ける高さの範囲。 */
   const placeAll = (
     bands: Map<number, [number, number][]>,
   ): Record<string, { x: number; y: number }> => {
@@ -217,7 +192,6 @@ export function layoutNodes(
       let nextY = originY;
       for (const { node: n, avgY } of sorted) {
         let y = avgY !== null ? Math.max(avgY, nextY) : nextY;
-        // 通り道にかかるなら、その下へ退ける（かかり続ける間くり返す）
         for (let guard = 0; guard < avoid.length + 1; guard++) {
           const hit = avoid.find(([lo, hi]) => y < hi && lo < y + nodeH);
           if (!hit) break;
@@ -233,13 +207,6 @@ export function layoutNodes(
   let pos = placeAll(new Map());
   if (longEdges.length === 0) return pos;
 
-  /**
-   * 通り道を空ける。
-   *
-   * ここでは重心で並べ直さない ―― 並べ直すたびに重心が動くと、避けたぶんが
-   * また別の列を押して、いつまでも落ち着かない（実際に振れた）。
-   * **順番を保ったまま下へ退ける**だけにする。高さは増える一方なので必ず止まる。
-   */
   const push = (bands: Map<number, [number, number][]>) => {
     const moved: Record<string, { x: number; y: number }> = {};
     for (const dep of depths) {
@@ -251,7 +218,7 @@ export function layoutNodes(
         for (let guard = 0; guard <= avoid.length; guard++) {
           const hit = avoid.find(([lo, hi]) => y < hi && lo < y + nodeH);
           if (!hit) break;
-          y = hit[1] + (rowGap - nodeH); // 通り道の下へ、1 行ぶん空けて
+          y = hit[1] + (rowGap - nodeH);
         }
         moved[n.id] = { x: xOf(n.depth), y };
         nextY = y + rowGap;
@@ -260,17 +227,6 @@ export function layoutNodes(
     return moved;
   };
 
-  /*
-   * 退けると線の端も動くので、通り道も動く。追いかけ続けると落ち着かないうえに
-   * 図がどんどん縦に伸びるので、**2 周で切り上げる**。
-   * 乱数で作った 60 本の DAG で測った（1 ノード 160×40、既定の間隔）:
-   *   0 周 線がノードを通る図 55/60・のべ 263 本・最大の高さ  490px
-   *   1 周                   29/60・    112 本・           664px
-   *   2 周                   22/60・     83 本・           713px  ← ここ
-   *   3 周                   20/60・     68 本・           850px
-   *  12 周                   11/60・     31 本・          1837px（縦に伸びすぎ）
-   * ノード同士の重なりはどの周でも 0 ―― あちらは常に守られる。
-   */
   for (let round = 0; round < 2; round++) {
     const bands = new Map<number, [number, number][]>();
     for (const e of longEdges) {
@@ -289,8 +245,6 @@ export function layoutNodes(
   return pos;
 }
 
-
-/* ---------- 右クリックメニュー ---------- */
 
 export type CtxMenuState<K extends string = string> = {
   x: number;
@@ -338,8 +292,6 @@ export function useGraphContextMenu<K extends string>() {
   return { ctx, setCtx, menuRef, onNodeContextMenu, onPaneClick, go };
 }
 
-/* ---------- メニュー項目 ---------- */
-
 export function ContextMenuItem({
   icon: Icon,
   label,
@@ -370,12 +322,44 @@ export function ContextMenuLink({
   return <ContextMenuItem icon={ExternalLink} label={label} onClick={onClick} />;
 }
 
-/* ---------- 凡例 ---------- */
+export type MenuEntry = {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick: () => void;
+  separator?: boolean;
+};
 
-/**
- * グラフの凡例。Foundry に合わせて **色・説明・件数** を並べ、2 列に折り返す。
- * 件数があると「赤が 6 件ある」が一目で分かる（数えなくて済む）。
- */
+export function GraphContextMenu({
+  ctx,
+  menuRef,
+  entries,
+}: {
+  ctx: NonNullable<CtxMenuState<GraphNodeKind>>;
+  menuRef: React.RefObject<HTMLDivElement | null>;
+  entries: MenuEntry[];
+}) {
+  const Icon = KIND_ICON[ctx.kind];
+  return (
+    <div
+      ref={menuRef}
+      className="fixed z-50 min-w-[200px] rounded-md border bg-popover shadow-lg py-1"
+      style={{ top: ctx.y, left: ctx.x }}
+    >
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b mb-1">
+        <Icon className="size-4" />
+        <span className="text-sm font-medium truncate">{ctx.label}</span>
+      </div>
+      <div className="px-3 pb-1 text-[11px] text-muted-foreground">{KIND_COLORS[ctx.kind].label}</div>
+      {entries.map((e) => (
+        <Fragment key={e.label}>
+          {e.separator && <div className="border-t my-1" />}
+          <ContextMenuItem icon={e.icon} label={e.label} onClick={e.onClick} />
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 export function GraphLegend({
   kinds,
   labels,
@@ -415,7 +399,49 @@ export function GraphLegend({
   );
 }
 
-/* ---------- Foundry 風の道具箱 ---------- */
+export type Swatch = { key: string; bg: string; border: string; label: string; count?: number };
+
+export function GraphKeyPanel({
+  top,
+  kinds,
+  labels,
+  counts,
+  swatches,
+  note,
+}: {
+  top?: React.ReactNode;
+  kinds?: readonly GraphNodeKind[];
+  labels?: Partial<Record<GraphNodeKind, string>>;
+  counts?: Partial<Record<GraphNodeKind, number>>;
+  swatches?: Swatch[];
+  note?: React.ReactNode;
+}) {
+  return (
+    <div className="absolute top-3 right-3 z-10 w-[280px] rounded-md border bg-card/95 backdrop-blur px-2.5 py-2 space-y-1.5 text-[11px] shadow-sm">
+      {top}
+      {swatches ? (
+        swatches.map((sw) => (
+          <div key={sw.key} className="flex items-center gap-1.5">
+            <span
+              className="inline-block size-3 rounded-sm shrink-0"
+              style={{ background: sw.bg, border: `1px solid ${sw.border}` }}
+            />
+            <span className="text-muted-foreground">{sw.label}</span>
+            {sw.count !== undefined && <span className="text-muted-foreground/70">({sw.count})</span>}
+          </div>
+        ))
+      ) : (
+        <GraphLegend
+          kinds={kinds ?? []}
+          labels={labels}
+          counts={counts}
+          className="static border-0 bg-transparent p-0 shadow-none"
+        />
+      )}
+      {note && <div className="text-muted-foreground">{note}</div>}
+    </div>
+  );
+}
 
 export type ToolButton = {
   icon: LucideIcon;
@@ -426,26 +452,18 @@ export type ToolButton = {
   title?: string;
 };
 
-/**
- * グラフ画面の道具箱。Foundry の graph tools に合わせて
- * 「アイコンの下に小さな文字」を置き、まとまりごとに縦線で区切る。
- *
- * 画面ごとに並べ直すと見た目がずれるので、3 画面ともこれを使う。
- */
-/**
- * 道具箱のボタンの見た目。
- * ポップオーバーの引き金など GraphToolbar の外に置くボタンも、同じ形にするため外に出す。
- */
 export const TOOL_BTN =
   "flex flex-col items-center justify-center gap-1 px-2.5 py-1 rounded transition-colors hover:bg-accent/70 text-foreground disabled:opacity-40 disabled:cursor-not-allowed";
 
 export const TOOL_BTN_LABEL = "text-[10px] leading-none text-muted-foreground whitespace-nowrap";
 
+export type ToolCustom = { key: string; custom: React.ReactNode };
+
 export function GraphToolbar({
   groups,
   right,
 }: {
-  groups: ToolButton[][];
+  groups: (ToolButton | ToolCustom)[][];
   right?: React.ReactNode;
 }) {
   return (
@@ -453,18 +471,22 @@ export function GraphToolbar({
       {groups.map((g, gi) => (
         <Fragment key={gi}>
           {gi > 0 && <span className="w-px bg-border mx-1.5 my-1" />}
-          {g.map((b) => (
-            <button
-              key={b.label}
-              onClick={b.onClick}
-              disabled={b.disabled}
-              title={b.title ?? b.label}
-              className={`${TOOL_BTN} ${b.active ? "bg-accent" : ""}`}
-            >
-              <b.icon className="size-4" />
-              <span className={TOOL_BTN_LABEL}>{b.label}</span>
-            </button>
-          ))}
+          {g.map((b) =>
+            "custom" in b ? (
+              <Fragment key={b.key}>{b.custom}</Fragment>
+            ) : (
+              <button
+                key={b.label}
+                onClick={b.onClick}
+                disabled={b.disabled}
+                title={b.title ?? b.label}
+                className={`${TOOL_BTN} ${b.active ? "bg-accent" : ""}`}
+              >
+                <b.icon className="size-4" />
+                <span className={TOOL_BTN_LABEL}>{b.label}</span>
+              </button>
+            ),
+          )}
         </Fragment>
       ))}
       {right && <div className="ml-auto flex items-center gap-2 pl-2">{right}</div>}
@@ -472,15 +494,6 @@ export function GraphToolbar({
   );
 }
 
-/* ---------- Foundry 風のノードの札 ---------- */
-
-/**
- * グラフのノードの見た目。
- *
- * Foundry に合わせて、上段に名前、必要なら細い仕切りを挟んで補足（列数・行数）を置く。
- * **上流・下流の開閉は札の中の端に置く** ―― 外に丸ボタンを出すと、
- * ノードが密なときに隣の札と重なって押し間違える。
- */
 export function GraphNodeCard({
   icon: Icon,
   title,
@@ -488,6 +501,7 @@ export function GraphNodeCard({
   bg,
   border,
   selected,
+  tag,
   badge,
   badgeTitle,
   onLeft,
@@ -502,6 +516,7 @@ export function GraphNodeCard({
   bg: string;
   border: string;
   selected?: boolean;
+  tag?: string;
   badge?: number;
   badgeTitle?: string;
   onLeft?: () => void;
@@ -510,8 +525,6 @@ export function GraphNodeCard({
   rightOpen?: boolean;
   width?: number;
 }) {
-  // 矢羽根は常に外向き（左＝上流、右＝下流）。Foundry と同じで、向きは変えない。
-  // 畳んであるかは濃さで示す ―― 向きを変えると「どちらが上流か」が読めなくなる。
   const chevron = (dir: "left" | "right") => {
     const open = dir === "left" ? leftOpen : rightOpen;
     const C = dir === "left" ? ChevronLeft : ChevronRight;
@@ -553,6 +566,9 @@ export function GraphNodeCard({
         <span className="flex-1 truncate text-center" title={title}>
           {title}
         </span>
+        {tag && (
+          <span className="shrink-0 rounded bg-primary px-1 text-[9px] text-primary-foreground">{tag}</span>
+        )}
         {onRight ? chevron("right") : null}
       </div>
       {meta !== undefined && (

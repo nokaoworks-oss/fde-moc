@@ -13,17 +13,11 @@ import {
   matchesGroups,
 } from "./filter";
 
-/**
- * 絞り込みと検証で共有する比較。
- * ここが場所によって違う意味になると、画面の件数と検証の件数が食い違って
- * どちらも信用できなくなる。境界をテストで固定しておく。
- */
-
 describe("cmp", () => {
   it("両方が数値なら数値として比べる（文字列比較だと 9 > 10 になる）", () => {
-    expect(cmp("9", "10")).toBe(1 - 2); // -1
+    expect(cmp("9", "10")).toBe(1 - 2);
     expect(cmp(1443500, "1443500")).toBe(0);
-    expect(cmp("1,443,500", "1443500")).toBe(0); // 桁区切りは無視する
+    expect(cmp("1,443,500", "1443500")).toBe(0);
   });
 
   it("日付は文字列比較で前後関係が正しく出る", () => {
@@ -73,10 +67,6 @@ describe("matchesAll", () => {
   });
 });
 
-/**
- * SQL への翻訳。JS 側（compare）と意味がずれると、画面に出る件数と
- * 実際に取れる行が食い違う。値を SQL に埋め込んでいないことも併せて固定する。
- */
 describe("conditionsToSql", () => {
   const q = (c: string) => `"${c}"`;
 
@@ -95,7 +85,7 @@ describe("conditionsToSql", () => {
     expect(r.params).toEqual(["明細", "yes"]);
     expect(r.sql).toContain("$1");
     expect(r.sql).toContain("$2");
-    expect(r.sql).not.toContain("明細"); // 値が式に混ざっていない
+    expect(r.sql).not.toContain("明細");
     expect(r.sql).toContain(" and ");
   });
 
@@ -108,7 +98,7 @@ describe("conditionsToSql", () => {
       q,
     );
     expect(r.params).toEqual(["yes"]);
-    expect(r.sql).toContain("$1"); // 2 本目が $1 になる
+    expect(r.sql).toContain("$1");
     expect(r.sql).not.toContain("$2");
   });
 
@@ -133,13 +123,6 @@ describe("conditionsToSql", () => {
   });
 });
 
-/**
- * OR（いずれかに当てはまる）。
- *
- * OR が無いと「A または B」を出すのに、アプリやルールを 2 つ作って足し合わせるしかない。
- * JS と SQL の両方に入れ、意味がずれないようにする ―― 片方だけ直すと
- * 画面の件数と実際に取れる行が食い違う。
- */
 describe("つなぎ方（すべて／いずれか）", () => {
   const q = (c: string) => `"${c}"`;
   const attrs = { dc: "借方", balance: "-800", memo: "" };
@@ -210,7 +193,6 @@ describe("つなぎ方（すべて／いずれか）", () => {
   });
 });
 
-/** 派生データセットには計算結果の数値列もある。文字列前提のまま比べると型で落ちる。 */
 describe("compareSql", () => {
   it("左右を文字列に揃えてから読み替える（数値列でも落ちない）", () => {
     expect(compareSql('"n"', "'3'", "gt")).toContain("cast(");
@@ -239,10 +221,10 @@ describe("includes（複数値のセル）", () => {
 
   it("contains との違いがはっきり出る", () => {
     const c = [{ attribute: "area", op: "contains" as const, value: "中央" }];
-    expect(matches({ area: "中央区" }, c)).toBe(true); // 当たってしまう
+    expect(matches({ area: "中央区" }, c)).toBe(true);
     expect(
       matches({ area: "中央区" }, [{ attribute: "area", op: "includes", value: "中央" }]),
-    ).toBe(false); // 当たらない
+    ).toBe(false);
   });
 
   it("空のセルには当たらない", () => {
@@ -392,8 +374,8 @@ describe("比べ方を型で決める（007 と 7）", () => {
       kindOf,
     );
     const parts = sql.split(" and ");
-    expect(parts[0]).not.toContain("case when"); // 文字型
-    expect(parts[1]).toContain("case when"); // 数値型
+    expect(parts[0]).not.toContain("case when");
+    expect(parts[1]).toContain("case when");
   });
 });
 

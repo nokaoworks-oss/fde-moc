@@ -5,10 +5,6 @@ import { useRouter } from "next/navigation";
 import { Workflow, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-/**
- * 業務フロー（合成部品）を実行するボタン。複数アクションを順に実行する。
- * 実行可能なフローだけ表示され（startableFlows）、結果に実行ステップを示す。
- */
 export function FlowBar({
   type,
   id,

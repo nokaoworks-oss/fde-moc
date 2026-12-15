@@ -1,23 +1,13 @@
 import type { ExportDoc } from "@/lib/export/types";
 import { cell } from "@/lib/export/types";
 
-/**
- * Markdown 生成（純関数）。
- *
- * テキストなので Git に置けば差分が読める ―― 月次の数字がどう動いたかを
- * 行単位で追えるのは、監査証跡としても引き継ぎ資料としても効く。
- * AI に読ませる用途や、他ツールへの貼り付けにも使える。
- */
-
 const num = (v: unknown) => {
   const n = Number(cell(v).replace(/,/g, ""));
   return Number.isFinite(n) ? n : null;
 };
 
-/** セル内の | と改行は表を壊すので逃がす。 */
 const esc = (v: unknown) => cell(v).replace(/\|/g, "\|").replace(/\r?\n/g, " ");
 
-/** 数値列は右寄せにする（金額が読みやすい）。 */
 const align = (type?: string) => (type === "number" ? "---:" : ":---");
 
 export function docToMarkdown(doc: ExportDoc, printedAt?: string): string {

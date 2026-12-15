@@ -23,19 +23,12 @@ const EVERY: [string, string][] = [
   ["weekly", "1 週間ごと"],
 ];
 
-/** 実行結果の見た目。**「無視」は失敗ではない** ので赤にしない。 */
 const OUTCOME: Record<Run["outcome"], { label: string; cls: string }> = {
   succeeded: { label: "成功", cls: "text-foreground" },
   skipped: { label: "無視", cls: "text-muted-foreground" },
   failed: { label: "失敗", cls: "text-destructive" },
 };
 
-/**
- * スケジュール。対象を定期的に作り直す宣言を置き、実行は「今すぐ実行」で評価する。
- *
- * **時計は持たない。** 手元で動かす基盤なので、常駐の時計を置くと
- * 「アプリを閉じている間は動かない」を説明し続けることになる。
- */
 export function SchedulesPanel({ datasets }: { datasets: Ds[] }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [label, setLabel] = useState("");
@@ -49,13 +42,11 @@ export function SchedulesPanel({ datasets }: { datasets: Ds[] }) {
     setRows(d.schedules ?? []);
   }, []);
   useEffect(() => {
-    // 直に呼ぶと「effect の中で同期的に setState」と見なされるので、非同期の中で置く
     (async () => {
       await load();
     })();
   }, [load]);
 
-  // ビューは行を持たないので作り直す対象にできない
   const choices = datasets;
 
   async function add() {

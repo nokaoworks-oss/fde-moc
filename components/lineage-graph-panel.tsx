@@ -9,13 +9,6 @@ import {
   GraphCanvasLoading,
 } from "@/components/deferred-graph";
 
-/**
- * 来歴図の包み。**選ばれてから図の本体を読み込む。**
- *
- * 選択肢（配られている来歴ファイル）の一覧は、図のライブラリを読まずに
- * ここで取る ―― 一覧だけなら軽い口（`/api/lineage/view` は id 無しで一覧のみ）。
- * 全体図は `data:raw` を持つ人だけ選べる。
- */
 const LineageGraph = dynamic(
   () => import("@/components/lineage-graph").then((m) => m.LineageGraph),
   { ssr: false, loading: () => <GraphCanvasLoading /> },
@@ -30,7 +23,6 @@ export function LineageGraphPanel({
   viewId?: string;
   shared: boolean;
 }) {
-  // ?view= で名指しされていれば最初から描く（リンクで来た人を空の枠で迎えない）
   const [value, setValue] = useState(viewId ?? "");
   const [views, setViews] = useState<{ id: string; label: string }[] | null>(null);
 

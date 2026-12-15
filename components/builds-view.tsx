@@ -9,14 +9,7 @@ import { HealthPanel } from "@/components/health-panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 
 type Build = {
   id: string;
@@ -51,10 +44,6 @@ export function StatusBadge({ status }: { status: Build["status"] }) {
   );
 }
 
-/**
- * ビルド一覧（CI/CD Build）。ビルド＝対象データセットのパイプライン再計算。
- * 「ビルドを実行」で対象を選んで走らせ、履歴（誰が・いつ・状態・所要）を残す。
- */
 export function BuildsView() {
   const router = useRouter();
   const [builds, setBuilds] = useState<Build[] | null>(null);
@@ -93,7 +82,7 @@ export function BuildsView() {
 
   return (
     <div className="space-y-5">
-      {/* 実行フォーム */}
+      {}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium mr-1">ビルド対象</span>
         <select
@@ -130,40 +119,40 @@ export function BuildsView() {
           </CardContent>
         </Card>
       ) : (
-        <div className="rounded-lg border overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="text-xs">データセット</TableHead>
-                <TableHead className="text-xs">ステータス</TableHead>
-                <TableHead className="text-xs">実行者</TableHead>
-                <TableHead className="text-xs">ブランチ</TableHead>
-                <TableHead className="text-xs">開始時間</TableHead>
-                <TableHead className="text-xs">実行時間</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {builds.map((b) => (
-                <TableRow key={b.id} className="cursor-pointer hover:bg-accent/40" onClick={() => router.push(`/builds/${b.id}`)}>
-                  <TableCell className="text-sm">
-                    <Link href={`/builds/${b.id}`} className="hover:text-primary" onClick={(e) => e.stopPropagation()}>
-                      {b.targetName}
-                    </Link>
-                  </TableCell>
-                  <TableCell><StatusBadge status={b.status} /></TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{b.executor}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary" className="text-[10px] gap-1 font-normal">
-                      <GitBranch className="size-3" />{b.branch}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{fmtTime(b.startedAt)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{fmtMs(b.ms)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <DataTable
+          columns={[
+            { key: "targetName", header: "データセット", attr: { name: "targetName", label: "データセット", type: "string" } },
+            { key: "status", header: "ステータス", attr: { name: "status", label: "ステータス", type: "string" } },
+            { key: "executor", header: "実行者", attr: { name: "executor", label: "実行者", type: "string" }, className: "text-muted-foreground" },
+            { key: "branch", header: "ブランチ", attr: { name: "branch", label: "ブランチ", type: "string" } },
+            { key: "startedAt", header: "開始時間", attr: { name: "startedAt", label: "開始時間", type: "date" }, className: "text-muted-foreground" },
+            { key: "ms", header: "実行時間", attr: { name: "ms", label: "実行時間", type: "number" }, className: "text-muted-foreground" },
+          ]}
+          rows={builds}
+          rowKey={(b) => b.id}
+          onRowClick={(b) => router.push(`/builds/${b.id}`)}
+          rowClassName={() => "hover:bg-accent/40"}
+          local
+          cell={(b, col) =>
+            col.key === "targetName" ? (
+              <Link href={`/builds/${b.id}`} className="hover:text-primary" onClick={(e) => e.stopPropagation()}>
+                {b.targetName}
+              </Link>
+            ) : col.key === "status" ? (
+              <StatusBadge status={b.status} />
+            ) : col.key === "branch" ? (
+              <Badge variant="secondary" className="text-[10px] gap-1 font-normal">
+                <GitBranch className="size-3" />{b.branch}
+              </Badge>
+            ) : col.key === "startedAt" ? (
+              fmtTime(b.startedAt)
+            ) : col.key === "ms" ? (
+              fmtMs(b.ms)
+            ) : (
+              b.executor
+            )
+          }
+        />
       )}
     </div>
   );

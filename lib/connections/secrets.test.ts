@@ -3,7 +3,6 @@ import { resolveHeaders, literalSecretHeaders, secretLookup } from "./secrets";
 import { runWithTenant } from "@/lib/tenants/context";
 import { LOCAL_TENANT } from "@/lib/tenants/id";
 
-/** 環境変数の代わりの読み出し口。製品版では Secrets Manager がここに入る。 */
 const from = (map: Record<string, string>) => async (name: string) => map[name];
 
 describe("ヘッダの解決", () => {
@@ -41,7 +40,6 @@ describe("ヘッダの解決", () => {
   });
 
   it("例外に値そのものを混ぜない（名前だけ）", async () => {
-    // 投げなかったら素通りしてしまうので、投げることも確かめる
     await expect(
       resolveHeaders([{ key: "Authorization", value: "", valueFrom: "K" }], from({ OTHER: "秘密" })),
     ).rejects.toThrow(/K/);
@@ -92,8 +90,6 @@ describe("作業空間ごとの鍵", () => {
   });
 
   it("別の作業空間の鍵は、名前を合わせても読めない", async () => {
-    // defs は利用者が画面から編集できるので、valueFrom の名前は自由に選べる。
-    // 前置きが無いと、よその鍵を名指しで読み出せてしまう。
     process.env["FDEMOC_TENANT_other__SECRET"] = "よその鍵";
     const lookup = await runWithTenant("acme", () => secretLookup());
     expect(await lookup("SECRET")).toBeUndefined();

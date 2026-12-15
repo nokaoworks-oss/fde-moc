@@ -11,20 +11,6 @@ import {
   isDbFile,
 } from "@/lib/storage/paths";
 
-/**
- * Ontology ストア（DuckDB, server 専用）。
- *
- * 設計の肝: オブジェクトの属性を「物理カラム」にせず、汎用の objects/links
- * テーブルに JSON で保持する。これにより属性追加は定義(defs)の追記だけで完結し、
- * ALTER TABLE もマイグレーションも分岐コードも増えない（＝改修で冗長化しない）。
- * 将来 DWH へ移す場合もこのインターフェースの裏側を差し替えるだけ（ポート&アダプタ）。
- *
- * もう一つの肝: DB ファイルを「コントロール」と「データ」に分ける。データ側はブランチ
- * ごとに独立した DB ファイルを持つため、ブランチ上の取込・変換・オブジェクト化は main を
- * 一切汚さない（検証用や誤りのデータを安心して扱える）。接続の解決はこのファイルに閉じて
- * いるので、datasets/pipeline/rules などの下流ストアは無改修でブランチ対応になる。
- */
-
 export type StoredObject = { id: string; attrs: Record<string, unknown> };
 export type StoredLink = {
   from_type: string;
@@ -34,10 +20,8 @@ export type StoredLink = {
   to_id: string;
 };
 
-/** 全ブランチ共通（branches/proposals/builds/issues）。作業空間ごとに独立。 */
 const controlDbPath = async () => path.join(await dbDir(), CONTROL_DB);
 
-/** ブランチのデータDB（objects/links/datasets/ds_<id>）。作業空間ごとに独立。 */
 async function dataDbPath(branch: string): Promise<string> {
   return path.join(await dbDir(), branchDbFile(branch));
 }
@@ -47,7 +31,6 @@ const sqlId = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 type Handle = { instance: DuckDBInstance; conn: DuckDBConnection };
 
-// Next の dev hot-reload で接続が増えないよう globalThis にキャッシュ
 const g = globalThis as unknown as {
   __fdemocDbs?: Map<string, Promise<Handle>>;
 };
@@ -63,7 +46,6 @@ async function open(file: string): Promise<Handle> {
   return { instance, conn: await instance.connect() };
 }
 
-/** 接続中のDB全体を新しいDBファイルへ複製する（DuckDB ネイティブの COPY FROM DATABASE）。 */
 async function copyDatabase(c: DuckDBConnection, toFile: string): Promise<void> {
   const r = await c.run("select current_database() as d");
   const src = String(((await r.getRowObjects())[0] as { d: string }).d);
@@ -75,12 +57,6 @@ async function copyDatabase(c: DuckDBConnection, toFile: string): Promise<void> 
   }
 }
 
-/**
- * 接続をファイルパスで引く。
- *
- * キーは必ず **フルパス**にする。ブランチ名だけをキーにすると、別の作業空間の
- * 同名ブランチが同じ接続を掴み、他社のデータを開いてしまう。
- */
 function cached(file: string, init?: (c: DuckDBConnection) => Promise<void>) {
   const m = handles();
   let p = m.get(file);
@@ -110,59 +86,30 @@ async function initData(conn: DuckDBConnection): Promise<void> {
   );
 }
 
-/** ブランチを明示したデータDB接続（ブランチ複製など横断操作用）。server専用。 */
 export async function getDataConnection(branch: string): Promise<DuckDBConnection> {
   return (await cached(await dataDbPath(branch), initData)).conn;
 }
 
-/** 全ブランチ共通のコントロールDB接続（branches/proposals/builds/issues）。server専用。 */
 export async function getControlConnection(): Promise<DuckDBConnection> {
   return (await cached(await controlDbPath())).conn;
 }
 
-/**
- * トランザクション中の専用接続。中にいる間は getConnection() がこれを返すので、
- * 下流のストア（datasets / history / rules …）は無改修でトランザクションに乗る。
- */
 const txConn = new AsyncLocalStorage<DuckDBConnection>();
 
-/** 現在ブランチのデータDB接続。datasets ストア等が同一DBを使うため共有する。server専用。 */
 export async function getConnection(): Promise<DuckDBConnection> {
   const tx = txConn.getStore();
   if (tx) return tx;
   return getDataConnection(await currentBranch());
 }
 
-/** いまトランザクションの中か（呼び出し側の判定用。入れ子を数えない）。 */
 export function inTransaction(): boolean {
   return txConn.getStore() !== undefined;
 }
 
-// トランザクションは直列化する。1 本の接続で BEGIN/COMMIT を重ねると、
-// 別のリクエストの書き込みまで巻き込んで戻してしまう。
-//
-// ただし直列化は **DB ファイル単位**にする。1 本のキューにすると、
-// 別の作業空間・別のブランチ（＝別ファイル）の書き込みまで順番待ちになり、
-// 利用者が増えるほど関係のない他人を待つ。守りたいのは「同じファイルに
-// 同時に 2 つの BEGIN を出さない」ことだけ。
 const txQueues = new Map<string, Promise<unknown>>();
 
-/**
- * ひとまとまりの書き込みを「全部通るか、何も残らないか」にする（server専用）。
- *
- * 行の書き込み・履歴の記録・件数の更新は 3 つの文に分かれている。途中で落ちると
- * 「行は入ったが履歴が無い」「件数だけずれた」状態が残り、しかも誰も気づかない。
- * 帳簿で一番まずいのは、壊れたことが分からないまま使われることなので、
- * **書き込み関数は必ずこれで包む**。
- *
- * 実装上の約束:
- *  - 専用接続を取り、その中の getConnection() は全部その接続を返す（ALS）。
- *  - 入れ子は外側に合流する（内側で commit しない）。
- *  - 同時に走らないよう直列化する。DuckDB は 1 プロセス 1 書き手なので、
- *    ここで待たせるほうが競合エラーより扱いやすい。
- */
 export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
-  if (txConn.getStore()) return fn(); // 入れ子は外側のトランザクションに合流
+  if (txConn.getStore()) return fn();
 
   const branch = await currentBranch();
   const file = await dataDbPath(branch);
@@ -197,17 +144,12 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/**
- * ブランチ作成時に親のデータDBを丸ごと複製する（＝ブランチはデータごと独立する）。
- * 同名の残骸があれば捨ててから複製する（削除済みブランチのデータを蘇らせない）。
- */
 export async function forkBranchData(from: string, to: string): Promise<void> {
   const target = await dataDbPath(to);
   await dropBranchData(to);
   await copyDatabase(await getDataConnection(from), target);
 }
 
-/** ブランチ削除時にデータDBを破棄する（main は対象外）。 */
 export async function dropBranchData(branch: string): Promise<void> {
   if (branch === DEFAULT_BRANCH) return;
   const file = await dataDbPath(branch);
@@ -223,13 +165,6 @@ export async function dropBranchData(branch: string): Promise<void> {
   await fs.rm(`${file}.wal`, { force: true });
 }
 
-/**
- * 全DBを別ディレクトリへ複製する（バックアップの実体）。
- *
- * OS のファイルコピーは使わない。Windows では DuckDB が掴んでいるファイルが
- * EBUSY になるうえ、WAL 未反映分を取り逃す。DuckDB の COPY FROM DATABASE なら
- * 稼働中のまま、WAL 込みの一貫した状態を単一ファイルとして書き出せる。
- */
 export async function exportAllDatabases(destDir: string): Promise<string[]> {
   await fs.mkdir(destDir, { recursive: true });
   const dir = await dbDir();
@@ -244,7 +179,6 @@ export async function exportAllDatabases(destDir: string): Promise<string[]> {
   return files;
 }
 
-/** 全DB接続を閉じる（ファイルを差し替える復元操作の前に必要）。次のアクセスで開き直す。 */
 export async function closeAllConnections(): Promise<void> {
   const m = handles();
   const ps = [...m.values()];
@@ -283,11 +217,6 @@ export async function upsertObject(
   await p.run();
 }
 
-/**
- * ある型のインスタンスとリンクを全部消す（型そのものの削除に使う）。
- * リンクは両方向（この型から出るもの・この型へ入るもの）を消す ―― 片方だけ残すと
- * 存在しない相手を指す壊れたリンクになる。
- */
 export async function deleteObjectsOfType(type: string): Promise<number> {
   const c = await db();
   const p = await c.prepare("select count(*) as n from objects where type = $1");
@@ -305,11 +234,6 @@ export async function deleteObjectsOfType(type: string): Promise<number> {
   return n;
 }
 
-/**
- * 指定型のうち、渡した ID 群に含まれないインスタンスを削除する（洗い替え）。
- * パイプラインが唯一の生成元である型（仕訳・伝票など）で、元データから消えた行を
- * オントロジー側にも反映するために使う。リンクも併せて落とす。
- */
 export async function deleteObjectsNotIn(type: string, keepIds: string[]): Promise<number> {
   const c = await db();
   const keep = new Set(keepIds);
@@ -330,7 +254,6 @@ export async function deleteObjectsNotIn(type: string, keepIds: string[]): Promi
   return stale.length;
 }
 
-/** 指定オブジェクトの指定リンク名の辺を削除（再実行で重複させないための洗い替え用）。 */
 export async function deleteLinksFrom(
   from_type: string,
   from_id: string,
@@ -346,16 +269,6 @@ export async function deleteLinksFrom(
   await p.run();
 }
 
-/**
- * インスタンスをまとめて書く。
- *
- * 1 件ずつ upsert すると、件数に比例してそのまま遅くなる（2万件で 36 秒。
- * 仕訳を 1 行足すだけで 200 秒かかっていた原因がこれ）。一時テーブルへ
- * Appender で流し込み、当たる行を消してから入れ直す＝ SQL 3 文で終わる。
- *
- * 属性のマージ（既存を残してマップ分だけ上書き）は呼び出し側の責任。
- * ここは「渡された内容でその ID を置く」だけを行う。
- */
 export async function upsertObjects(
   type: string,
   items: { id: string; attrs: Record<string, unknown> }[],
@@ -386,7 +299,6 @@ export async function upsertObjects(
   }
 }
 
-/** 指定した元インスタンス群から出る、その名前のリンクをまとめて消す（洗い替えの前半）。 */
 export async function deleteLinksFromMany(
   from_type: string,
   from_ids: string[],
@@ -418,7 +330,6 @@ export async function deleteLinksFromMany(
   }
 }
 
-/** リンクをまとめて張る（洗い替えの後半）。 */
 export async function upsertLinks(links: StoredLink[]): Promise<void> {
   if (links.length === 0) return;
   const c = await db();
@@ -468,16 +379,6 @@ export async function getObjects(type: string): Promise<StoredObject[]> {
   return parseRows((await r.getRowObjects()) as Record<string, unknown>[]);
 }
 
-/**
- * 先頭から `limit` 件だけ読む。**画面に一覧を出すときは必ずこちらを使う。**
- *
- * `getObjects` は全行をメモリに載せ、画面はそれを全部 HTML にする。
- * 43 件で HTML が 232KB だったので、1 万件なら数十 MB になる
- * ―― 災害の規模が大きいほど開けなくなる、という最悪の壊れ方をする。
- *
- * 全行が要る処理（ルールの再計算・書き出し・検証）は `getObjects` のままでよい。
- * あちらは人が待っている画面ではないし、全行を見ないと答えが出ない。
- */
 export async function getObjectsPage(
   type: string,
   limit: number,
@@ -492,7 +393,6 @@ export async function getObjectsPage(
   return parseRows((await r.getRowObjects()) as Record<string, unknown>[]);
 }
 
-/** その型の件数。一覧を絞ったときに「全体で何件か」を出すために要る。 */
 export async function countObjects(type: string): Promise<number> {
   const c = await db();
   const p = await c.prepare("select count(*) as n from objects where type = $1");
@@ -530,13 +430,6 @@ export async function getLinksFrom(
   return (await r.getRowObjects()) as unknown as StoredLink[];
 }
 
-/**
- * objects テーブルへの問い合わせを実行する（SQL は呼び出し側が組み立てる）。
- *
- * 集計を全件 JS へ運んでから行うと件数に比例して遅くなるので、DB に計算させるための口。
- * 値はすべてパラメータで渡す（SQL に埋め込まない）。
- * 組み立ては純関数側（lib/dashboard/sql.ts）にあり、ここは実行だけを受け持つ。
- */
 export async function queryObjects(
   sql: string,
   params: string[],
@@ -552,7 +445,6 @@ export async function queryObjects(
   });
 }
 
-/** ある型から出る、その名前のリンクを全部返す（多数の起点をまとめて辿るため）。 */
 export async function getLinksByName(
   from_type: string,
   name: string,
@@ -590,10 +482,8 @@ export async function countByType(): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((x) => [x.type, Number(x.n)]));
 }
 
-/** 横断検索で DB から取る最大件数。権限で落とす前の数。 */
 export const SEARCH_LIMIT = 50;
 
-/** 横断検索: 属性 JSON にクエリ語を含むオブジェクトを返す */
 export async function search(
   q: string,
 ): Promise<{ type: string; id: string; attrs: Record<string, unknown> }[]> {

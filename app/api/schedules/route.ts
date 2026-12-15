@@ -9,7 +9,6 @@ import { withValidation } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 保存済みスケジュールと、直近の実行履歴。 */
 export async function GET() {
   const defs = (await readDefs("schedules"))
     .map((d) => scheduleDef.safeParse(d))

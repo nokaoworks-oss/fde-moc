@@ -9,21 +9,6 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { ConditionEditor } from "@/components/condition-editor";
 import type { ConditionDef, TileForm } from "@/lib/ontology/schema";
 
-/**
- * 明細入力フォームの設定（列の振り分け表）。
- *
- * **ドメインの語を使わない。** 以前は「伝票」と呼んでいたが会計の語で、
- * 防災・福祉の利用者には通じない。この部品が扱うのは「共通欄 1 つ＋明細 N 行」
- * という**形**だけで、何を入れるかは中のデータの話。
- *
- * これまで、業務アプリの「データを入れる部分」だけが定義の手書きでしか作れなかった。
- * 見る画面は誰でも作れて、入れる画面は作った本人しか作れない ―― ノーコードを
- * 名乗る以上、そこに線を引いてはいけない。
- *
- * 形は「データセットの列を1行ずつ、どの役割に使うか決める」。オブジェクト化の
- * 画面（列→属性の対応づけ）と同じ形なので、操作の学び直しが要らない。
- */
-
 export type DatasetMeta = {
   id: string;
   name: string;
@@ -31,7 +16,6 @@ export type DatasetMeta = {
   pipelineId?: string;
 };
 
-/** 列の役割。フォームはこの割り当てだけで組み立てられる。 */
 type Role = "none" | "group" | "id" | "line" | "header" | "detail";
 
 const ROLES: [Role, string][] = [
@@ -50,7 +34,6 @@ const INPUTS: [string, string][] = [
   ["select", "選択肢"],
 ];
 
-/** 列ごとの設定（画面が扱う形）。保存時に TileForm へ畳む。 */
 type Row = {
   column: string;
   role: Role;
@@ -65,7 +48,6 @@ type Row = {
   };
 };
 
-/** 既存の設定を列の一覧に展開する（未設定なら全列「使わない」から始める）。 */
 function toRows(form: TileForm | undefined, columns: { name: string; type?: string }[]): Row[] {
   const byCol = new Map<string, Row>();
   for (const c of columns)
@@ -102,7 +84,6 @@ function toRows(form: TileForm | undefined, columns: { name: string; type?: stri
   return [...byCol.values()];
 }
 
-/** 列の割り当てを設定に畳む。足りないものは呼び出し側で弾く。 */
 function toForm(
   dataset: string,
   rows: Row[],
@@ -144,7 +125,6 @@ export function FormEditor({
   onSave: (form: TileForm) => void;
   onClose: () => void;
 }) {
-  // 書き込み先は取込元データセットのみ（派生は計算結果なので書き込めない）
   const sources = useMemo(() => datasets.filter((d) => d.pipelineId === undefined), [datasets]);
   const [dataset, setDataset] = useState(value?.dataset ?? sources[0]?.id ?? "");
   const meta = sources.find((d) => d.id === dataset);
@@ -165,7 +145,6 @@ export function FormEditor({
       rs.map((r) => {
         if (r.column !== col) return r;
         const next = { ...r, ...p };
-        // 単数の役割（まとめ番号・行ID・行番号）は付け替える
         return next;
       }),
     );
@@ -174,7 +153,6 @@ export function FormEditor({
     setRows((rs) =>
       rs.map((r) => {
         if (r.column === col) return { ...r, role };
-        // まとめ番号・行ID・行番号は 1 列ずつ。他に付いていたら外す
         if (role !== "none" && ["group", "id", "line"].includes(role) && r.role === role)
           return { ...r, role: "none" };
         return r;
@@ -383,7 +361,6 @@ export function FormEditor({
   );
 }
 
-/** 選択肢の元になるマスタの設定（どの列を値に使い、どの行を出すか）。 */
 function OptionsPanel({
   row,
   datasets,

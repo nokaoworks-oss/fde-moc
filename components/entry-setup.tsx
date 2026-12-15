@@ -6,32 +6,25 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DatasetMeta } from "@/components/form-editor";
 
-/**
- * 新しい業務アプリの作成（用途と、登録アプリの登録先を決める）。
- *
- * 用途は **作るときに選び、あとから変えない**（参照アプリは見るための画面、登録アプリは
- * データセットへ書く画面で、置ける部品・要る権限・壊れ方が違う）。
- * 登録先は、新しく作る／既存のデータセットを選ぶ。作る前に「何が作られるか」と注意を見せ、
- * 確認されてから作る（作ったものは定義とデータセットなので、取り消しには手間がかかる）。
- */
-
 type Plan = { creates: string[]; warnings: string[]; datasetName: string; keyColumn: string };
 
 export function EntrySetup({
   appId,
+  group,
+  joinApp,
   datasets,
   onView,
   onCreated,
 }: {
   appId: string;
+  group?: string;
+  joinApp?: string;
   datasets: DatasetMeta[];
-  /** 参照アプリにする（空のアプリのまま編集を続ける） */
   onView: () => void;
-  /** 登録アプリを作り終えた */
   onCreated: (appId: string) => void;
 }) {
   const [purpose, setPurpose] = useState<"" | "entry">("");
-  const [title, setTitle] = useState("新しい登録アプリ");
+  const [title, setTitle] = useState(group ? "新しい画面" : "新しい登録アプリ");
   const [source, setSource] = useState<"new" | "existing">("new");
   const [keyLabel, setKeyLabel] = useState("受付番号");
   const [dataset, setDataset] = useState("");
@@ -49,6 +42,8 @@ export function EntrySetup({
       setup: {
         appId,
         title: title.trim(),
+        group,
+        joinApp,
         source: source === "new" ? { mode: "new", keyLabel: keyLabel.trim() } : { mode: "existing", dataset },
         key: keyMode === "auto" ? { mode: "auto", prefix } : { mode: "column" },
       },
@@ -77,13 +72,13 @@ export function EntrySetup({
 
   const edit = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
-    setPlan(null); // 設定を変えたら、確認し直す
+    setPlan(null);
   };
 
   if (purpose === "") {
     return (
       <div className="mx-auto max-w-2xl space-y-3 p-6">
-        <h3 className="text-base font-medium">どんなアプリを作りますか</h3>
+        <h3 className="text-base font-medium">どんな{group ? "画面" : "アプリ"}を作りますか</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <button
             onClick={onView}
@@ -110,7 +105,7 @@ export function EntrySetup({
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-6 text-sm">
-      <h3 className="text-base font-medium">登録アプリを作る</h3>
+      <h3 className="text-base font-medium">登録{group ? "画面" : "アプリ"}を作る</h3>
 
       <label className="grid gap-1">
         <span className="text-xs text-muted-foreground">アプリ名</span>

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { evaluateRule } from "@/lib/rules/evaluate";
 import { ruleDef } from "@/lib/ontology/schema";
 
-// 汎用ルールエンジンの単体テスト。ドメインに依存しない合成ルールで挙動を検証する。
 const rule = ruleDef.parse({
   id: "r",
   label: "R",

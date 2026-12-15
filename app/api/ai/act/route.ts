@@ -17,10 +17,6 @@ const body = z.object({
   instruction: z.string().min(1),
 });
 
-/**
- * POST { type, id, instruction } → 自然文の指示を、その時点で実行可能なアクション部品
- * から AI が選んで実行。部品 × AI の合わせ技（特定アクションの直書きなし）。
- */
 async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {

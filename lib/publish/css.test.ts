@@ -2,11 +2,6 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { PUBLIC_CSS } from "./css";
 
-/**
- * 書き出す HTML は Tailwind を読まない（1 枚で完結させる）。だから
- * **部品が使うクラスが PUBLIC_CSS に無いと、配った先で見た目だけ静かに崩れる。**
- * 崩れた見た目は誰も issue にしないので、ここでうるさく落とす。
- */
 function classesIn(file: string): Set<string> {
   const src = readFileSync(file, "utf8");
   const out = new Set<string>();
@@ -37,7 +32,6 @@ describe("公開ページの静的 CSS", () => {
   });
 
   it("クラスを 1 つも拾えていない、という取りこぼしをしていない", () => {
-    // 正規表現が壊れたときに「欠けが無い」と誤って通るのを防ぐ
     expect(used.size).toBeGreaterThan(20);
     expect(defined.size).toBeGreaterThan(20);
   });

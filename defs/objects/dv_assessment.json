@@ -134,6 +134,18 @@
       "label": "フォロー状況",
       "type": "string",
       "origin": "pipeline"
+    },
+    {
+      "name": "f_wmxluvxoz0",
+      "label": "文字列（1行）",
+      "type": "string",
+      "origin": "manual"
+    },
+    {
+      "name": "f_wmxluwl4l4",
+      "label": "数値",
+      "type": "number",
+      "origin": "manual"
     }
   ],
   "links": [

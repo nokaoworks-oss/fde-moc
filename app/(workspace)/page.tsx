@@ -27,17 +27,6 @@ import { SCREENS, type Capability } from "@/lib/accounts/capabilities";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * 入口。**全体像の図だけ**を置く。説明文は置かない ――
- * 図で分かるものに文章を添えると、図のほうが読まれなくなる。
- *
- * 向きは左→右（エディタ/グラフ系の規約どおり）。
- * 中央のオントロジーだけ色で持ち上げるのは、**そこが参照権限の境界だから**。
- *
- * まだ画面が無い項目はリンクにしない。リンクに見えて何も起きないと、
- * 「壊れている」と「まだ無い」の区別がつかなくなる。
- */
-
 type Card = { icon: LucideIcon; label: string; note: string; href?: string };
 
 type Stage = {
@@ -82,7 +71,7 @@ const STAGES: Stage[] = [
     lead: "分析・業務アプリ",
     cards: [
       { icon: Compass, label: "分析ボード", note: "探索・深掘り", href: "/analysis" },
-      { icon: BarChart3, label: "業務アプリ", note: "画面・帳票", href: "/dashboard" },
+      { icon: BarChart3, label: "業務システム", note: "画面・帳票", href: "/dashboard" },
     ],
   },
   {
@@ -90,8 +79,6 @@ const STAGES: Stage[] = [
     en: "DELIVER",
     lead: "データの共有・外部提供",
     cards: [
-      // 書き出しは、出すものを見ている画面の中にある（オントロジー・分析ボード・ダッシュボード）。
-      // 出す口を 1 枚の画面に集めると、対象をもう一度選び直させることになる
       { icon: Share2, label: "ファイル書き出し", note: "CSV・Excel・Markdown", href: "/ontology" },
       { icon: Plug, label: "外部データ接続", note: "外部API・ファイル連携", href: "/connections" },
     ],
@@ -119,7 +106,6 @@ function FeatureCard({
 }) {
   const Icon = card.icon;
   const inner = keystone ? (
-    // 柱は 1 枚しかないので、列の高さいっぱいに見せる
     <>
       <Icon className="size-7 text-primary" />
       <span className="min-w-0 text-center">
@@ -133,7 +119,7 @@ function FeatureCard({
     <>
       <Icon className="hidden size-4 shrink-0 text-primary/70 @2xl:block" />
       <span className="min-w-0">
-        {/* 切り詰めず折り返す。狭いときに見出しが「外部データ…」になると何の画面か分からない */}
+        {}
         <span className="block break-keep [overflow-wrap:anywhere] text-xs font-semibold leading-snug">
           {card.label}
         </span>
@@ -146,10 +132,6 @@ function FeatureCard({
   const base = keystone
     ? "flex h-full min-h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-card px-1.5 py-3 @2xl:px-2.5"
     : "flex items-center gap-1.5 rounded-md border bg-card px-2 py-1.5";
-  // 画面がまだ無いものはリンクにしない。
-  // **配られていない画面も同じ扱い**にする ―― 押したら断られるリンクを出すと、
-  // 「壊れている」と「配られていない」の区別がつかない（図からは消さない。
-  // 消すと全体像の図が人によって違う形になり、図として使えなくなる）
   const screen = card.href ? SCREENS.find((x) => x.href === card.href) : undefined;
   const locked = screen !== undefined && !caps.includes(screen.cap);
   if (!card.href || locked) {
@@ -168,7 +150,6 @@ function FeatureCard({
   );
 }
 
-/** 工程の見出し。右向きの矢羽根にして、流れの向きを形で示す。 */
 function StageHeader({ stage }: { stage: Stage }) {
   return (
     <div
@@ -178,13 +159,13 @@ function StageHeader({ stage }: { stage: Stage }) {
     >
       <div className="@2xl:pl-1.5">
         <div className="flex flex-wrap items-baseline gap-1.5">
-          {/* 日本語は途中で折れると読めない（「オントロジ／ー」）ので、語の途中で折らない */}
+          {}
           <span
             className={`break-keep [overflow-wrap:anywhere] text-sm font-bold ${stage.keystone ? "text-primary" : ""}`}
           >
             {stage.title}
           </span>
-          {/* 英字は飾り。狭いときは落として、見出しと説明に幅を回す */}
+          {}
           <span className="hidden text-[10px] font-medium tracking-wider text-muted-foreground @2xl:inline">
             ({stage.en})
           </span>
@@ -198,13 +179,12 @@ function StageHeader({ stage }: { stage: Stage }) {
 }
 
 export default async function Home() {
-  // 入れない人をここで落とす（表示する中身が無くても、関門は外さない）。
   await currentTenant();
   const caps = (await currentAccess()).capabilities;
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-3 py-1">
-      {/* 本線: 5 工程 */}
+      {}
       <div className="grid gap-x-1.5 gap-y-3 @lg:grid-cols-5">
         {STAGES.map((stage) => (
           <section
@@ -227,10 +207,10 @@ export default async function Home() {
         ))}
       </div>
 
-      {/* 全工程にかかる追跡 */}
+      {}
       <LineageBand caps={caps} />
 
-      {/* 土台 */}
+      {}
       <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
         <div className="flex flex-wrap items-baseline gap-1.5">
           <span className="text-sm font-bold">支える</span>
@@ -248,7 +228,6 @@ export default async function Home() {
   );
 }
 
-/** データ来歴の帯。配られていなければリンクにしない（カードと同じ扱い）。 */
 function LineageBand({ caps }: { caps: readonly Capability[] }) {
   const screen = SCREENS.find((x) => x.href === "/lineage");
   const locked = screen !== undefined && !caps.includes(screen.cap);

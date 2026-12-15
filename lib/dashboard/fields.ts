@@ -7,30 +7,15 @@ import type {
 } from "@/lib/ontology/schema";
 import { MULTI_SEP, multiValues } from "@/lib/ontology/filter";
 
-/**
- * 業務アプリの入力項目の性質（純関数・副作用なし）。
- *
- * 項目の種類ごとの違い（保存する型・選択肢の有無・どの属性に結びつけられるか・値の形）を
- * **ここ 1 か所に持つ**。画面（部品パレット・設定・入力欄）もサーバー（保存時の検証）も
- * ここから引く。種類ごとの `if` を画面に散らすと、片方だけ直して食い違う。
- *
- * 値はすべて文字列で持つ（属性は JSON で保存され、取り込みも文字列。型は宣言で決める）。
- */
-
 export type FieldGroup = "input" | "layout" | "record";
 
 export type FieldInfo = {
   kind: FieldKind;
-  /** 部品パレットに出す名前 */
   label: string;
   group: FieldGroup;
-  /** 属性に結びつけて、値を書き換える（false なら表示だけ・値を持たない） */
   binds: boolean;
-  /** 新しい項目を足すときに作る属性の型 */
   storage?: AttributeType;
-  /** 選択肢を持つ */
   choice?: boolean;
-  /** 値が複数（`;` 区切り） */
   multi?: boolean;
 };
 
@@ -67,16 +52,10 @@ export function fieldInfo(kind: FieldKind): FieldInfo {
   return i;
 }
 
-/** 値を持つ入力項目か（レコードの値を読み書きする）。 */
 export const bindsAttribute = (kind: FieldKind): boolean => fieldInfo(kind).binds;
 
-/** レコード全体の情報（番号・作成/更新）を出す項目か。 */
 export const isRecordField = (kind: FieldKind): boolean => fieldInfo(kind).group === "record";
 
-/**
- * その属性に、この種類の項目を結びつけてよいか。
- * 型が合わない属性に結びつけると、保存のたびに値が弾かれる（または黙って壊れる）。
- */
 export function attributeFits(kind: FieldKind, attr: Pick<AttributeDef, "type">): boolean {
   const info = fieldInfo(kind);
   if (!info.binds) return false;
@@ -94,10 +73,6 @@ function validDate(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-/**
- * 値の検証。**属性の宣言された型**で決める（サーバーの保存時もこれを通す）。
- * 空は検証しない（必須かどうかは別に見る）。返すのは人に見せる理由、問題なければ undefined。
- */
 export function attributeValueError(
   type: AttributeType,
   options: readonly string[] | undefined,
@@ -120,7 +95,6 @@ export function attributeValueError(
   }
 }
 
-/** 項目の種類ごとの書式の検証（画面の入力欄用）。時刻・日時・リンクは文字列で持つので、ここで見る。 */
 export function fieldValueError(kind: FieldKind, value: string): string | undefined {
   if (value === "") return undefined;
   switch (kind) {
@@ -135,22 +109,13 @@ export function fieldValueError(kind: FieldKind, value: string): string | undefi
   }
 }
 
-/** 複数選択の値を配列に／配列を値に（区切りは filter.ts の MULTI_SEP と同じ）。 */
 export const splitMulti = (raw: string): string[] => multiValues(raw);
 export const joinMulti = (values: readonly string[]): string => values.join(MULTI_SEP);
 
-/**
- * 選択肢の値に区切り文字を含めてはいけない（複数値のセルが壊れる）。
- * 見つけたら、その値を返す。
- */
 export function optionWithSeparator(options: readonly string[]): string | undefined {
   return options.find((o) => o.includes(MULTI_SEP));
 }
 
-/**
- * 計算項目の値。左右は属性名か数値。**計算できないときは空（undefined）** ―
- * 0 割りや数値でない値を 0 にすると、誤りが画面から消える。
- */
 export function evalCalc(
   calc: FieldCalc,
   attrs: Readonly<Record<string, unknown>>,
@@ -180,7 +145,6 @@ export function evalCalc(
   }
 }
 
-/** 添付ファイルの値（属性には JSON の配列で持つ）。壊れていたら空。 */
 export type FileRef = { id: string; name: string; size: number };
 
 export function parseFiles(raw: unknown): FileRef[] {
@@ -203,16 +167,8 @@ export function parseFiles(raw: unknown): FileRef[] {
 export const stringifyFiles = (files: readonly FileRef[]): string =>
   files.length === 0 ? "" : JSON.stringify(files);
 
-/** 入力先の列（名前・型）。データセットの列の定義と同じ形。 */
 export type ColumnLike = { name: string; type: AttributeType };
 
-/**
- * 入力項目ウィジェットの設定の問題（保存前の検証）。問題なければ undefined。
- * 壊れた項目を定義に書かない ―― 書いてしまうと、開くたびに入力欄が壊れる。
- *
- * `columns` は入力先データセットの列。`keyColumn` は主キー列（`keyMode` が auto のとき、
- * 主キーは番号を採るので、人が入力する項目は結びつけられない）。
- */
 export function fieldTileProblem(
   title: string,
   field: TileField,
@@ -238,7 +194,6 @@ export function fieldTileProblem(
       return `${title}: ${col.name} は自動採番の主キーです。入力欄は置けません（レコード番号を置いてください）`;
     }
   } else if (field.kind === "recordNo") {
-    // レコード番号 = 主キーの値。結びつける列は主キーに固定（指定は要らない）
     if (field.column || field.create) return `${title}: レコード番号は主キーを表します。列は指定しません`;
   } else if (field.column || field.create) {
     return `${title}: ${info.label}は項目に結びつけません`;
@@ -268,7 +223,6 @@ export function fieldTileProblem(
   return undefined;
 }
 
-/** 「新しい項目として作る」指定から、足す列を作る。列名はタイトルそのまま（取込の列名と同じ作り）。 */
 export function columnForNewField(
   title: string,
   field: Pick<TileField, "kind">,
@@ -278,14 +232,6 @@ export function columnForNewField(
   return { name: title.trim(), type: info.storage === "enum" ? "string" : info.storage };
 }
 
-/**
- * 画面から送られた値を、入力先の列に照らして保存できる形にする（サーバーで必ず通す）。
- *
- * 画面の検証は親切のためで、**信用しない**。API は画面以外からも呼べる。
- * 書いてよいのは、アプリの項目として置かれた列だけ（`fields`）。置かれていない列・定義に無い列は
- * 誤りとして返す（黙って捨てると綴り違いに気づけない）。
- * 返すのは書く値（set。保存は文字列）・消す列（clear）・列ごとの誤り。1 つでも誤りがあれば保存しない。
- */
 export type EntryFieldSpec = {
   column: string;
   kind: FieldKind;
@@ -297,7 +243,6 @@ export function normalizeEntryValues(
   columns: readonly ColumnLike[],
   fields: readonly EntryFieldSpec[],
   values: Readonly<Record<string, string>>,
-  /** 更新のとき true。更新では、送られなかった必須項目は「変えない」ので咎めない。 */
   partial: boolean,
 ): { set: Record<string, string>; clear: string[]; errors: Record<string, string> } {
   const colByName = new Map(columns.map((c) => [c.name, c]));
@@ -332,7 +277,6 @@ export function normalizeEntryValues(
     set[name] = col.type === "number" ? String(Number(v.replace(/,/g, ""))) : v;
   }
 
-  // 新規は、必須の入力欄が送られていなければ止める（空のまま登録させない）
   if (!partial)
     for (const f of fields)
       if (f.required && !(f.column in values) && !(f.column in errors))
@@ -340,7 +284,6 @@ export function normalizeEntryValues(
   return { set, clear, errors };
 }
 
-/** 選択肢のある項目は、選択肢の中の値だけ（複数選択は 1 つずつ）。 */
 function choiceError(spec: EntryFieldSpec, value: string): string | undefined {
   const info = fieldInfo(spec.kind);
   if (!info.choice) return undefined;

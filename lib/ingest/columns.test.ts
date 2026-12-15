@@ -9,13 +9,6 @@ import {
   describeViolations,
 } from "./columns";
 
-/**
- * 再取込の列対応。
- *
- * 「順番で割り当てる」を残したまま列が 1 本増えると、金額が摘要欄に入ったまま
- * 取り込みが成功する。ここが緩むと、黙って壊れる経路が戻ってくる。
- */
-
 const DS = ["伝票番号", "日付", "科目", "金額", "摘要"];
 
 describe("matchColumns", () => {
@@ -131,12 +124,6 @@ describe("unknownColumns", () => {
   });
 });
 
-/**
- * 2 回目以降の取り込みのスキーマチェック。
- *
- * 物理は VARCHAR なので、型に収まらない値でも **エラーを出さずに入る**。
- * 型だけが「数値」と言い続けて中身が文字列になる、が放っておくと起きる。
- */
 describe("typeViolations", () => {
   const columns = [
     { name: "金額", type: "number" },
@@ -163,7 +150,7 @@ describe("typeViolations", () => {
     ]);
     expect(v).toHaveLength(1);
     expect(v[0]).toMatchObject({ column: "金額", expected: "number", count: 4 });
-    expect(v[0].examples).toEqual(["不明", "調査中", "―"]); // 例は 3 件まで
+    expect(v[0].examples).toEqual(["不明", "調査中", "―"]);
   });
 
   it("日付は DuckDB が読める形だけを通す（YYYYMMDD は読めない）", () => {

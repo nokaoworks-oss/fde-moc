@@ -11,22 +11,17 @@ export const dynamic = "force-dynamic";
 const columnsSchema = z
   .array(
     z.object({
-      source: z.string().min(1), // 取込元の列名
-      name: z.string().min(1), // 確定後の列名
-      type: attributeType, // 確定した型
+      source: z.string().min(1),
+      name: z.string().min(1),
+      type: attributeType,
     }),
   )
   .min(1);
 
-/** 登録済みデータセットの一覧 */
 async function getRoute() {
   return NextResponse.json({ datasets: await listDatasets() });
 }
 
-/**
- * 取込データをスキーマ確定して登録する。元ファイル＋確定スキーマ（列名/型）を受け取り、
- * 全行を解析して物理テーブルに永続化する。プレビュー(先頭N行)ではなく全件を登録する。
- */
 async function postRoute(req: Request) {
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
@@ -45,7 +40,6 @@ async function postRoute(req: Request) {
     return NextResponse.json({ error: "列定義が不正です" }, { status: 400 });
   }
 
-  // 確定名を一意化（重複はサフィックス）。行は取込元列(source)から確定名へ移す。
   const seen = new Map<string, number>();
   const finalCols = columns.map((col) => {
     const cnt = seen.get(col.name) ?? 0;
@@ -74,7 +68,6 @@ async function postRoute(req: Request) {
     });
     return NextResponse.json({ ok: true, dataset: meta });
   } catch (e) {
-    // 主キー（先頭列）重複は取り込みを拒否
     if (e instanceof DuplicateKeyError)
       return NextResponse.json({ error: e.message }, { status: 409 });
     return NextResponse.json(

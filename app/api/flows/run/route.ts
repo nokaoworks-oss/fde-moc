@@ -13,7 +13,6 @@ const body = z.object({
   id: z.string().min(1),
 });
 
-/** POST { flowId, type, id } → 業務フロー（合成部品）を順に実行。 */
 async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {

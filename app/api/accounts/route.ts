@@ -9,15 +9,7 @@ import { currentSession, isAuthConfigured } from "@/lib/auth/session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * 作業空間の名簿。
- *
- * **ログインは作れない。** 認証は発行元（Supabase）が持つので、ここでできるのは
- * 「すでにログインできる人に、この作業空間での役割を与える」ことだけ。
- */
-
 async function getRoute() {
-  // 自分の役割を見るだけなら誰でも通す（見える範囲を本人が知れないと困る）
   const role = await currentRole();
   const session = await currentSession();
   return NextResponse.json({
@@ -26,18 +18,10 @@ async function getRoute() {
       ? { userId: session.userId, email: session.email, displayName: session.displayName, role }
       : { userId: "", email: "", displayName: "", role },
     members: role === "admin" ? await listMembers() : [],
-    // 運営者が指名している管理者。**隠さない** ―― 作業空間の名簿に載らない
-    // 管理者がいることを中の人が知れないと、黙った裏口になる
     serviceAdmins: role === "admin" ? serviceAdmins() : [],
   });
 }
 
-/**
- * 運営者が指名した人への変更は断る。
- *
- * 名簿を書き換えても役割は環境変数が勝つので、**通すと「変えたのに戻る」**
- * になる。効かない操作を成功として返さない。
- */
 function refuseIfServiceAdmin(email: string): NextResponse | null {
   if (!isServiceAdmin(email, serviceAdmins())) return null;
   return NextResponse.json(
@@ -51,7 +35,6 @@ function refuseIfServiceAdmin(email: string): NextResponse | null {
 const putBody = z.object({
   userId: z.string().min(1),
   email: z.string().email().or(z.literal("")).default(""),
-  /** 発行元が持っている氏名の写し。本人がログインすれば上書きされる。 */
   displayName: z.string().max(100).default(""),
   role: z.enum(["admin", "member"]),
 });
@@ -60,7 +43,6 @@ async function putRoute(body: z.infer<typeof putBody>) {
   await requireCapability("admin:members");
   const refused = refuseIfServiceAdmin(body.email);
   if (refused) return refused;
-  // 最後の管理者を降格させると、誰も管理できない作業空間ができる
   if (body.role === "member" && wouldOrphan(await listMembers(), body.userId)) {
     return NextResponse.json(
       { error: "最後の管理者は一般ユーザーにできません。先に別の管理者を追加してください" },

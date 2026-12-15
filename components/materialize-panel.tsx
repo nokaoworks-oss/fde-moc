@@ -1,18 +1,9 @@
 "use client";
 
+import { DataTable } from "@/components/data-table";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, AlertTriangle, Loader2, ArrowDownToLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-/**
- * 「確定（書き戻し）」の操作パネル。
- *
- * パイプラインは読み取り専用なので、計算結果を業務データとして残すには取込元へ
- * 書き戻す必要がある（会計の年次繰越が典型）。書き戻した行は実データになるため、
- * あとで元データが変わると内容が古くなる。ここでその状態を見て、確定・再確定する。
- *
- * defs の `output.materializeInto` を宣言した派生データセットにだけ出る。
- */
 
 type Status = {
   pipelineId: string;
@@ -93,28 +84,19 @@ export function MaterializePanel({
       </p>
 
       {status.issues.length > 0 && (
-        <div className="rounded border bg-background overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className="text-left font-medium px-2 py-1">主キー</th>
-                <th className="text-left font-medium px-2 py-1">列</th>
-                <th className="text-right font-medium px-2 py-1">確定済み</th>
-                <th className="text-right font-medium px-2 py-1">計算し直すと</th>
-              </tr>
-            </thead>
-            <tbody>
-              {status.issues.map((i, n) => (
-                <tr key={n} className="border-t">
-                  <td className="px-2 py-1">{i.key}</td>
-                  <td className="px-2 py-1">{i.column}</td>
-                  <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">{i.actual}</td>
-                  <td className="px-2 py-1 text-right tabular-nums font-medium">{i.expected}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={[
+            { key: "key", header: "主キー", attr: { name: "key", label: "主キー", type: "string" } },
+            { key: "column", header: "列", attr: { name: "column", label: "列", type: "string" } },
+            { key: "actual", header: "確定済み", attr: { name: "actual", label: "確定済み", type: "string" }, headClassName: "text-right", className: "text-right tabular-nums text-muted-foreground" },
+            { key: "expected", header: "計算し直すと", attr: { name: "expected", label: "計算し直すと", type: "string" }, headClassName: "text-right", className: "text-right tabular-nums font-medium" },
+          ]}
+          rows={status.issues}
+          rowKey={(_, n) => n}
+          cell={(i, col) => String(i[col.key as "key" | "column" | "actual" | "expected"] ?? "")}
+          max="max-h-56"
+          local
+        />
       )}
 
       <div className="flex flex-wrap gap-2">

@@ -7,7 +7,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 単一ウィジェット設定を実データで計算（保存前のライブプレビュー用）。 */
 async function postRoute(req: Request) {
   const parsed = dashboardTile.safeParse(await req.json().catch(() => null));
   if (!parsed.success)

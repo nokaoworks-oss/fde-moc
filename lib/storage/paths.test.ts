@@ -9,13 +9,6 @@ import {
 } from "./paths";
 import { LOCAL_TENANT, isValidTenantId } from "@/lib/tenants/id";
 
-/**
- * 作業空間（テナント）の分離。
- *
- * ここは「他社のデータが見えるか」が決まる唯一の場所なので、
- * 緩めた瞬間に取り返しがつかない。守るべき性質を明示的に書き下しておく。
- */
-
 const ALL = [dataRootFor, dbDirFor, defsRootFor, defsGitRootFor, snapshotRootFor];
 
 describe("作業空間ごとの置き場", () => {
@@ -26,7 +19,6 @@ describe("作業空間ごとの置き場", () => {
   });
 
   it("ある作業空間の置き場が、別の作業空間の中に入り込まない", () => {
-    // path.relative が ".." で始まらない＝内側にある、の判定
     const inside = (parent: string, child: string) => {
       const rel = path.relative(parent, child);
       return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
@@ -36,7 +28,6 @@ describe("作業空間ごとの置き場", () => {
   });
 
   it("単体インストールの置き場は分離前と同じ（手元のデータを迷子にしない）", () => {
-    // 分離前は dataRoot() 直下に db / defs-git / snapshots が並んでいた
     expect(dbDirFor(LOCAL_TENANT)).toBe(path.join(dataRootFor(LOCAL_TENANT), "db"));
     expect(defsGitRootFor(LOCAL_TENANT)).toBe(
       path.join(dataRootFor(LOCAL_TENANT), "defs-git"),

@@ -3,11 +3,6 @@ import { columnDoubt, tableDoubts } from "./doubts";
 import { inferColumns } from "./table";
 import type { TableColumn } from "./table";
 
-/**
- * 型の疑義。**取り込みは一度きりなので、取り違えた型は後から気づけない。**
- * 挙げられないことが一番まずい失敗なので、実際に踏んだ形を並べてある。
- */
-
 const col = (name: string, type: TableColumn["type"], compatible?: TableColumn["compatibleTypes"]): TableColumn => ({
   name,
   type,
@@ -31,7 +26,6 @@ describe("columnDoubt", () => {
   it("8 桁の数字が全部日付として読めるなら聞く（YYYYMMDD）", () => {
     const d = columnDoubt(col("申請日", "number"), ["20260101", "20261231"]);
     expect(d?.reason).toBe("ymdNumber");
-    // この形のままでは日付型にできない（DuckDB が読めない）ことを伝える
     expect(d?.hint).toContain("日付型にできません");
   });
 

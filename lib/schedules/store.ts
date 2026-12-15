@@ -2,23 +2,15 @@ import { getControlConnection } from "@/lib/ontology/store";
 import { generateId } from "@/lib/utils";
 import type { ScheduleOutcome } from "@/lib/schedules/decide";
 
-/**
- * スケジュールの実行履歴（server専用）。
- *
- * 宣言（defs/schedules）とは分けて持つ。設定は Git、実績は DB ――
- * 混ぜると設定を直すたびに履歴の差分が出る。
- */
 export type ScheduleRun = {
   id: string;
   scheduleId: string;
   at: string;
   outcome: ScheduleOutcome;
-  /** ビルドを起こしたときだけ入る。「無視」のときは無い。 */
   buildId?: string;
   reason: string;
 };
 
-// `at` は DuckDB の予約語なので列名にできない（`ran_at` にしてある）。
 async function ensure() {
   const c = await getControlConnection();
   await c.run(
@@ -48,7 +40,6 @@ export async function recordRun(input: Omit<ScheduleRun, "id">): Promise<Schedul
   return run;
 }
 
-/** 実行履歴（新しい順）。scheduleId を省くと全件。 */
 export async function listRuns(scheduleId?: string, limit = 50): Promise<ScheduleRun[]> {
   const c = await ensure();
   const r = scheduleId

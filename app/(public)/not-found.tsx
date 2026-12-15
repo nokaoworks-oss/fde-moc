@@ -1,7 +1,3 @@
-/**
- * 公開ページが見つからないとき。**404 を返しつつ、理由を人の言葉で出す。**
- * Next の既定の 404 だと、リンクを受け取った住民には何が起きたのか分からない。
- */
 export default function PublicNotFound() {
   return (
     <div className="space-y-2">

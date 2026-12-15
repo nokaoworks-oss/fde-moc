@@ -15,12 +15,6 @@ import { currentBranch } from "@/lib/branches/context";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * スケジュールを 1 回実行する。
- *
- * **古いものが無ければビルドを起こさず「無視」で記録する。** 毎回作り直すと、
- * 変わっていないのに更新時刻だけが進み、下流が全部「古い」になって連鎖する。
- */
 async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const defs = (await readDefs("schedules"))
@@ -36,7 +30,6 @@ async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }
   ]);
   const updatedAt = new Map(datasets.map((d) => [d.id, d.updatedAt]));
   const depsOf = datasetDeps(reg.pipelines);
-  // 対象そのものが上流より古いかだけを見る（下流は対象のビルドが連鎖させる）
   const stale = outOfDate(def.target, updatedAt, depsOf) ? [def.target] : [];
   const inProgress = builds.some((b) => b.status === "running" && b.target === def.target);
 
@@ -57,7 +50,6 @@ async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }
     const run = await recordRun({
       scheduleId: id,
       at,
-      // 「成功」はビルドを**起こせた**という意味。ビルド自体の成否は build を見る。
       outcome: build.status === "failed" ? "failed" : "succeeded",
       buildId: build.id,
       reason: decision.reason,
@@ -74,7 +66,6 @@ async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }
   }
 }
 
-/** このスケジュールの実行履歴。 */
 async function getRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   return NextResponse.json({ runs: await listRuns(id, 50) });

@@ -32,12 +32,6 @@ const LEVEL: Record<Level, { label: string; dot: string; text: string }> = {
   fail: { label: "要対応", dot: "bg-destructive", text: "text-destructive" },
 };
 
-/**
- * 健全性チェック。パイプラインの状態（ビルド成否・所要時間・鮮度・上流への追従）を見る。
- *
- * **挙げるだけで、直さない。** 作り直すかどうかは人が決める ――
- * システムが勝手に辻褄を合わせにいくと、その結果を誰も検証しなくなる。
- */
 export function HealthPanel({ datasets }: { datasets: Ds[] }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [label, setLabel] = useState("");
@@ -68,8 +62,6 @@ export function HealthPanel({ datasets }: { datasets: Ds[] }) {
           id: generateId("hc"),
           label: label.trim(),
           target,
-          // 4 つ全部を既定で入れる。何を見ていないかを選ばせる前に、
-          // まず「何が見られるか」を見せたほうが早い。
           rules: [
             { kind: "lastBuild" },
             { kind: "buildDuration", maxMs: Number(maxMs) || 30000 },

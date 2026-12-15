@@ -16,7 +16,6 @@ const body = z.object({
   id: z.string().min(1),
 });
 
-/** POST { actionId, type, id } → アクション部品を実行し、依存ルールを再計算。 */
 async function postRoute(req: Request) {
   const parsed = body.safeParse(await req.json());
   if (!parsed.success) {
@@ -30,7 +29,6 @@ async function postRoute(req: Request) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
   await applyRules(reg.rules);
-  // アクションで状態が変わったら、後続の属性変化トリガーを発火（状態遷移の自動化連鎖）
   const after = (await getObject(type, id))?.attrs ?? {};
   const fired = await fireInstanceTriggers(reg, "object.changed", type, id, after, prev);
   return NextResponse.json({ ok: true, fired });

@@ -2,13 +2,6 @@ import type { FlowDef, ActionDef, RuleDef } from "@/lib/ontology/schema";
 import { applyAction, availableActions } from "@/lib/actions/engine";
 import { applyRules } from "@/lib/rules/engine";
 
-/**
- * 汎用フロー（合成）エンジン（server専用）。アクション部品を順に実行する。
- * 各ステップは applyAction のガードで守られ、実行できないステップはスキップ。
- * フローの中身（どの部品をどの順で）は defs にあり、コードに直書きしない。
- */
-
-/** 今この瞬間に少なくとも1ステップ実行できるフロー（ボタン表示用） */
 export function startableFlows(
   flows: FlowDef[],
   actions: ActionDef[],

@@ -3,12 +3,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo, memo, createContext, useContext } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ReactFlow,
-  Background,
-  Controls,
-  MarkerType,
   Position,
-  Handle,
   useNodesState,
   useEdgesState,
   type Node,
@@ -20,8 +15,6 @@ import {
   Database,
   GitFork,
   Box,
-  LayoutDashboard,
-  Zap,
   Save,
   FolderOpen,
   Pencil,
@@ -31,6 +24,7 @@ import {
   Minus,
   X,
   Maximize2,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,13 +34,16 @@ import {
   layoutNodes,
   KIND_COLORS,
   useGraphContextMenu,
-  ContextMenuLink,
-  ContextMenuItem,
-  GraphLegend,
-  GraphNodeCard,
+  GraphContextMenu,
+  GraphKeyPanel,
   GraphToolbar,
+  KIND_ICON,
+  type MenuEntry,
   type GraphNodeKind,
 } from "@/components/graph-parts";
+import { tableSizeText } from "@/lib/format";
+import { GraphFlow, FlowNode, CollapseContext, flowEdge, GRAPH_FRAME } from "@/components/graph-flow";
+import { buildAdjacency, computeHiddenNodes, toggled, type Adjacency } from "@/lib/graph/collapse";
 import { StyledSelect } from "@/components/ui/styled-select";
 import { generateId } from "@/lib/utils";
 
@@ -74,137 +71,44 @@ function relatedTarget(kind: GraphNodeKind): { href: string; label: string } | n
   return null;
 }
 
-const KIND_ICON_MAP: Record<GraphNodeKind, typeof Database> = {
-  dataset: Database,
-  derived: GitFork,
-  pipeline: GitFork,
-  object: Box,
-  dashboard: LayoutDashboard,
-  app: Zap,
-};
-
-function kindIcon(kind: GraphNodeKind) {
-  const Icon = KIND_ICON_MAP[kind];
-  return <Icon className="size-4" />;
-}
-
 function kindIconSmall(kind: GraphNodeKind) {
-  const Icon = KIND_ICON_MAP[kind];
+  const Icon = KIND_ICON[kind];
   return <Icon className="size-3" />;
 }
 
 function toFlowEdge(e: LEdge): Edge {
-  return {
-    id: e.id,
-    source: e.from,
-    target: e.to,
-    label: e.label,
-    animated: e.id.startsWith("pl:"),
-    labelStyle: { fill: "var(--muted-foreground)", fontSize: 9 },
-    style: { stroke: "var(--border)" },
-    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--border)" },
-  };
+  return flowEdge({ id: e.id, from: e.from, to: e.to, label: e.label, animated: e.id.startsWith("pl:") });
 }
 
-/* ---------- ノード折りたたみ ---------- */
-
-function computeHiddenNodes(
-  activeIds: Set<string>,
-  edges: LEdge[],
-  explicitlyHidden: Set<string>,
-): Set<string> {
-  const upstream = new Map<string, Set<string>>();
-  for (const e of edges) {
-    if (!activeIds.has(e.from) || !activeIds.has(e.to)) continue;
-    if (!upstream.has(e.to)) upstream.set(e.to, new Set());
-    upstream.get(e.to)!.add(e.from);
-  }
-  // pinned = nodes that have at least one explicitly hidden neighbor (the node initiated the hide)
-  const pinned = new Set<string>();
-  for (const e of edges) {
-    if (!activeIds.has(e.from) || !activeIds.has(e.to)) continue;
-    if (explicitlyHidden.has(e.to)) pinned.add(e.from);
-    if (explicitlyHidden.has(e.from)) pinned.add(e.to);
-  }
-  const hidden = new Set([...explicitlyHidden].filter((id) => activeIds.has(id)));
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const id of activeIds) {
-      if (hidden.has(id) || pinned.has(id)) continue;
-      const sources = upstream.get(id);
-      if (sources && sources.size > 0 && [...sources].every((s) => hidden.has(s))) {
-        hidden.add(id);
-        changed = true;
-      }
-    }
-  }
-  return hidden;
-}
-
-function buildAdjacency(edges: LEdge[]) {
-  const upSet = new Set<string>();
-  const downSet = new Set<string>();
-  const upstream = new Map<string, string[]>();
-  const downstream = new Map<string, string[]>();
-  for (const e of edges) {
-    upSet.add(e.to);
-    downSet.add(e.from);
-    if (!downstream.has(e.from)) downstream.set(e.from, []);
-    downstream.get(e.from)!.push(e.to);
-    if (!upstream.has(e.to)) upstream.set(e.to, []);
-    upstream.get(e.to)!.push(e.from);
-  }
-  return { upSet, downSet, upstream, downstream };
-}
-
-const CollapseCtx = createContext<{
-  toggle: (id: string, dir: "left" | "right") => void;
-  colorBy: ColorBy;
-}>({
-  toggle: () => {},
-  colorBy: "kind",
-});
+const ColorCtx = createContext<ColorBy>("kind");
 
 const LineageNode = memo(function LineageNode({ id, data }: NodeProps) {
-  const { toggle, colorBy } = useContext(CollapseCtx);
+  const colorBy = useContext(ColorCtx);
   const kind = data.kind as GraphNodeKind;
   const state = data.state as LineageState | undefined;
-  // 色は配色条件から。凡例と同じ 1 か所（lib/lineage/coloring）から取る。
   const c = colorBy === "kind" || !state ? KIND_COLORS[kind] : swatchOf(colorBy, state);
   const canCollapse = !data.noCollapse;
+  const toggle = useContext(CollapseContext);
 
   return (
-    <>
-      <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0 }} />
-      <GraphNodeCard
-        icon={KIND_ICON_MAP[kind]}
-        title={data.label as string}
-        bg={c.bg}
-        border={c.border}
-        width={160}
-        badge={state?.openIssues}
-        badgeTitle={`未解決の Issue ${state?.openIssues ?? 0} 件`}
-        onLeft={canCollapse && data.hasUp ? () => toggle(id, "left") : undefined}
-        onRight={canCollapse && data.hasDown ? () => toggle(id, "right") : undefined}
-        leftOpen={!data.cLeft}
-        rightOpen={!data.cRight}
-      />
-      <Handle type="source" position={Position.Right} isConnectable={false} style={{ opacity: 0 }} />
-    </>
+    <FlowNode
+      kind={kind}
+            title={data.label as string}
+      meta={state?.size ? tableSizeText(state.size.rows, state.size.columns) : undefined}
+      bg={c.bg}
+      border={c.border}
+      badge={state?.openIssues}
+      badgeTitle={`未解決の Issue ${state?.openIssues ?? 0} 件`}
+      onLeft={canCollapse && data.hasUp ? () => toggle(id, "left") : undefined}
+      onRight={canCollapse && data.hasDown ? () => toggle(id, "right") : undefined}
+      leftOpen={!data.cLeft}
+      rightOpen={!data.cRight}
+    />
   );
 });
 
 const lineageNodeTypes = { lineage: LineageNode };
 
-/**
- * データ来歴の図。
- *
- * `shared` は **`data:raw` を持たない業務担当者向け**。配られた来歴ファイルだけを、
- * `/api/lineage/view` から 1 本ずつ受け取って描く ―― 全体図を取って画面で隠すと、
- * 通信をのぞけば全部見えるので、**絞り込みは必ずサーバ側**。
- * この形では作成・編集・削除も出さない（来歴ファイルを作るのは管理者）。
- */
 export function LineageGraph({ viewId, shared = false }: { viewId?: string; shared?: boolean }) {
   const router = useRouter();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -226,51 +130,20 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [hiddenNodes, setHiddenNodes] = useState<Set<string>>(new Set());
-  /** ノードの配色条件（Foundry の Node coloring）。 */
   const [colorBy, setColorBy] = useState<ColorBy>("kind");
   const collapseActive = useRef(false);
-  const adjacencyRef = useRef<{ downstream: Map<string, string[]>; upstream: Map<string, string[]> }>({
-    downstream: new Map(), upstream: new Map(),
-  });
+  const adjacencyRef = useRef<Adjacency>(buildAdjacency([]));
 
   const toggleCollapse = useCallback((nodeId: string, dir: "left" | "right") => {
     collapseActive.current = true;
-    const { downstream, upstream } = adjacencyRef.current;
-    const step = dir === "right" ? downstream : upstream;
-    const directNeighbors = step.get(nodeId) ?? [];
-    if (directNeighbors.length === 0) return;
-    // BFS: collect all reachable descendants/ancestors
-    const reachable = new Set<string>();
-    const queue = [...directNeighbors];
-    for (const nb of directNeighbors) reachable.add(nb);
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      for (const nb of (step.get(cur) ?? [])) {
-        if (!reachable.has(nb)) {
-          reachable.add(nb);
-          queue.push(nb);
-        }
-      }
-    }
-    setHiddenNodes((prev) => {
-      const isCollapsed = directNeighbors.some((id) => prev.has(id));
-      const next = new Set(prev);
-      if (isCollapsed) {
-        reachable.forEach((id) => next.delete(id));
-      } else {
-        reachable.forEach((id) => next.add(id));
-      }
-      return next;
-    });
+    setHiddenNodes((prev) => toggled(prev, adjacencyRef.current, nodeId, dir));
   }, []);
 
-  /** 凡例に出す件数。いま描かれているノードから数える（Foundry は色ごとに件数を併記する）。 */
   const legendCounts = useMemo(() => {
     const byKind: Partial<Record<GraphNodeKind, number>> = {};
     const bySwatch: Record<string, number> = {};
     for (const n of nodes) {
       const k = n.data.kind as GraphNodeKind;
-      // ダッシュボードと業務アプリ部品は凡例で 1 行にまとめているので、数も合わせる
       const bucket: GraphNodeKind = k === "app" ? "dashboard" : k;
       byKind[bucket] = (byKind[bucket] ?? 0) + 1;
       const st = n.data.state as LineageState | undefined;
@@ -281,11 +154,6 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
     }
     return { byKind, bySwatch };
   }, [nodes, colorBy]);
-
-  const collapseCtxValue = useMemo(
-    () => ({ toggle: toggleCollapse, colorBy }),
-    [toggleCollapse, colorBy],
-  );
 
   useEffect(() => {
     if (shared) {
@@ -324,7 +192,6 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewId, shared]);
 
-  // 折りたたみ状態変更 → 表示ノードを再計算
   useEffect(() => {
     if (!collapseActive.current || editMode || allNodes.length === 0) return;
     if (hiddenNodes.size === 0) {
@@ -403,7 +270,7 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
     const saved = loadPos(POS_KEY);
     const pos = layoutNodes(ln, le);
     const adj = buildAdjacency(le);
-    adjacencyRef.current = { downstream: adj.downstream, upstream: adj.upstream };
+    adjacencyRef.current = adj;
     setNodes(ln.map((n) => toFlowNode(n, saved[n.id] ?? pos[n.id] ?? { x: 0, y: 0 }, adj)));
     setEdges(le.map(toFlowEdge));
   }
@@ -415,7 +282,7 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
     const saved = loadPos(posKey);
     const pos = layoutNodes(filteredNodes, filteredEdges);
     const adj = buildAdjacency(filteredEdges);
-    adjacencyRef.current = { downstream: adj.downstream, upstream: adj.upstream };
+    adjacencyRef.current = adj;
     setNodes(filteredNodes.map((n) => toFlowNode(n, saved[n.id] ?? pos[n.id] ?? { x: 0, y: 0 }, adj)));
     setEdges(filteredEdges.map(toFlowEdge));
   }
@@ -487,7 +354,6 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
           (n.label.toLowerCase().includes(q) ||
             KIND_COLORS[n.kind]?.label?.toLowerCase().includes(q) ||
             n.id.toLowerCase().includes(q) ||
-            // 列名でも引ける（Foundry の Find は「ノード名または列名」）
             (n.state.columns ?? []).some((c) => c.toLowerCase().includes(q))),
       )
       .slice(0, 12);
@@ -589,7 +455,6 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
     }
   }
 
-  /** 配られた来歴ファイルを 1 本受け取って描く（絞り込み済みで届く）。 */
   async function loadShared(id: string) {
     const res = await fetch(`/api/lineage/view?id=${encodeURIComponent(id)}`);
     if (!res.ok) return;
@@ -631,10 +496,26 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
   const primary = ctx ? navTarget(ctx.nodeId, ctx.kind) : null;
   const pipeline = ctx ? pipelineTarget(ctx.kind) : null;
   const related = ctx ? relatedTarget(ctx.kind) : null;
+  const menuEntries: MenuEntry[] = ctx
+    ? [
+        ...(primary ? [{ icon: ExternalLink, label: primary.label, onClick: () => go(primary.href) }] : []),
+        ...(pipeline ? [{ icon: GitFork, label: pipeline.label, onClick: () => go(pipeline.href) }] : []),
+        ...(related ? [{ icon: Box, label: related.label, onClick: () => go(related.href) }] : []),
+        ...(ctx.kind === "dataset"
+          ? [{ icon: Database, label: "データ取り込みを開く", onClick: () => go("/sources") }]
+          : []),
+        ...(ctx.kind === "dataset" || ctx.kind === "derived"
+          ? [{ icon: GitFork, label: "分析ボードを開く", onClick: () => go("/analysis") }]
+          : []),
+        ...(editMode
+          ? [{ icon: Minus, label: "ビューから削除", onClick: () => removeNodeFromView(ctx.nodeId), separator: true }]
+          : []),
+      ]
+    : [];
 
   return (
     <div className="space-y-3">
-      {/* ツールバー（Foundry の graph tools に合わせて、アイコンの下に小さな文字） */}
+      {}
       <div className="flex items-center gap-2 flex-wrap">
         {!editMode && !saving && (
           <>
@@ -772,9 +653,10 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
         )}
       </div>
 
-      <div className="relative h-[560px] rounded-lg border overflow-hidden">
-        <CollapseCtx.Provider value={collapseCtxValue}>
-          <ReactFlow
+      <div className={`${GRAPH_FRAME} h-[560px]`}>
+        <ColorCtx.Provider value={colorBy}>
+        <CollapseContext.Provider value={toggleCollapse}>
+          <GraphFlow
             nodes={nodes}
             edges={edges}
             nodeTypes={lineageNodeTypes}
@@ -790,14 +672,11 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
               if (showViewList) setShowViewList(false);
             }}
             fitView
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background color="var(--border)" gap={16} />
-            <Controls showInteractive={false} />
-          </ReactFlow>
-        </CollapseCtx.Provider>
+          />
+        </CollapseContext.Provider>
+        </ColorCtx.Provider>
 
-        {/* ノード検索パネル（編集モード時） */}
+        {}
         {editMode && !saving && showSearchPanel && (
           <div className="absolute top-3 left-3 z-40 w-64">
             <div className="rounded-lg border bg-popover/95 backdrop-blur shadow-lg">
@@ -821,7 +700,7 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
                 )}
               </div>
 
-              {/* 検索結果 */}
+              {}
               {searchQuery.trim() && (
                 <div className="max-h-[280px] overflow-y-auto">
                   {searchResults.length === 0 && (
@@ -846,7 +725,7 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
                 </div>
               )}
 
-              {/* 現在のビュー内ノード一覧（検索なし時） */}
+              {}
               {!searchQuery.trim() && editNodeIds.size > 0 && (
                 <div className="max-h-[280px] overflow-y-auto">
                   <div className="px-3 py-1.5 text-[10px] text-muted-foreground font-medium border-b">
@@ -882,77 +761,28 @@ export function LineageGraph({ viewId, shared = false }: { viewId?: string; shar
           </div>
         )}
 
-        {/* 右クリックメニュー */}
-        {ctx && (
-          <div
-            ref={menuRef}
-            className="fixed z-50 min-w-[200px] rounded-md border bg-popover shadow-lg py-1"
-            style={{ top: ctx.y, left: ctx.x }}
-          >
-            <div className="flex items-center gap-2 px-3 py-1.5 border-b mb-1">
-              {kindIcon(ctx.kind)}
-              <span className="text-sm font-medium truncate">{ctx.label}</span>
-            </div>
-            <div className="px-3 pb-1 text-[11px] text-muted-foreground">
-              {KIND_COLORS[ctx.kind].label}
-            </div>
+        {}
+        {ctx && <GraphContextMenu ctx={ctx} menuRef={menuRef} entries={menuEntries} />}
 
-            {primary && <ContextMenuLink label={primary.label} onClick={() => go(primary.href)} />}
-            {pipeline && (
-              <ContextMenuItem icon={GitFork} label={pipeline.label} onClick={() => go(pipeline.href)} />
-            )}
-            {related && (
-              <ContextMenuItem icon={Box} label={related.label} onClick={() => go(related.href)} />
-            )}
-            {ctx.kind === "dataset" && (
-              <ContextMenuItem icon={Database} label="データ取り込みを開く" onClick={() => go("/sources")} />
-            )}
-            {(ctx.kind === "dataset" || ctx.kind === "derived") && (
-              <ContextMenuItem icon={GitFork} label="分析ボードを開く" onClick={() => go("/analysis")} />
-            )}
-            {editMode && (
-              <>
-                <div className="border-t my-1" />
-                <ContextMenuItem
-                  icon={Minus}
-                  label="ビューから削除"
-                  onClick={() => removeNodeFromView(ctx.nodeId)}
-                />
-              </>
-            )}
-          </div>
-        )}
-
-        <div className="absolute top-3 right-3 z-10 w-[280px] rounded-md border bg-card/95 backdrop-blur px-2.5 py-2 space-y-1.5 text-[11px] shadow-sm">
-          <StyledSelect
-            value={colorBy}
-            onChange={(v: string) => setColorBy(v as ColorBy)}
-            options={(Object.keys(COLOR_BY_LABEL) as ColorBy[]).map(
-              (k) => [k, `色: ${COLOR_BY_LABEL[k]}`] as [string, string],
-            )}
-          />
-          {colorBy === "kind" ? (
-            <GraphLegend
-              kinds={["dataset", "derived", "pipeline", "object", "dashboard"]}
-              labels={{ dashboard: "業務アプリ（部品を含む）" }}
-              counts={legendCounts.byKind}
-              className="static border-0 bg-transparent p-0 shadow-none"
+        <GraphKeyPanel
+          top={
+            <StyledSelect
+              value={colorBy}
+              onChange={(v: string) => setColorBy(v as ColorBy)}
+              options={(Object.keys(COLOR_BY_LABEL) as ColorBy[]).map(
+                (k) => [k, `色: ${COLOR_BY_LABEL[k]}`] as [string, string],
+              )}
             />
-          ) : (
-            LEGENDS[colorBy].map((sw) => (
-              <div key={sw.key} className="flex items-center gap-1.5">
-                <span
-                  className="inline-block size-3 rounded-sm shrink-0"
-                  style={{ background: sw.bg, border: `1px solid ${sw.border}` }}
-                />
-                <span className="text-muted-foreground">{sw.label}</span>
-                <span className="text-muted-foreground/70">
-                  ({legendCounts.bySwatch[sw.key] ?? 0})
-                </span>
-              </div>
-            ))
-          )}
-        </div>
+          }
+          kinds={["dataset", "derived", "pipeline", "object", "dashboard"]}
+          labels={{ dashboard: "業務アプリ（部品を含む）" }}
+          counts={legendCounts.byKind}
+          swatches={
+            colorBy === "kind"
+              ? undefined
+              : LEGENDS[colorBy].map((sw) => ({ ...sw, count: legendCounts.bySwatch[sw.key] ?? 0 }))
+          }
+        />
       </div>
     </div>
   );

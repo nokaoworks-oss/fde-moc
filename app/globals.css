@@ -49,35 +49,29 @@
 }
 
 :root {
-  /* 色は要件マップ（../Mindmap の app/globals.css）のブランド定義に合わせる。
-     スカイブルー → ペリウィンクル → ピンク。**黒は使わない** ――
-     いちばん濃い文字も黒ではなく深いネイビーバイオレット。
-     向こうを直したらこちらも直す（色の出どころは向こうが持っている）。 */
-  --background: #fbfcfe; /* paper */
-  --foreground: #262b52; /* ink */
+  --background: #fbfcfe;
+  --foreground: #262b52;
   --card: #ffffff;
   --card-foreground: #262b52;
   --popover: #ffffff;
   --popover-foreground: #262b52;
-  --primary: #5952c8; /* accent（CTA・リンク） */
+  --primary: #5952c8;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5fb; /* paper-alt */
-  --secondary-foreground: #3a4066; /* body */
+  --secondary: #f1f5fb;
+  --secondary-foreground: #3a4066;
   --muted: #f1f5fb;
-  --muted-foreground: #4a5072; /* muted */
-  --accent: #eef3fa; /* hover */
-  --accent-foreground: #3b3596; /* accent-ink */
-  /* 危険色だけはブランド外。要件マップに定義が無く、ブランドのピンク
-     （blush-deep）を使うと「エラー」と「強調」が同じ色になる。 */
+  --muted-foreground: #4a5072;
+  --accent: #eef3fa;
+  --accent-foreground: #3b3596;
   --destructive: #d92d20;
-  --border: #e4eaf3; /* line */
-  --input: #d3dbea; /* line-strong */
+  --border: #e4eaf3;
+  --input: #d3dbea;
   --ring: #5952c8;
   --chart-1: #5952c8;
-  --chart-2: #2e74be; /* sky-deep */
-  --chart-3: #c33c6e; /* blush-deep */
-  --chart-4: #8fc6ee; /* sky */
-  --chart-5: #b7b1e2; /* peri */
+  --chart-2: #2e74be;
+  --chart-3: #c33c6e;
+  --chart-4: #8fc6ee;
+  --chart-5: #b7b1e2;
   --radius: 0.625rem;
   --sidebar: #f1f5fb;
   --sidebar-foreground: #262b52;
@@ -90,8 +84,6 @@
 }
 
 .dark {
-  /* 要件マップに夜間の配色が無いので、こちらで組んだもの。
-     色相は動かさず（ネイविーバイオレット）、明るさだけを反転させている。 */
   --background: #14162b;
   --foreground: #e6e8f5;
   --card: #1b1e38;
@@ -135,7 +127,6 @@
   html {
     @apply font-sans;
   }
-  /* claude.ai の見出しは高コントラストのセリフ */
   h1,
   h2,
   h3,
@@ -145,9 +136,7 @@
     letter-spacing: -0.01em;
   }
 }
-/* 帳票印刷: モーダル(#print-doc)だけを印刷し、他は隠す */
 @media print {
-  /* 用紙・余白とページ番号。帳簿は綴じて保存するので下部にページを振る */
   @page {
     size: A4;
     margin: 16mm 14mm 18mm;
@@ -172,7 +161,6 @@
     padding: 0;
   }
 
-  /* 表がページをまたぐとき、各ページで見出し行を繰り返す（どの列か分からなくなるのを防ぐ） */
   #print-doc thead {
     display: table-header-group;
   }
@@ -180,22 +168,14 @@
   #print-doc h2 {
     break-inside: avoid;
   }
-  /* 見出しだけがページ末尾に取り残されないようにする */
   #print-doc h2 {
     break-after: avoid;
   }
-  /* 総勘定元帳のように「1区分＝1ページ」で綴じたい表のための目印 */
   #print-doc .page-break {
     break-before: page;
   }
 }
 
-/*
- * ホームの工程見出し。矢羽根の形は **広いときだけ**。
- * 狭いまま切り欠くと、文字が切り欠きに食い込んで読めなくなる
- * （「(COLLECT)」が枠の外へはみ出した）。形は飾りなので、収まらないときは落とす。
- * 本文（main）が @container なので、画面幅ではなく本文の幅で切り替わる。
- */
 @container (min-width: 42rem) {
   .stage-chevron {
     clip-path: polygon(

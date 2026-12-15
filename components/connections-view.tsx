@@ -1,5 +1,7 @@
 "use client";
 
+import { DataTable } from "@/components/data-table";
+import type { AttributeType } from "@/lib/ontology/schema";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -22,13 +24,6 @@ import { cn } from "@/lib/utils";
 import { StyledSelect } from "@/components/ui/styled-select";
 import { WRITE_MODES, WRITE_MODE_ORDER, writeModeLabel } from "@/lib/datasets/write-modes";
 
-/**
- * 画面が受け取る接続設定。
- *
- * 編集でそのまま書き戻せるよう、定義の中身をほぼそのまま持つ。
- * **ヘッダーの値だけは持たない**（名前だけ）―― 認証情報を職員のブラウザに
- * 配らないため。値はサーバに置いたまま引き継がれる。
- */
 export type ConnectionRow = {
   id: string;
   label: string;
@@ -57,13 +52,6 @@ export type ConnectionRow = {
   } | null;
 };
 
-/**
- * 接続の向き。**追加の最初に選ぶ。**
- *
- * 以前は受信の入力が常に出ていて、送信は下のチェックボックスだった。
- * そのため「こちらの表を外部へ送るだけ」を作りたい人が、使わない受信先を
- * 書かされていた。向きを先に選べば、要る入力だけが出る。
- */
 type Dir = "in" | "out" | "both";
 
 const DIR_LABELS: Record<Dir, string> = {
@@ -72,7 +60,6 @@ const DIR_LABELS: Record<Dir, string> = {
   both: "双方向",
 };
 
-/** 保存済みの接続がどちら向きか。`lib/ontology/schema.ts` の判定と対になる。 */
 function dirOf(c: ConnectionRow): Dir {
   if (c.source && c.outbound) return "both";
   return c.source ? "in" : "out";
@@ -86,10 +73,6 @@ const SCHEDULE_LABELS: Record<string, string> = {
 
 type PreviewData = { columns: { name: string; type: string }[]; rows: Record<string, unknown>[] };
 
-/**
- * 外部データ接続（外部システム連携）の設定画面。
- * 既存コネクションの一覧＋実行/削除と、ノーコードの接続追加フォーム（受信データのプレビュー付き）。
- */
 export function ConnectionsView({
   connections,
   datasetNames,
@@ -100,10 +83,7 @@ export function ConnectionsView({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [runMsg, setRunMsg] = useState<{ id: string; ok: boolean; msg: string } | null>(null);
-  // 編集はフォームを作り直して始める（効果で state を入れ替えると、
-  // 描画のあとにもう一度描画が走る）。key が変わるので初期値から組み直される
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
-  // いま開いている接続。既定は「何も開いていない」
   const [open, setOpen] = useState("");
 
   async function run(id: string) {
@@ -169,10 +149,7 @@ export function ConnectionsView({
         </p>
       ) : (
         <ul className="space-y-2">
-          {/*
-            **接続を全部広げない。** 1 件あたり 4 行ほどあるので、連携が増えるほど
-            画面が流れる。選んだ 1 件だけを開き、総数は選ぶところに出す。
-          */}
+          {}
           <li>
             <SelectOne
               label="開く接続"
@@ -305,7 +282,6 @@ function AddConnection({
   onDone,
 }: {
   datasetNames: string[];
-  /** 編集するときの既存設定（新規は null）。 */
   initial?: ConnectionRow | null;
   onDone: () => void;
 }) {
@@ -317,21 +293,17 @@ function AddConnection({
   const [url, setUrl] = useState(initial?.source?.url ?? "");
   const [method, setMethod] = useState(initial?.source?.method ?? "GET");
   const [rowsPath, setRowsPath] = useState(initial?.source?.rowsPath ?? "");
-  // 取る項目は「、」「,」「空白」どれで区切ってもよい（人が書くので揃わない）
   const [fieldsText, setFieldsText] = useState((initial?.source?.fields ?? []).join("、"));
   const [headerKey, setHeaderKey] = useState("");
   const [headerEnv, setHeaderEnv] = useState("");
   const [dataset, setDataset] = useState(initial?.dataset ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "manual");
   const [transaction, setTransaction] = useState(initial?.transaction ?? "replace");
-  // 受信の種別（API か、ファイル連携か）
   const [srcKind, setSrcKind] = useState<"rest" | "file">(initial?.source?.kind ?? "rest");
   const [srcDir, setSrcDir] = useState(initial?.source?.dir ?? "");
-  // **接続の向き。追加のときは未選択で始める**（選ぶまで入力項目を出さない）
   const [dir, setDir] = useState<Dir | "">(initial ? dirOf(initial) : "");
   const inOn = dir === "in" || dir === "both";
   const outOn = dir === "out" || dir === "both";
-  // 送信設定（outbound・双方向）
   const [outKind, setOutKind] = useState<"rest" | "file">(initial?.outbound?.kind ?? "rest");
   const [outDir, setOutDir] = useState(initial?.outbound?.dir ?? "");
   const [outFormat, setOutFormat] = useState(initial?.outbound?.format ?? "csv");
@@ -346,8 +318,6 @@ function AddConnection({
     return {
       id,
       label,
-      // **選んだ向きの設定だけ送る。** 送信だけの接続に受信の設定を付けると、
-      // 使われない宛先が定義に残り、やがて壊れたまま誰も気づかなくなる。
       ...(inOn
         ? {
             source:
@@ -362,7 +332,6 @@ function AddConnection({
                       .split(/[,、\s]+/)
                       .map((f) => f.trim())
                       .filter((f) => f !== ""),
-                    // 入力が無ければ空で送る。保存側が、保存済みのヘッダーをそのまま残す
                     headers: headerKey ? [{ key: headerKey, value: "", valueFrom: headerEnv }] : [],
                   },
           }
@@ -393,17 +362,11 @@ function AddConnection({
   }
 
   function validate(): boolean {
-    // 編集では機械キーを変えさせない（入力も無効）ので、形は見ない。
-    // ここで見ると、画面の外で作った定義を画面が拒んで保存できなくなる。
-    // ハイフンを許すのも同じ理由 ―― defs には既にハイフン入りの id がある
     const idOk = editing || /^[a-z][a-z0-9_-]*$/.test(id);
     if (!label.trim() || !idOk || !dataset.trim()) {
       setError("同期名・機械キー（英小文字始まり）・取込先データセット名が必要です。");
       return false;
     }
-    // URL を見るのは **API 接続のときだけ**。ファイル連携には URL が無い。
-    // （以前は向きも種別も見ずに受信 URL を必須にしていたので、ファイル連携は
-    //   画面から保存できなかった。）
     if (inOn && srcKind === "rest" && !/^https?:\/\//.test(url)) {
       setError("有効な受信 URL（http/https）を入力してください。");
       return false;
@@ -476,9 +439,6 @@ function AddConnection({
     );
   }
 
-  // **向きを選ぶまで入力項目を出さない。**
-  // 以前は受信の入力が全部出ていて、送信は一番下のチェックボックスだった。
-  // そのため「送るだけ」を作りたい人が、使わない受信先を書かされていた。
   if (!dir) {
     return (
       <Card>
@@ -536,16 +496,14 @@ function AddConnection({
           </Button>
         </div>
 
-        {/* 名前と機械キー。**向きによらず要る。**
-            以前は「接続元（受信）」の中にあり、しかもファイル連携を選ぶと隠れていた
-            ので、ファイル連携の接続は画面から作れなかった（保存時に名前が空で弾かれる）。 */}
+        {}
         <Section title="この接続">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="同期名">
               <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder='Sync for "Kintone"."Comments"' />
             </Field>
             <Field label="機械キー（英小文字）">
-              {/* 編集では変えさせない。変えると別のファイルが作られ、元の定義が取り残される */}
+              {}
               <Input
                 value={id}
                 onChange={(e) => setId(e.target.value)}
@@ -556,7 +514,7 @@ function AddConnection({
           </div>
         </Section>
 
-        {/* 接続元（API かファイル連携か）。受信を選んだときだけ */}
+        {}
         {inOn && (
         <Section title="接続元（受信）">
           <div className="flex flex-wrap items-center gap-2">
@@ -635,7 +593,7 @@ function AddConnection({
         </Section>
         )}
 
-        {/* データセット */}
+        {}
         <Section title={inOn ? "取込先データセット" : "送信元データセット"}>
           <Field
             label={
@@ -653,7 +611,7 @@ function AddConnection({
           </Field>
         </Section>
 
-        {/* スケジュール・Transaction は受信の設定。送信だけなら出さない */}
+        {}
         {inOn && (
         <Section title="スケジュール">
           <Select
@@ -685,7 +643,7 @@ function AddConnection({
 
         )}
 
-        {/* 送信設定（outbound）。送信を選んだときだけ */}
+        {}
         {outOn && (
         <Section title="送信設定（outbound）">
           <div className="space-y-2">
@@ -767,7 +725,7 @@ function AddConnection({
           </Button>
         </div>
 
-        {/* 受信データのプレビュー */}
+        {}
         {preview && (
           <div className="space-y-2">
             <div className="text-xs font-medium text-muted-foreground">
@@ -776,31 +734,20 @@ function AddConnection({
             {preview.rows.length === 0 ? (
               <p className="text-xs text-muted-foreground">受信データがありません。</p>
             ) : (
-              <div className="overflow-auto rounded-md border">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50">
-                    <tr>
-                      {preview.columns.map((col) => (
-                        <th key={col.name} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
-                          {col.name}
-                          <span className="ml-1 text-muted-foreground">{col.type}</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.rows.slice(0, 20).map((row, i) => (
-                      <tr key={i} className="border-t">
-                        {preview.columns.map((col) => (
-                          <td key={col.name} className="px-2 py-1.5 whitespace-nowrap max-w-[16rem] truncate">
-                            {String(row[col.name] ?? "")}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                columns={preview.columns.map((col) => ({
+                  key: col.name,
+                  header: col.name,
+                  attr: { name: col.name, label: col.name, type: col.type as AttributeType },
+                  headerSub: <span className="text-[10px] font-normal text-muted-foreground">{col.type}</span>,
+                  headClassName: "h-auto",
+                }))}
+                rows={preview.rows}
+                rowKey={(_, i) => i}
+                cell={(row, col) => String(row[col.key] ?? "")}
+                max="max-h-72"
+                local
+              />
             )}
           </div>
         )}

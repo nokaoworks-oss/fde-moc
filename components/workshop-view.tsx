@@ -21,14 +21,7 @@ import { ExportButtons } from "@/components/export-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/data-table";
 import type { ChartViz } from "@/lib/ontology/schema";
 import { VIZ_ITEMS, VIZ_LABEL_MAP, VizPicker, VizThumb } from "@/components/chart-parts";
 import { KvChartView } from "@/components/charts";
@@ -52,7 +45,6 @@ import type { DashboardTile, TileFilter as TileFilterDef } from "@/lib/ontology/
 type Attr = { name: string; label: string; type?: string; options?: string[]; required?: boolean };
 type ObjType = { type: string; label: string; titleAttribute?: string; attributes: Attr[] };
 type Viz = EditorViz;
-/** 登録アプリの入力先（/api/dashboard が返す）。 */
 type EntryInfo = {
   dataset: string;
   datasetName: string;
@@ -65,10 +57,6 @@ type EntryInfo = {
 type MeasureFn = "count" | "sum" | "avg" | "min" | "max";
 type FilterOp = TileFilterDef["op"];
 type TileFilter = TileFilterDef;
-/**
- * 編集中のウィジェット＝定義そのもの（lib/dashboard/editor.ts）。
- * 項目を書き写す形にすると、定義に項目が増えたときに保存で黙って消える。
- */
 type Widget = EditorTile;
 
 const MEASURE_FNS: { fn: MeasureFn; label: string }[] = [
@@ -81,7 +69,6 @@ const FILTER_OPS: { op: FilterOp; label: string }[] = [
   { op: "lt", label: "＜" }, { op: "lte", label: "≦" },
 ];
 
-/** 絞り込み条件を1件だけ差し替える（配列を壊さずに更新）。 */
 const patchAt = (list: TileFilter[] | undefined, i: number, patch: Partial<TileFilter>): TileFilter[] =>
   (list ?? []).map((f, j) => (j === i ? { ...f, ...patch } : f));
 type ResolvedParam = { name: string; label: string; value: string; options: string[] };
@@ -108,7 +95,6 @@ function isChartViz(v: Viz): v is ChartViz {
   return v !== "table" && v !== "form";
 }
 
-/** パレットの項目をドラッグで運ぶときの印（ウィジェットの種類と区別する）。 */
 const FIELD_PREFIX = "field:";
 
 let seq = 0;
@@ -120,7 +106,6 @@ export function WorkshopView() {
   const [appId, setAppId] = useState("");
   const [apps, setApps] = useState<{ id: string; title: string; group?: string }[]>([]);
   const [objects, setObjects] = useState<ObjType[]>([]);
-  /** 明細入力の書き込み先を選ぶために、データセットの一覧と列が要る。 */
   const [datasets, setDatasets] = useState<DatasetMeta[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [computed, setComputed] = useState<Record<string, Computed>>({});
@@ -132,19 +117,12 @@ export function WorkshopView() {
   const [dropTarget, setDropTarget] = useState<number | null>(null);
   const [params, setParams] = useState<ResolvedParam[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
-  /**
-   * 既定は閲覧モード。記帳中にウィジェット設定を触って集計条件を壊すと、
-   * 気づかないまま数字だけが変わるため、編集は明示的に切り替えて入る。
-   * 認証が無いので「事故を防ぐ」ためのもので、権限による制限ではない。
-   */
   const [editing, setEditing] = useState(false);
-  /** 用途（参照＝見る／登録＝書く）。作るときに決まり、あとから変えない。 */
   const [purpose, setPurpose] = useState<"view" | "entry">("view");
   const [entry, setEntry] = useState<EntryInfo | null>(null);
-  /** 作りかけの新しいアプリ（用途と登録先を決めるまで、部品は置けない） */
   const [pending, setPending] = useState(false);
+  const [joinApp, setJoinApp] = useState("");
 
-  /** 取得した業務アプリをエディタに載せる。 */
   function applyApp(dash: Record<string, unknown>) {
     setApps((dash.apps as { id: string; title: string; group?: string }[]) ?? []);
     const ps = (dash.params as ResolvedParam[]) ?? [];
@@ -155,10 +133,9 @@ export function WorkshopView() {
     setPurpose((dash.purpose as "view" | "entry") ?? "view");
     setEntry((dash.entry as EntryInfo | null) ?? null);
     setPending(false);
+    setJoinApp("");
     setSelected(null);
     const tiles = (dash.tiles as Record<string, unknown>[]) ?? [];
-    // 編集するのは定義そのもの（def）。tiles はパラメータ適用後の計算結果で、
-    // それを保存し直すと "$year" が選択中の値に焼き付いて参照が壊れる。
     setWidgets(toEditorTiles((dash.def as DashboardTile[]) ?? []));
     const c: Record<string, Computed> = {};
     for (const t of tiles) c[t.id as string] = t as Computed;
@@ -166,19 +143,16 @@ export function WorkshopView() {
     syncUrl((dash.id as string) ?? "", editing);
   }
 
-  /** URL にアプリと編集モードを残す（ブックマーク・共有できるようにする）。 */
   function syncUrl(id: string, edit: boolean) {
     if (typeof window === "undefined") return;
     const q = new URLSearchParams(window.location.search);
     if (id) q.set("id", id); else q.delete("id");
     if (edit) q.set("edit", "1"); else q.delete("edit");
-    // 「新しいアプリを作成」で来た印は、読み込んだら外す（再読込のたびに空のアプリを足さない）
     q.delete("new");
     const qs = q.toString();
     window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
   }
 
-  /** 業務アプリを1つ読み込む（タブ切替・パラメータ変更・削除後の再読込）。 */
   function loadApp(id?: string, values?: Record<string, string>) {
     const q = new URLSearchParams();
     if (id) q.set("id", id);
@@ -189,22 +163,26 @@ export function WorkshopView() {
       .then(applyApp);
   }
 
-  /** 実行時パラメータ（年度など）を変えて再計算する。 */
   function setParam(name: string, value: string) {
     const next = { ...paramValues, [name]: value };
     setParamValues(next);
     loadApp(appId, next);
   }
 
-  /** 新しい業務アプリを作る（空のアプリを1つ足して切り替える）。 */
-  function newApp() {
+  function newApp(addScreen = false) {
+    const here = addScreen ? apps.find((x) => x.id === appId) : undefined;
+    const group = here ? here.group || here.title : undefined;
     const id = newAppId();
-    setApps((a) => [...a, { id, title: "新しい業務アプリ" }]);
+    const name = here ? "新しい画面" : "新しい業務アプリ";
+    setJoinApp(here ? here.id : "");
+    setApps((a) => [...a.map((x) => (x.id === here?.id ? { ...x, group } : x)), { id, title: name, group }]);
     setAppId(id);
-    setTitle("新しい業務アプリ");
+    setTitle(name);
     setPurpose("view");
     setEntry(null);
     setPending(true);
+    setEditing(true);
+    syncUrl("", true);
     setWidgets([]);
     setComputed({});
     setSelected(null);
@@ -212,7 +190,6 @@ export function WorkshopView() {
   }
 
   useEffect(() => {
-    // URL で開くアプリとモードを指定できる（毎日使う画面をブックマークできる）
     const q = new URLSearchParams(window.location.search);
     const id = q.get("id");
     const creating = q.get("new") === "1";
@@ -227,19 +204,19 @@ export function WorkshopView() {
       setDatasets((ds.datasets ?? ds ?? []) as DatasetMeta[]);
       setEditing(edit);
       applyApp(dash);
-      // 一覧の「新しいアプリを作成」から来たら、空のアプリを編集モードで用意する（保存するまで定義は増えない）
       if (creating) {
         newApp();
         syncUrl("", true);
       }
     });
-    // 初期表示のみ。以後の切替は loadApp から行う
   }, []);
 
   async function removeApp() {
     if (!appId) return;
+    const group = apps.find((a) => a.id === appId)?.group ?? "";
+    const next = group ? apps.find((a) => a.id !== appId && a.group === group)?.id : undefined;
     await fetch(`/api/defs/dashboard?id=${encodeURIComponent(appId)}`, { method: "DELETE" });
-    await loadApp();
+    await loadApp(next);
   }
 
   async function refresh(w: Widget) {
@@ -255,7 +232,6 @@ export function WorkshopView() {
         setComputed((c) => ({ ...c, [w.id]: data }));
       }
     } catch {
-      /* プレビュー失敗は無視（設定途中） */
     }
   }
 
@@ -291,9 +267,7 @@ export function WorkshopView() {
     refresh(w);
   }
 
-  /** 入力項目（部品パレットの「データ更新」）を足す。値を持つ項目は、既定で新しい項目として作る指定。 */
   function addField(kind: FieldKind, insertAt?: number) {
-    // 入力項目は登録アプリにだけ置ける（書き込み先＝入力先が、アプリの定義にあるのは登録アプリだけ）
     if (purpose !== "entry" || !entry) {
       setError("入力項目は登録アプリにだけ置けます（このアプリは参照アプリです）");
       return;
@@ -329,7 +303,6 @@ export function WorkshopView() {
     setError("");
   }
 
-  /** パレットからの追加（クリック・ドラッグ共通）。"field:<種類>" は入力項目。 */
   function addFromPalette(key: string, insertAt?: number) {
     if (key.startsWith(FIELD_PREFIX)) addField(key.slice(FIELD_PREFIX.length) as FieldKind, insertAt);
     else addWidget(key as Viz, insertAt);
@@ -388,7 +361,7 @@ export function WorkshopView() {
       const res = await fetch("/api/defs/dashboard", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, title, tiles }),
+        body: JSON.stringify({ id, title, tiles, group: apps.find((a) => a.id === id)?.group || undefined, joinApp: joinApp || undefined }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -398,8 +371,6 @@ export function WorkshopView() {
       setAppId(id);
       setApps((a) => (a.some((x) => x.id === id) ? a.map((x) => (x.id === id ? { ...x, title } : x)) : [...a, { id, title }]));
       setSavedAt(new Date().toLocaleTimeString("ja-JP"));
-      // 「新しい項目として作る」項目は、保存で入力先に列が足され、項目はそれに結びつく。
-      // 画面の側も、足された列と結びつけ済みの項目に読み直す（でないと、まだ作られていない扱いのまま）
       if (data.added > 0) {
         const reg = await fetch("/api/registry").then((r) => r.json());
         setObjects(reg.objects ?? []);
@@ -412,16 +383,11 @@ export function WorkshopView() {
 
   const sel = widgets.find((w) => w.id === selected) ?? null;
 
-  /**
-   * 入力項目の記録（アプリで 1 つ）。保存したら、閲覧中は数字・表を引き直す。
-   * 編集中は引き直さない（保存前のウィジェット編集を巻き戻さないため）。
-   */
   const records = useEntrySession(appId, () => {
     if (!editing) loadApp(appId);
   });
   const selectRecord = records.select;
   useEffect(() => {
-    // 別のアプリに移ったら、開いていた記録は閉じる
     selectRecord(null);
   }, [appId, selectRecord]);
   const hasFields = widgets.some((w) => w.viz === "field" && w.field && fieldInfo(w.field.kind).group !== "layout");
@@ -477,14 +443,10 @@ export function WorkshopView() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-4.5rem)]">
-      {/* 業務アプリのタブ: 1アプリ＝defs/dashboards/<id>.json
-          出すのは **同じ束ねの中だけ**。全アプリを並べると増えるほど横に伸びて
-          一度に 3〜4 本しか見えなくなる（束ねをまたぐ切替は「アプリの一覧」から） */}
+      {}
       <div className="flex items-center gap-1 border-b pb-1 mb-3 overflow-x-auto">
         {apps
           .filter((a) => {
-            // 束ねが宣言されていればその中だけ。宣言が無いものは
-            // 「その画面 1 つで 1 アプリ」なので、自分だけを出す
             const g = apps.find((x) => x.id === appId)?.group ?? "";
             return g ? (a.group ?? "") === g : a.id === appId;
           })
@@ -501,14 +463,14 @@ export function WorkshopView() {
           </button>
         ))}
         <button
-          onClick={newApp}
+          onClick={() => newApp(true)}
           className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 text-sm text-primary hover:bg-accent rounded-md"
         >
-          <Plus className="size-3.5" /> 新しいアプリ
+          <Plus className="size-3.5" /> 新しい画面
         </button>
       </div>
 
-      {/* 確定済みの数字が古い＝この画面の集計が信用できない状態。記帳する人の目に入る場所に出す */}
+      {}
       <div className="pb-2 empty:pb-0">
         <DataWarnings />
       </div>
@@ -591,14 +553,10 @@ export function WorkshopView() {
         </div>
       </div>
 
-      <div className={"flex-1 grid gap-3 min-h-0 " + (editing ? "grid-cols-[220px_1fr_260px]" : "grid-cols-1")}>
-        {/* 左: データ参照（ウィジェット・データソース）／データ更新（項目）（編集時のみ） */}
-        <div className={"rounded-lg border overflow-auto p-3 space-y-4 " + (editing ? "" : "hidden")}>
-          {/*
-            データを見る部品（ウィジェットとデータソース）と、データを書き換える部品（項目）は別の見出し。
-            **用途に合うほうだけ開く**（参照アプリは「データ参照」、登録アプリは「データ更新」）。
-            もう一方は畳んで、全部で何種類あるかだけ出す（開けば使える）。
-          */}
+      <div className={"flex-1 grid gap-3 min-h-0 " + (editing && !pending ? "grid-cols-[220px_1fr_260px]" : "grid-cols-1")}>
+        {}
+        <div className={"rounded-lg border overflow-auto p-3 space-y-4 " + (editing && !pending ? "" : "hidden")}>
+          {}
           <details key={`ref-${purpose}`} open={purpose === "view"} className="group space-y-3">
             <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">
               データ参照
@@ -606,10 +564,7 @@ export function WorkshopView() {
             </summary>
             <div className="mt-3 space-y-3">
             <WidgetAddPicker onAdd={addFromPalette} />
-            {/*
-              **型を全部ボタンで並べない。** 型が増えるほど、この脇の列だけが
-              縦に伸びる（50 個あれば 50 個ぶん）。選んだら足す形にする。
-            */}
+            {}
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
                 <Database className="size-4 shrink-0 text-muted-foreground" />
@@ -651,7 +606,7 @@ export function WorkshopView() {
           </details>
         </div>
 
-        {/* 中央: プレビュー（ドラッグ&ドロップ対応） */}
+        {}
         <div
           className={"overflow-auto " + (editing ? "rounded-lg border bg-muted/30 p-4" : "p-1")}
           onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (widgets.length === 0) setDropTarget(0); }}
@@ -661,10 +616,11 @@ export function WorkshopView() {
           {pending && editing ? (
             <EntrySetup
               appId={appId}
+              group={apps.find((x) => x.id === appId)?.group || undefined}
+              joinApp={joinApp || undefined}
               datasets={datasets}
               onView={() => setPending(false)}
               onCreated={async (id) => {
-                // 作った定義とデータセットを読み直して、編集のまま開く
                 const [reg, ds] = await Promise.all([
                   fetch("/api/registry").then((r) => r.json()),
                   fetch("/api/datasets").then((r) => r.json()),
@@ -685,6 +641,7 @@ export function WorkshopView() {
                   <RecordPanel
                     type={entry.target}
                     columns={entry.columns}
+                    keyColumn={entry.keyColumn}
                     attributeOf={entry.attributeOf}
                     session={records.session}
                     onSelect={records.select}
@@ -741,7 +698,7 @@ export function WorkshopView() {
                   </div>
                 </div>
               ))}
-              {/* 末尾ドロップゾーン */}
+              {}
               <div
                 className={"col-span-2 transition-all " + (dropTarget === widgets.length ? "h-8 rounded-lg border-2 border-dashed border-primary bg-primary/5" : "h-2")}
                 onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropTarget(widgets.length); }}
@@ -751,8 +708,8 @@ export function WorkshopView() {
           )}
         </div>
 
-        {/* 右: 設定（編集時のみ） */}
-        <div className={"rounded-lg border overflow-auto p-3 " + (editing ? "" : "hidden")}>
+        {}
+        <div className={"rounded-lg border overflow-auto p-3 " + (editing && !pending ? "" : "hidden")}>
           {!sel ? (
             <p className="text-sm text-muted-foreground">ウィジェットを選択すると設定を編集できます。</p>
           ) : (
@@ -772,12 +729,6 @@ export function WorkshopView() {
   );
 }
 
-/* ---------- 項目パレット（左の列） ---------- */
-
-/**
- * 入力項目の一覧。画面に置いた項目の値を、オントロジーの記録として書き込める。
- * クリックで末尾に足し、ドラッグで好きな位置に置く。
- */
 function FieldPalette({ onAdd }: { onAdd: (key: string) => void }) {
   return (
     <div className="space-y-2">
@@ -806,8 +757,6 @@ function FieldPalette({ onAdd }: { onAdd: (key: string) => void }) {
     </div>
   );
 }
-
-/* ---------- ウィジェット追加ドロップダウン ---------- */
 
 function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
   const [open, setOpen] = useState(false);
@@ -865,7 +814,7 @@ function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
             <TableIcon className="size-5 shrink-0 text-muted-foreground" />
             テーブル
           </button>
-          {/* データを「見る」だけでなく「入れる」ウィジェットも、ここから作れる必要がある */}
+          {}
           <button
             draggable
             onDragStart={(e) => startDrag(e, "form")}
@@ -893,9 +842,6 @@ function WidgetAddPicker({ onAdd }: { onAdd: (viz: Viz) => void }) {
   );
 }
 
-/* ---------- ウィジェットプレビュー ---------- */
-
-/** 表のセル表示。数値は桁区切り（会計の金額列がそのままでは読めないため）。 */
 function cell(value: unknown, type?: string): string {
   if (value === undefined || value === null || value === "") return "";
   if (type === "number") {
@@ -941,31 +887,25 @@ function WidgetPreview({
           )}
         </div>
       ) : viz === "table" ? (
-        <div className="rounded border overflow-x-auto max-h-56">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {(c.cols ?? []).map((col) => (
-                  <TableHead key={col.name} className="text-[11px] whitespace-nowrap">{col.label}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(c.rows ?? []).slice(0, 8).map((r, i) => (
-                <TableRow key={i}>
-                  {(c.cols ?? []).map((col) => (
-                    <TableCell
-                      key={col.name}
-                      className={"text-[11px] whitespace-nowrap " + (col.type === "number" ? "text-right tabular-nums" : "")}
-                    >
-                      {cell(r[col.name], col.type)}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <DataTable
+          columns={(c.cols ?? []).map((col) => ({
+            key: col.name,
+            header: col.label,
+            attr: {
+              name: col.name,
+              label: col.label,
+              type: col.type === "number" || col.type === "date" || col.type === "boolean" ? col.type : "string",
+            },
+            headClassName: col.type === "number" ? "text-right" : undefined,
+            className: col.type === "number" ? "text-right tabular-nums" : undefined,
+          }))}
+          rows={(c.rows ?? [])}
+          rowKey={(_, i) => i}
+          cell={(r, col) => cell(r[col.key], (c.cols ?? []).find((x) => x.name === col.key)?.type)}
+          empty="該当データがありません。"
+          max="max-h-56"
+          local
+        />
       ) : kvData.length === 0 ? (
         <div className="text-xs text-muted-foreground">集計結果がありません。</div>
       ) : (
@@ -974,8 +914,6 @@ function WidgetPreview({
     </div>
   );
 }
-
-/* ---------- ウィジェット設定 ---------- */
 
 function WidgetSettings({
   widget,
@@ -1118,7 +1056,7 @@ function WidgetSettings({
         </label>
       )}
 
-      {/* 集計: 件数だけでなく金額の合計・平均も出せる */}
+      {}
       {widget.viz !== "table" && (
         <div className="grid gap-1">
           <span className="text-xs text-muted-foreground">集計</span>
@@ -1146,7 +1084,7 @@ function WidgetSettings({
         </div>
       )}
 
-      {/* 絞り込み: 同じ型から B/S と P/L を切り出す等 */}
+      {}
       <div className="grid gap-1">
         <div className="flex items-center justify-between">
           <span className="text-xs text-muted-foreground">絞り込み</span>
@@ -1186,7 +1124,7 @@ function WidgetSettings({
         </button>
       </div>
 
-      {/* 並び替え: 先に書いたキーが優先（区分順、その中でコード順、のように重ねられる） */}
+      {}
       <div className="grid gap-1">
         <span className="text-xs text-muted-foreground">
           並び替え{(widget.sort ?? []).length > 1 && "（上のキーが優先）"}

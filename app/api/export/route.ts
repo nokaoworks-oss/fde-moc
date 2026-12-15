@@ -13,25 +13,7 @@ import { canOpenDashboard } from "@/lib/accounts/scope";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * 書き出しの唯一の入口。**形式を作る場所はここだけ。**
- *
- * GET —— 住所で指すもの（リンクで渡せる）
- *   対象: ?dataset=<id> / ?type=<型> / ?dashboard=<id>（+ ?p_<名>=値）
- * POST —— 画面の中にしか無いもの
- *   対象: 分析ボードの下書き（{ analysis, pathId }）。保存を求めると探っている
- *   途中が書き出せず、保存済みの定義で出すと画面の表と中身が食い違う。
- *
- * 形式: format=csv | xlsx | md（既定 csv）。どちらの口も同じ ExportDoc に
- * 揃えてから形式に変えるので、形式が増えても直す場所は 1 つ。
- *
- * 業務固有の分岐は持たない。会計データ一式を Excel 1 ブックで渡す、
- * 月次の数字を Markdown で Git に残す、といった使い方が同じ経路でできる。
- */
-
-/** ExportDoc を、指定の形式のダウンロード応答にする。 */
 function download(doc: ExportDoc, format: string): NextResponse {
-  // ファイル名は日本語のままにしたいので RFC5987 の filename* で渡す
   const stamp = new Date().toISOString().slice(0, 10);
   const base = `${doc.title}_${stamp}`;
   const disp = (ext: string) =>
@@ -73,8 +55,6 @@ async function getRoute(req: Request) {
     await requireObject(q.get("type")!);
     doc = await fromObjectType(q.get("type")!);
   } else if (q.get("dashboard")) {
-    // 画面で開けない業務アプリは、書き出しでも出せない
-    // ―― 片方だけ塞ぐと、塞いだつもりの穴になる
     if (!canOpenDashboard(await currentAccess(), q.get("dashboard")!))
       return NextResponse.json({ error: "この業務アプリを開く権限がありません" }, { status: 403 });
     const chosen: Record<string, string> = {};
@@ -90,13 +70,6 @@ async function getRoute(req: Request) {
   return download(doc, format);
 }
 
-/**
- * 分析ボードの書き出し。画面が持っている分析をそのまま受け取る。
- *
- * ブラウザのフォーム送信（application/x-www-form-urlencoded）で来るので、
- * 分析は JSON 文字列の欄として渡す ―― fetch で受けてから Blob に組み直すと、
- * 保存ダイアログの出し方がブラウザごとに変わる。
- */
 const postBody = z.object({
   analysis: z.string().min(1),
   pathId: z.string().min(1),

@@ -1,5 +1,6 @@
 import { loadRegistry } from "@/lib/defs/loader";
 import { listDatasets } from "@/lib/datasets/store";
+import { countObjects } from "@/lib/ontology/store";
 import { listBuilds } from "@/lib/builds/store";
 import { listIssues } from "@/lib/issues/store";
 import { currentBranch } from "@/lib/branches/context";
@@ -7,13 +8,6 @@ import { pipelineLogicHash } from "@/lib/datasets/logic-hash";
 import { outOfDate } from "@/lib/lineage/freshness";
 import { datasetDeps } from "@/lib/lineage/deps";
 import type { LineageEdge, LineageNode, LineageState } from "@/lib/lineage/types";
-
-/**
- * データ来歴の全体図を組み立てる（server 専用 ―― ストアを読む）。
- *
- * ここは **組み立てるだけ**。誰に何を見せるかは呼ぶ側が決める
- * （全体図は `data:raw`、切り出したファイルは `canOpenLineageView`）。
- */
 
 const BLANK: LineageState = { build: "never", outOfDate: { data: null, logic: false }, openIssues: 0 };
 
@@ -27,7 +21,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
     currentBranch(),
   ]);
 
-  // --- ビルド履歴（選択中のブランチのものだけ見る） ---
   const lastBuild = new Map<string, { status: string; at: string; ms: number }>();
   for (const b of builds) {
     if (b.branch !== branch) continue;
@@ -38,7 +31,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
     }
   }
 
-  // --- 未解決 Issue（ノードIDそのまま、または接頭辞なしのIDで照合する） ---
   const openIssues = new Map<string, number>();
   for (const i of issues) {
     if (i.status !== "open" || !i.target) continue;
@@ -59,8 +51,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
     nodes.push({ ...n, state: states.get(n.id) ?? { ...BLANK, openIssues: issuesFor(n.id) } });
   };
 
-  // --- データセットの依存深さ ---
-  // 依存の作り方はスケジュールと共通（lib/lineage/deps）。別々に組むと判定が食い違う。
   const depsOf = datasetDeps(reg.pipelines);
   const derivEdges: { output: string; inputs: string[]; id: string; label: string }[] = [];
   for (const p of reg.pipelines) {
@@ -80,7 +70,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
   for (const d of datasets) calcDepth(d.id);
   const maxDsDepth = Math.max(0, ...datasets.map((d) => depth.get(d.id) ?? 0));
 
-  // --- データセットごとの状態 ---
   const updatedAt = new Map(datasets.map((d) => [d.id, d.updatedAt]));
   const hashOfOutput = new Map<string, string>();
   for (const p of reg.pipelines)
@@ -96,17 +85,15 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
       buildMs: b?.status === "succeeded" ? b.ms : undefined,
       outOfDate: {
         data: outOfDate(d.id, updatedAt, depsOf),
-        // 指紋を控えていないものは「分からない」であって「古い」ではない。
-        // 分からないものを赤くすると、色が信用されなくなる。
         logic: d.logicHash !== undefined && want !== undefined && d.logicHash !== want,
       },
       openIssues: issuesFor(`ds:${d.id}`),
       rowCount: d.rowCount,
       columns: d.columns.map((c) => c.name),
+      size: { rows: d.rowCount, columns: d.columns.length },
     });
   }
 
-  // データセットノード（depth 0 ~ maxDsDepth を 偶数列に配置、奇数列はパイプライン用）
   for (const d of datasets)
     add({
       id: `ds:${d.id}`,
@@ -115,12 +102,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
       depth: (depth.get(d.id) ?? 0) * 2,
     });
 
-  /**
-   * パイプラインノードの状態。
-   * 派生パイプラインは出力データセットの結果を、オブジェクト化はビルドが
-   * パイプラインIDで記録しているのでそれを使う。
-   * （Foundry はパイプラインをノードにしないが、こちらは描いているので状態も要る）
-   */
   const pipelineState = (pipeId: string, outputDataset?: string): LineageState => {
     const b = lastBuild.get(pipeId) ?? (outputDataset ? lastBuild.get(outputDataset) : undefined);
     return {
@@ -135,7 +116,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
   for (const p of reg.pipelines)
     if (p.kind === "objectify") states.set(`pl:${p.id}`, pipelineState(p.id));
 
-  // 派生パイプライン → ノードとして挿入（入力DSと出力DSの間）
   for (const p of derivEdges) {
     const outDepth = (depth.get(p.output) ?? 1) * 2;
     const plDepth = outDepth - 1;
@@ -148,11 +128,16 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
       edges.push({ id: `e:pl:${p.id}:out`, from: `pl:${p.id}`, to: `ds:${p.output}` });
   }
 
-  // --- オントロジー ---
   const objDepth = maxDsDepth * 2 + 2;
-  for (const o of reg.objects) add({ id: `obj:${o.type}`, label: o.label, kind: "object", depth: objDepth });
+  for (const o of reg.objects) {
+    states.set(`obj:${o.type}`, {
+      ...BLANK,
+      openIssues: issuesFor(`obj:${o.type}`),
+      size: { rows: await countObjects(o.type), columns: o.attributes.length },
+    });
+    add({ id: `obj:${o.type}`, label: o.label, kind: "object", depth: objDepth });
+  }
 
-  // オブジェクト化パイプライン → ノードとして挿入（DS とオントロジーの間）
   const objPlDepth = objDepth - 1;
   for (const p of reg.pipelines) {
     if (p.kind !== "objectify") continue;
@@ -163,13 +148,6 @@ export async function buildLineage(): Promise<{ nodes: LineageNode[]; edges: Lin
       edges.push({ id: `e:pl:${p.id}:tgt`, from: `pl:${p.id}`, to: `obj:${p.target}` });
   }
 
-  // オブジェクト間リンク（型どうしの関連）はここには描かない。
-  // 来歴の列は「作られる順番」で、辺はすべて左から右へ流れる。型どうしの関連は
-  // 作られる順番ではないので同じ列の中を結ぶことになり、右へ出て左へ戻る輪になる。
-  // 向きが 1 本だけ逆に見えるので、関連はオントロジー画面（型とそのひとつ隣）に任せる。
-  // 来歴 = ものの作られ方、オントロジー = 型どうしの関連、と持ち場を分ける。
-
-  // --- 利用側（ダッシュボード / 業務アプリ部品） ---
   const useDepth = objDepth + 1;
   for (const d of reg.dashboards) {
     add({ id: `dash:${d.id}`, label: d.title, kind: "dashboard", depth: useDepth });

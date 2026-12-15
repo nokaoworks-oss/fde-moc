@@ -3,11 +3,6 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-/**
- * 添付ファイル。本物の DuckDB に対して確かめる
- * （BLOB の往復は、模擬では確認したことにならない）。
- */
-
 const dir = path.join(os.tmpdir(), `fdemoc-records-${Date.now()}`);
 process.env.FDEMOC_DATA_DIR = dir;
 

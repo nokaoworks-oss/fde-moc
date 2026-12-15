@@ -4,17 +4,6 @@ import type { DuckDBConnection } from "@duckdb/node-api";
 import { getConnection } from "@/lib/ontology/store";
 import type { FileRef } from "@/lib/dashboard/fields";
 
-/**
- * 添付ファイルの実体（server 専用）。
- *
- * 登録アプリの「添付ファイル」項目の値は、ここに置いたファイルへの参照（id・名前・大きさ）を
- * JSON で持つ。実体はデータ DB の表に置くので、ブランチ・バックアップに一緒に付いてくる。
- */
-
-/**
- * 表はここで用意する（store.ts の初期化には足さない）。初期化は接続を開いた最初の 1 回だけで、
- * 既に開いている接続・既にある DB ファイルには届かない。毎回の `if not exists` は軽い。
- */
 async function conn(): Promise<DuckDBConnection> {
   const c = await getConnection();
   await c.run(
@@ -28,10 +17,8 @@ async function conn(): Promise<DuckDBConnection> {
 
 const asStr = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 
-/** 添付ファイル 1 つの上限。データ DB に置くので、大きいものは受けない。 */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-/** ファイル名から、保存・応答ヘッダーで困る文字（制御文字・パス区切り・引用符）を除く。 */
 export function safeFileName(name: string): string {
   let out = "";
   for (const ch of name) {
@@ -78,7 +65,6 @@ export async function getFile(
   return { name: asStr(r.name), mime: asStr(r.mime), data: bytesFromBlobValue(r.data) };
 }
 
-/** 添付の実在確認（記録に、存在しないファイルの参照を書かせない）。 */
 export async function existingFileIds(ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const c = await conn();

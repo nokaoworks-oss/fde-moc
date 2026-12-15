@@ -14,12 +14,6 @@ const input = z.object({
   where: z.array(condition).default([]),
 });
 
-/**
- * POST → マスタから選択肢（値・表示名）を引く。
- *
- * 絞り込みは画面の絞り込み・検証ルールと同じ `condition` で書く。
- * 外のサービス専用の語彙を作ると、「こちらでは書ける条件が向こうでは書けない」穴が空く。
- */
 export const POST = withService(input, async (d) => {
   const choices = await distinctOptions(d.dataset, d.valueColumn, d.labelColumn, d.where);
   return NextResponse.json({ choices });

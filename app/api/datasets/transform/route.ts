@@ -8,13 +8,9 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({
   spec: transformSpec,
-  name: z.string().optional(), // 指定時は保存、未指定はプレビュー
+  name: z.string().optional(),
 });
 
-/**
- * データセット変換（加工/結合/ユニオン）。
- * name 無し → 結果をプレビュー（保存しない）。name あり → 新データセットとして保存。
- */
 export const POST = withValidation(body, async ({ spec, name }) => {
   if (name && name.trim()) {
     const dataset = await saveTransform(spec, name.trim());

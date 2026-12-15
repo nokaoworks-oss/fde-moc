@@ -1,13 +1,5 @@
 import { getControlConnection } from "@/lib/ontology/store";
 
-/**
- * ビルド記録（CI/CD Build）のストア（DuckDB, server専用）。
- * 「ビルド＝対象データセットのパイプライン再計算」の実行履歴を保持する。
- * 誰が・いつ・どのブランチで・どの対象を・どれだけの時間で・どの結果になったかを記録し、
- * ステージ（ガント用）・データセット別の結果・ログ/エラーを持つ。
- * 履歴はブランチを消しても残したいので、branch 列で識別してコントロールDBに置く。
- */
-
 export type BuildStage = { name: string; startedAt: string; finishedAt?: string };
 export type BuildDataset = {
   id: string;
@@ -20,7 +12,7 @@ export type BuildDataset = {
 export type BuildStatus = "running" | "succeeded" | "failed" | "canceled";
 export type Build = {
   id: string;
-  target: string; // 対象データセットID
+  target: string;
   targetName: string;
   branch: string;
   executor: string;
@@ -90,7 +82,6 @@ export async function saveBuild(b: Build): Promise<void> {
   await p.run();
 }
 
-/** ビルド一覧（新しい順）。 */
 export async function listBuilds(limit = 50): Promise<Build[]> {
   const c = await ensure();
   const r = await c.run(`select * from builds order by started_at desc limit ${Number(limit)}`);

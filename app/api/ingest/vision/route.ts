@@ -9,14 +9,7 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
 
-/**
- * 非構造化取込: 画像/PDF をアップロード → Vision で対象オブジェクトの属性を抽出。
- * 抽出するだけ（まだ確定しない）。属性定義(defs)を Vision に渡す＝schema-driven。
- */
 async function postRoute(req: Request) {
-  // 送られてきたものが multipart でないと formData() は投げる。
-  // 兄弟の取込ルートと同じく受け止めて 400 にする（500 だと送った側は
-  // 自分の送り方が原因だと分からない）
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "file required" }, { status: 400 });
   const file = form.get("file");
@@ -41,7 +34,6 @@ async function postRoute(req: Request) {
     attributes: def.attributes,
   });
 
-  // 抽出値に属性ラベルを添えて返す（UIの確認表示用）
   const labelOf = new Map(def.attributes.map((a) => [a.name, a.label]));
   return NextResponse.json({
     object: objectType,

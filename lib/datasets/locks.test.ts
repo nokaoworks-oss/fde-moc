@@ -9,11 +9,6 @@ import {
 } from "./locks";
 import type { EditLockDef } from "@/lib/ontology/schema";
 
-/**
- * 締め（編集ロック）の判定。
- * ここが緩むと「締めた期の数字が後から動く」に戻るので、境界をテストで固定する。
- */
-
 const lock: EditLockDef = {
   id: "lock_ds1",
   label: "仕訳明細",
@@ -22,7 +17,6 @@ const lock: EditLockDef = {
   until: "2026-08-31",
 };
 
-/** 画面から掛けられる形。列も値も無い＝そのデータセットの全行。 */
 const whole: EditLockDef = {
   id: "lock_ds2",
   label: "被災者台帳",
@@ -83,10 +77,6 @@ describe("lockConditions", () => {
     ]);
   });
 
-  /**
-   * 画面から掛けられるのはこちらだけ（ロックするか否か）。
-   * 条件が空＝全行 ―― JS も SQL も「条件なしは真」なので、意味がずれない。
-   */
   it("列と値が空なら条件を出さない（＝全行）", () => {
     expect(lockConditions(whole)).toEqual([]);
   });
@@ -114,11 +104,6 @@ describe("データセット全体のロック", () => {
   });
 });
 
-/**
- * 取り込み直し・差分マージのように大量に書き換える操作の判定。
- * 「締めた期の中身が変わらないなら通す」―― ここが厳しすぎると取り込み直しが
- * 一切できなくなり、緩すぎると締めた数字が黙って動く。
- */
 describe("changedLockedRows", () => {
   const cols = ["line_id", "entry_date", "debit"];
   const closed = { line_id: "A", entry_date: "2026-08-20", debit: "100" };
@@ -131,7 +116,7 @@ describe("changedLockedRows", () => {
 
   it("締めの中の金額が変わったら止める", () => {
     const after = [{ ...closed, debit: "100000" }, open];
-    expect(changedLockedRows(lock, [closed, open], after, cols)).toHaveLength(2); // 消えた分と増えた分
+    expect(changedLockedRows(lock, [closed, open], after, cols)).toHaveLength(2);
   });
 
   it("締めの中の行が消えたら止める（取り込み直しで落ちるのを防ぐ）", () => {

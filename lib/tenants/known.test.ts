@@ -4,13 +4,6 @@ import path from "path";
 import os from "os";
 import { knownTenants } from "./known";
 
-/**
- * 作業空間の一覧。
- *
- * これが空を返すと、起動時の自動バックアップが誰のデータも取らない。
- * しかも取れていないことに気づくのは、失って復旧しようとした瞬間になる。
- */
-
 const ENV = "FDEMOC_DATA_DIR";
 let saved: string | undefined;
 let tmp: string;

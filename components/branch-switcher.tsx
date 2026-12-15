@@ -7,13 +7,6 @@ import { switchBranch, useCurrentBranch } from "@/lib/use-branch";
 
 type Branch = { name: string; status: "active" | "inactive" };
 
-/**
- * トップ共通のブランチ切替。全アプリで共有する「現在の作業空間」を選ぶ。
- * 選択は cookie に保持し、画面を更新して各アプリに反映する。
- *
- * サイドバーの下部に置く。`compact` はサイドバーをたたんだとき（アイコンだけ）。
- * 一覧はボタンの上へ開く（下端にあるので、下へ開くと画面の外に出る）。
- */
 export function BranchSwitcher({ compact = false }: { compact?: boolean }) {
   const current = useCurrentBranch();
   const [branches, setBranches] = useState<Branch[]>([]);

@@ -14,6 +14,7 @@ const node: LineageNode = {
     openIssues: 2,
     rowCount: 43,
     columns: ["氏名", "生年月日", "口座番号"],
+    size: { rows: 43, columns: 3 },
   },
 };
 
@@ -22,6 +23,7 @@ describe("stripRawDetail", () => {
     const s = stripRawDetail(node).state;
     expect(s).not.toHaveProperty("columns");
     expect(s).not.toHaveProperty("rowCount");
+    expect(s).not.toHaveProperty("size");
   });
 
   it("来歴として要るものは残す（これが無いと問いに答えられない）", () => {

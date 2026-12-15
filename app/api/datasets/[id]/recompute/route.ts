@@ -8,12 +8,10 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** データセットを再計算し、依存する派生データセットも連鎖的に再計算する。 */
 async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
     const recomputed = await recomputeDataset(id);
-    // 更新された各データセットの dataset.updated トリガー発火／双方向コネクションの自動送信
     const reg = await loadRegistry();
     const fired: TriggerFireResult[] = [];
     const sent: ConnectionSendResult[] = [];

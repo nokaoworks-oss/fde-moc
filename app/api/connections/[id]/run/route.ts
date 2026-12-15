@@ -6,7 +6,6 @@ import { errorResponse, withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** POST /api/connections/<id>/run → 保存済みコネクションの同期を実行する。 */
 async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const reg = await loadRegistry();
@@ -16,7 +15,6 @@ async function postRoute(_req: Request, ctx: { params: Promise<{ id: string }> }
     const result = await runConnection(reg, def);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    // 締めた期に書き込もうとした同期はここで 409 になる
     return errorResponse(e);
   }
 }

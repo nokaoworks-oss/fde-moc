@@ -6,25 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { revisionOf } from "@/lib/datasets/revision";
 
-/**
- * 汎用の明細入力（親子フォーム）。共通欄 1 つ＋明細 N 行を 1 画面で入力し、
- * 指定した 2 列の合計が一致しないと登録できない。
- *
- * **ドメインの語を使わない。** 以前は「伝票」「貸借」と呼んでいたが会計の語で、
- * 他の業務の利用者には通じない。ここが扱うのは形だけで、中身は業務の話。
- * 会計固有の語は持たず、受発注の明細入力や経費精算にもそのまま使える。
- *
- * 書き込み先はデータセット。登録するとパイプラインが連鎖再計算され、オントロジーと
- * 業務アプリまで自動で追随する。
- *
- * 登録だけでなく **訂正** もここで行う。既存の記録をまとめ番号で呼び出し、明細の増減を
- * 含めて差し替える／削除する。変更前後はすべて履歴に残る（lib/datasets/history.ts）。
- * 締めた期間のものは呼び出せても保存できず、代わりに「打ち消しの記録を作る」を案内する。
- *
- * 訂正のときは **呼び出したときの姿** を添えて送る。同じ記録を 2 人が開いて直すと、
- * あとから保存したほうが黙って勝ち、先の訂正が痕跡なく消えるため（lib/datasets/revision.ts）。
- */
-
 export type FormField = {
   column: string;
   label: string;
@@ -59,7 +40,6 @@ export function EntryForm({
 }: {
   config: FormConfig;
   options?: Record<string, { value: string; label: string }[]>;
-  /** 選択肢を作れなかった項目とその理由。空の選択肢を黙って出さないために表示する。 */
   optionErrors?: Record<string, string>;
   nextGroupNo?: string;
   onSaved?: () => void;
@@ -75,11 +55,8 @@ export function EntryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  /** 呼び出し中のまとめ番号。空なら新規入力。 */
   const [editing, setEditing] = useState("");
-  /** 呼び出した時点の内容の印。訂正・削除に添えて後勝ちを防ぐ。 */
   const [baseRevision, setBaseRevision] = useState("");
-  /** 後勝ちで弾かれた直後だけ true（読み直しの導線を出す）。 */
   const [stale, setStale] = useState(false);
   const [lookup, setLookup] = useState("");
 
@@ -93,7 +70,6 @@ export function EntryForm({
   const labelOf = (col: string) =>
     [...config.lines, ...config.header].find((f) => f.column === col)?.label ?? col;
 
-  /** 入力済みの明細（すべて空の行は無視する）。 */
   const filled = rows.filter((r) => Object.values(r).some((v) => String(v).trim() !== ""));
 
   const missing = filled.length === 0
@@ -111,7 +87,6 @@ export function EntryForm({
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [col]: v } : r)));
   }
 
-  /** 入力欄をまっさらに戻す（新規入力へ）。 */
   function reset() {
     setHeader(initialHeader());
     setRows([blank(config.lines), blank(config.lines)]);
@@ -121,7 +96,6 @@ export function EntryForm({
     setError("");
   }
 
-  /** 既存の記録をまとめ番号で呼び出して入力欄に載せる（訂正の起点）。 */
   async function recall(no: string, invert = false) {
     const target = no.trim();
     if (!target) return;
@@ -142,19 +116,16 @@ export function EntryForm({
         setError(`${target} は見つかりませんでした`);
         return;
       }
-      // 呼び出した姿を覚えておく（打ち消しは新規登録なので印は要らない）
       const cols = (data.meta?.columns ?? []).map((c) => c.name);
       setBaseRevision(invert ? "" : revisionOf(found, cols));
       const h = blank(config.header);
       for (const f of config.header) h[f.column] = String(found[0][f.column] ?? "");
-      // 打ち消しは「今日の日付」で立てる（ロックした範囲は動かせないため）
       if (invert) for (const f of config.header) if (f.input === "date") h[f.column] = today;
       setHeader(h);
       setRows(
         found.map((r) => {
           const line = blank(config.lines);
           for (const f of config.lines) line[f.column] = String(r[f.column] ?? "");
-          // 対にした 2 列を入れ替えて打ち消す
           if (invert && config.balance) {
             const l = line[config.balance.left];
             line[config.balance.left] = line[config.balance.right];
@@ -172,7 +143,6 @@ export function EntryForm({
     }
   }
 
-  /** 呼び出し中の記録を削除する。 */
   async function removeGroup() {
     if (!editing) return;
     if (!confirm(`${editing} を削除します。履歴には残ります。よろしいですか？`)) return;
@@ -213,11 +183,9 @@ export function EntryForm({
         const line = String(i + 1);
         const row: Row = { ...header, ...r, [config.groupColumn]: no, [config.idColumn]: `${no}-${line}` };
         if (config.lineColumn) row[config.lineColumn] = line;
-        // 未入力の数値欄は 0 で埋める（対の片側だけに入る行を許すため）
         for (const f of config.lines) if (f.input === "number" && !String(row[f.column] ?? "").trim()) row[f.column] = "0";
         return row;
       });
-      // 訂正は「まとまりごと差し替え」。明細の増減も 1 操作として履歴に残る
       const res = editing
         ? await fetch(`/api/datasets/${config.dataset}/rows`, {
             method: "PATCH",
@@ -278,7 +246,7 @@ export function EntryForm({
 
   return (
     <div className="space-y-2">
-      {/* 呼び出し: 既存を訂正する起点。番号で引き当てる */}
+      {}
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
         <Search className="size-3.5 text-muted-foreground shrink-0" />
         <Input
@@ -306,7 +274,7 @@ export function EntryForm({
         )}
       </div>
 
-      {/* 共通欄（全明細に同じ値が入る） */}
+      {}
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-0.5">
           <span className="text-[10px] text-muted-foreground">{config.groupColumn}</span>
@@ -325,7 +293,7 @@ export function EntryForm({
         ))}
       </div>
 
-      {/* 明細 */}
+      {}
       <div className="rounded border overflow-x-auto">
         <table className="w-full">
           <thead>

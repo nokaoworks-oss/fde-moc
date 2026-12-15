@@ -6,7 +6,6 @@ import { withRoute } from "@/lib/api/with-validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** POST { memo, history } → 次の問い or 変更提案（mock/本物共通の契約） */
 async function postRoute(req: Request) {
   const body = (await req.json()) as { memo?: string; history?: ChatTurn[] };
   const memo = body.memo?.trim();

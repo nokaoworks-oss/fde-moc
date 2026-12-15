@@ -7,16 +7,8 @@ import { visibleRows } from "@/lib/accounts/context";
 import { previewContour, type ContourAnalysis } from "@/lib/contour/engine";
 import type { ExportDoc, ExportTable } from "@/lib/export/types";
 
-/**
- * 書き出し対象を共通形（ExportDoc）に変換する（server専用）。
- *
- * 入口は 4 つ ―― データセット / オントロジーの型 / 業務アプリ / 分析ボード ―― だが、
- * ここで 1 つの形に揃えるので、CSV・Excel・Markdown 側は入口を意識しない。
- */
-
 const MAX_ROWS = 100_000;
 
-/** データセットの行をそのまま。 */
 export async function fromDataset(id: string): Promise<ExportDoc | null> {
   const ds = await getDataset(id, MAX_ROWS);
   if (!ds) return null;
@@ -32,11 +24,9 @@ export async function fromDataset(id: string): Promise<ExportDoc | null> {
   };
 }
 
-/** オントロジーの型の全インスタンス。列は定義の属性順・表示名で出す。 */
 export async function fromObjectType(type: string): Promise<ExportDoc | null> {
   const def = indexObjects((await loadRegistry()).objects)[type];
   if (!def) return null;
-  // 画面で見えない行は書き出しにも出さない（片方だけ塞ぐと、塞いだつもりの穴になる）
   const objs = await visibleRows(type, await getObjects(type));
   return {
     title: def.label,
@@ -53,21 +43,12 @@ export async function fromObjectType(type: string): Promise<ExportDoc | null> {
   };
 }
 
-/**
- * 分析ボードの、いまのパスの結果。
- *
- * 保存済みの定義ではなく **画面が持っている分析そのもの** を受け取る。
- * 保存を求めると、下書きのまま探っている途中の結果が書き出せない。
- * 保存済みの定義で書き出すと、画面に出ている表と中身が食い違う
- * ―― 書き出したファイルが画面と違うのは、いちばん気づけない食い違いになる。
- */
 export async function fromAnalysis(
   analysis: ContourAnalysis,
   pathId: string,
 ): Promise<ExportDoc | null> {
   const path = analysis.paths.find((p) => p.id === pathId);
   if (!path) return null;
-  // ボードは全部適用した結果を出す（画面の最後の表と同じ）
   const r = await previewContour(analysis, pathId, path.steps.length, MAX_ROWS);
   return {
     title: path.label || "分析ボード",
@@ -81,10 +62,6 @@ export async function fromAnalysis(
   };
 }
 
-/**
- * 業務アプリ丸ごと。表ウィジェットはそのまま表に、集計カードとグラフは
- * 「項目と値」の表に落とす（帳票の内訳表と同じ扱い）。入力フォームは対象外。
- */
 export async function fromDashboard(
   id: string,
   chosen: Record<string, string>,
@@ -137,7 +114,6 @@ export async function fromDashboard(
   };
 }
 
-/** データセット名を書き出しファイル名に使うため。 */
 export async function datasetName(id: string): Promise<string | null> {
   return (await getDatasetMeta(id))?.name ?? null;
 }

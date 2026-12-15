@@ -1,18 +1,5 @@
-/**
- * グラフの描画。**フックを使わない純粋な SVG/DOM なので、サーバ側でも描ける。**
- *
- * 一般公開のページ（`app/(public)/d/[key]`）はここをサーバで描き、
- * クライアント JS を 1 行も送らない ―― 災害時に住民が細い回線のスマホで
- * 開くので、土台の React を送るだけで数秒かかる。
- *
- * フックが要るもの（`VizPicker` など職員向けの操作）は `chart-parts.tsx` に残す。
- * こちらを `"use client"` にしないこと ―― した瞬間に公開ページが
- * クライアント JS を積み始める。
- */
 import type { ChartViz } from "@/lib/ontology/schema";
 
-// ブランドの 3 色（スカイ・ペリウィンクル・ブラッシュ）を濃淡で展開したもの。
-// 同系色なので、隣り合う系列が見分けにくいときは明るさの差が大きい順に当たる並びにしてある。
 export const PALETTE = ["#5952c8", "#2e74be", "#c33c6e", "#8fc6ee", "#3b3596", "#f7bed3", "#7c82a6", "#b7b1e2"];
 
 export type KvData = { key: string; value: number }[];

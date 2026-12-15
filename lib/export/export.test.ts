@@ -3,11 +3,6 @@ import { docToCsv, tableToCsv } from "./csv";
 import { docToMarkdown } from "./markdown";
 import type { ExportDoc, ExportTable } from "./types";
 
-/**
- * 書き出し。税理士へ渡す・他システムへ移す経路なので、
- * 壊れると年末の切り替えが止まる。壊れやすい所を固定しておく。
- */
-
 const table: ExportTable = {
   name: "科目別残高",
   columns: [
